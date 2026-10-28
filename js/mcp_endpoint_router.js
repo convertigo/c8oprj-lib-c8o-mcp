@@ -601,7 +601,15 @@ var ARGUMENT_ALIASES = {
   // the names an agent gives the skill, its installed version, its folder's files and the plan (js/skill_package.js)
   tools_skill_install: { skills: "skill", name: "skill", client: "harness", agent: "harness", version: "installedVersion", installed: "installedVersion",
     installed_version: "installedVersion", currentVersion: "installedVersion", installed_files: "installedFiles", files: "installedFiles",
-    dryRun: "plan", dry_run: "plan", path: "file" }
+    dryRun: "plan", dry_run: "plan", path: "file" },
+  tools_workflow_get: { key: "workflowKey", workflow: "workflowKey", workflowId: "workflowKey" },
+  tools_workflow_draft_create: { key: "workflowKey", template: "templateKey", form: "fromForm", formId: "fromForm" },
+  tools_workflow_draft_put: { key: "workflowKey", workflow: "workflowKey", revision: "expectedRevision", draftRevision: "expectedRevision", rev: "expectedRevision", mergePatch: "patch" },
+  tools_workflow_validate: { key: "workflowKey", workflow: "workflowKey" },
+  tools_workflow_simulate: { key: "workflowKey", workflow: "workflowKey", action: "event", id: "instanceId", requestId: "instanceId", events: "path" },
+  tools_workflow_publish: { key: "workflowKey", workflow: "workflowKey", revision: "expectedRevision", draftRevision: "expectedRevision", rev: "expectedRevision" },
+  tools_workflow_requests: { id: "instanceId", requestId: "instanceId", key: "workflowKey", workflow: "workflowKey", query: "search", pageSize: "limit" },
+  tools_workflow_catalog: { type: "kind", filter: "search", query: "search" }
 };
 
 // Arguments an agent gets by default when it does not give them; a direct sequence call (the Assistant's table picker)

@@ -40,6 +40,13 @@ Symbols require harmless defaults: `${my.symbol=defaultValue}`. Secret `visibili
 
 Use standard libraries for accounts/SSO. Generated CRUD `auth_login` accepts any password until replaced. Enforce authentication and roles server-side; hidden exposure alone is insufficient. Details: `convertigo://guides/common/auth`. Seed writes check every call and must be private or authenticated with a role check; prove idempotence with `seed-proof` and real login, with no literal demo password. Details: `convertigo://guides/common/seed`. To check pages behind the sign-in in a Studio, use `viewer-sign-in` (or `browser-verify` with `signInAs`), without a password. Never guess, try or reset a password, read password hashes, or create an account to get past a sign-in: ask the user for the account.
 
+## Workflow route
+
+- Use this route for a workflow of `lib_WorkflowEngine`: an approval circuit, requests through steps and roles, its check, simulation or publication, its requests, or the application pages that start and handle them. Design with the `workflow-*` tools only; never write the `workflow_engine` database, the engine sequences or a session of the engine directly.
+- The `workflow-*` tools act as the user of the MCP token with the roles the engine gives it (`actor` in every answer). A `forbidden` answer means a missing role: report `error.hint` to the user, never work around it.
+- Save with the last `draftRevision`; publish only on the user's explicit request (`workflow-publish` with `confirm: true` and the revision they checked).
+- The application uses the shared components `WorkflowStep`, `WorkflowStart` and `WorkflowTaskList` of `lib_WorkflowEngine_ui_ngx`: one request page and a home, no page per step.
+
 ## Proof and long tasks
 
 A green tree/build is not functional proof. Open the managed viewer early, check readiness, verify visible acceptance criteria and normal/empty/error states, run `mobile-builder-build` before deployment/export, then save. Without browser proof report implemented but functionally unvalidated. Never repair generated files or claim unperformed proof. Read `convertigo://guides/common/viewer` for builder/browser trouble and `convertigo://guides/common/proof` before final proof. Act on verifier findings: `convertigo://guides/common/proof-results`.
