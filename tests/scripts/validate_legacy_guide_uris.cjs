@@ -1,6 +1,8 @@
 // The guides were split into summaries and drawers in 0.3.0-beta.31; their 29 former URIs stayed in resources/list as
 // stubs ("This guide now uses short drawers. Read <summary>"), so a listed page was a redirect and an existing client
 // paid one more read. A former URI (aliasOf in resources_index.json) is now never listed and answers its summary.
+// The workflow guide of lib_WorkflowEngine (convertigo://resources/convertigo-workflow) was split the same way later:
+// 30 former URIs.
 // node --test tests/scripts/validate_legacy_guide_uris.cjs
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -22,8 +24,8 @@ function editProfile(header) {
   return sandbox.C8O.editProfile;
 }
 
-test('the 29 former guide URIs point at a listed summary', () => {
-  assert.equal(formers.length, 29);
+test('the 30 former guide URIs point at a listed summary', () => {
+  assert.equal(formers.length, 30);
   for (const e of formers) {
     const target = byUri[e.aliasOf];
     assert.ok(target, e.uri + ' -> ' + e.aliasOf);

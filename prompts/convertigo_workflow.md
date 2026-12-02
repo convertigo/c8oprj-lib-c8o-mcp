@@ -4,8 +4,8 @@
 Use this prompt when the user wants a workflow of `lib_WorkflowEngine`: an approval circuit, requests that go through steps, people and roles, a change to an existing workflow, its check or publication, a look at its requests, or the application pages that start and handle them.
 
 ## Read these guides first
-- `convertigo://resources/convertigo-workflow`
-- `convertigo://resources/convertigo-frontend-ngx` only when the application needs more than the request page and the home of the guide.
+- `convertigo://guides/workflow-engine`
+- `convertigo://guides/ngx` only when the application needs more than the request page and the home of the guide.
 
 ## Mission
 - Design the workflow as a draft with the `workflow-*` tools, prove it with `workflow-validate` and `workflow-simulate`, and publish it only when the user explicitly asks.

@@ -1634,11 +1634,11 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
   }
 
   // workflow-* tools (js/workflow_tools.js): the arguments of lib_WorkflowEngine, typed. The definition syntax is in the
-  // guide convertigo://resources/convertigo-workflow, not repeated here.
+  // guide convertigo://guides/workflow-engine (drawers definition and definition-options), not repeated here.
   function workflowInputSchema(seq) {
     var key = { type: "string", pattern: "^[A-Za-z0-9_-]{1,80}$", description: "Key of the workflow (workflow-list)." };
     var revision = { type: "integer", minimum: 1, description: "draftRevision of the draft as read with workflow-get or returned by the last workflow-draft-put." };
-    var definition = { type: "object", additionalProperties: true, description: "A whole workflow definition: workflowKey, title, fields, startForm, initialState, states (label, roles, on, always, view, ui, service...), progress, ui. Syntax: convertigo://resources/convertigo-workflow." };
+    var definition = { type: "object", additionalProperties: true, description: "A whole workflow definition: workflowKey, title, fields, startForm, initialState, states (label, roles, on, always, view, ui, service...), progress, ui. Syntax: convertigo://guides/workflow-engine/definition." };
     var schemas = {
       tools_workflow_list: {
         properties: {

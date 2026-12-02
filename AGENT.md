@@ -343,7 +343,7 @@ Tests: `tests/scripts/validate_skill_install.cjs`.
 `workflow-list`, `workflow-get`, `workflow-draft-create`, `workflow-draft-put`, `workflow-validate`,
 `workflow-simulate`, `workflow-publish`, `workflow-requests` and `workflow-catalog` (`js/workflow_tools.js`,
 `tools_workflow_*.yaml`) call the sequences of `lib_WorkflowEngine` and nothing else; the guide is
-`convertigo://resources/convertigo-workflow` (prompt `convertigo-workflow`).
+`convertigo://guides/workflow-engine` (prompt `convertigo-workflow`).
 
 - Identity: each tool call validates the bearer of its HTTP request again (`C8O.mcpAuth.authenticateRequest`), then
   runs the engine sequences through `InternalRequester` on an `InternalHttpServletRequest` whose session is its own

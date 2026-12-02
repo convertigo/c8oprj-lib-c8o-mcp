@@ -30,7 +30,7 @@ C8O.workflowTools = C8O.workflowTools || {};
   var ENGINE_PROJECT = "lib_WorkflowEngine";
   var UI_PROJECT = "lib_WorkflowEngine_ui_ngx";
   var BRIDGE_PROJECT = "lib_WorkflowEngine_c8oforms";
-  var GUIDE = "convertigo://resources/convertigo-workflow";
+  var GUIDE = "convertigo://guides/workflow-engine";
   // Left out of the catalog unless named: the agent stack, and the workflow libraries themselves (the API of the engine
   // and the pages of its own application are not steps of a workflow).
   var UNLISTED_PROJECTS = { lib_ConvertigoMCP: true, lib_ConvertigoAgentBridge: true, lib_ConvertigoAssistant: true, lib_WorkflowEngine: true, lib_WorkflowEngine_ui_ngx: true };

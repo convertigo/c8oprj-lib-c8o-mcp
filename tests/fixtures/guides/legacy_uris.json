@@ -134,5 +134,9 @@
   {
     "uri": "convertigo://resources/convertigo-ngx-html-roundtrip",
     "aliases": []
+  },
+  {
+    "uri": "convertigo://resources/convertigo-workflow",
+    "aliases": []
   }
 ]

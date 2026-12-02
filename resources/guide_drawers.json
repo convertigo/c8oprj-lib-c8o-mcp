@@ -1954,5 +1954,94 @@
       }
     ],
     "summarySha256": "a957d341f1bbab83af4a71b0dd42d84dab82ee626fea8700401dd35d342f827d"
+  },
+  {
+    "oldUri": "convertigo://resources/convertigo-workflow",
+    "summaryUri": "convertigo://guides/workflow-engine",
+    "sourceFile": "convertigo_workflow.md",
+    "originalSha256": "5213aced4aa93fda885663892c6aa261ce0b2619a861e8e6efd1eb372e0121b6",
+    "drawers": [
+      {
+        "uri": "convertigo://guides/workflow-engine/overview",
+        "file": "guides/workflow-engine/overview.md",
+        "when": "Scope, prerequisites and who the tools act as",
+        "sha256": "93edfa17d6d00e248c1dd69254c043074b0c8554e9e1289f94af4a4987868f48",
+        "bodyOffset": 216,
+        "servedSha256": "512c973fe596290aa401f5d89fc99885c5a2c9b5782b1ce562a9739758f10095",
+        "trailingSourceNewlines": 1
+      },
+      {
+        "uri": "convertigo://guides/workflow-engine/tool-rail",
+        "file": "guides/workflow-engine/tool-rail.md",
+        "when": "The tool rail, step by step",
+        "sha256": "e9dec71e357bf630c212a539d7d75723c3fa6e20c88b0e0100348843cca7d8ee",
+        "bodyOffset": 239,
+        "servedSha256": "9b0e70ff1de71c2a3e1a4fb6baa5c435afe0c6dc7596dcb7c87e9c554d98821a",
+        "trailingSourceNewlines": 1
+      },
+      {
+        "uri": "convertigo://guides/workflow-engine/definition",
+        "file": "guides/workflow-engine/definition.md",
+        "when": "Definition syntax by example",
+        "sha256": "9a4ed273a39c044007031eba05f485e6ec6951b821ab722e60a2e893e83e9cb0",
+        "bodyOffset": 250,
+        "servedSha256": "62fb08e0e08687999fa32424ac6a8ea3ba77156c9740d91a3fc7fdf9ea53e3cb",
+        "trailingSourceNewlines": 1
+      },
+      {
+        "uri": "convertigo://guides/workflow-engine/definition-options",
+        "file": "guides/workflow-engine/definition-options.md",
+        "when": "Options of fields, states, actions, views and expressions",
+        "sha256": "b25279a2ca5c3c1ec252dacf39418557d7cf9d0342be2fe39d519964d2cc79d2",
+        "bodyOffset": 296,
+        "servedSha256": "b8f41547be48e4ad6609f9c550bc09aaf1fb0f160fd0ebfef5e40c87c30a7b90",
+        "trailingSourceNewlines": 1
+      },
+      {
+        "uri": "convertigo://guides/workflow-engine/steps",
+        "file": "guides/workflow-engine/steps.md",
+        "when": "How a step is done and service steps",
+        "sha256": "62f320847f92944d5d7785e1553125782b5112c5a654cf5d50ccee433746f4c4",
+        "bodyOffset": 266,
+        "servedSha256": "fac103c64e2a073e6dbf16aea156288fc0dfa3a4f5ccc3ebe7aa7f045a315179",
+        "trailingSourceNewlines": 1
+      },
+      {
+        "uri": "convertigo://guides/workflow-engine/app-pages",
+        "file": "guides/workflow-engine/app-pages.md",
+        "when": "Application references and the request page",
+        "sha256": "a0931189ebd54c03a83b3311be704bbf3b51283d94244a6c56e89a3c3e75e2b9",
+        "bodyOffset": 266,
+        "servedSha256": "f4488975d4d9f0cc18b4b01e35eda05799b8e44d2765dc1b3fb412acd6abfd7c",
+        "trailingSourceNewlines": 1
+      },
+      {
+        "uri": "convertigo://guides/workflow-engine/app-home",
+        "file": "guides/workflow-engine/app-home.md",
+        "when": "Home page, component inputs and own field components",
+        "sha256": "6ad09c869cd68c7da9bbda97fb26d02dc604b13059dc271a7acd12f2b11f5c5e",
+        "bodyOffset": 286,
+        "servedSha256": "3549271e85c288c5a19edce93ea6397800f9f788c38b5edbdae7eb32c56c719c",
+        "trailingSourceNewlines": 1
+      },
+      {
+        "uri": "convertigo://guides/workflow-engine/studio",
+        "file": "guides/workflow-engine/studio.md",
+        "when": "Workflow Studio, deadlines, emails and C8Oforms",
+        "sha256": "5a90e94f44626111c3656d519e9f0f07e284b31197d7bc6770ed6c15dfe45762",
+        "bodyOffset": 277,
+        "servedSha256": "0d3551b1b72468675f8a796d525eb928335b7b21914dd2e3c7c6771fe782441a",
+        "trailingSourceNewlines": 1
+      },
+      {
+        "uri": "convertigo://guides/workflow-engine/pitfalls",
+        "file": "guides/workflow-engine/pitfalls.md",
+        "when": "Pitfalls",
+        "sha256": "d6768b4fe76e7a3572b45a2eebf949172e34246a187c1656f9c72b4c8d89526c",
+        "bodyOffset": 143,
+        "servedSha256": "26848b3c963e82ab2f67bc68d5d14563ce6c42794142dac53a4318a858b22a4c"
+      }
+    ],
+    "summarySha256": "3ccc4137061463a6a2e709f7f48af81ebb77ebc828508d79243044ea53f89f27"
   }
 ]

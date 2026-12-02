@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { root, engineRoot, read, clone, skip, TOKEN_USER, TOOL_SEQUENCES, server, DESIGNER, ADMIN, template } = require('../helpers/workflow_engine_server.cjs');
+const { guidanceText } = require('../helpers/guide_transport.cjs');
 
 // ------------------------------------------------------------------ identity and rights
 
@@ -21,7 +22,7 @@ test('without lib_WorkflowEngine every tool says so and calls nothing', { skip }
     const out = s.call(tool, { workflowKey: 'x' });
     assert.equal(out.status, 'unavailable', tool);
     assert.equal(out.error.code, 'workflow_engine_missing', tool);
-    assert.match(out.error.message, /convertigo:\/\/resources\/convertigo-workflow/);
+    assert.match(out.error.message, /convertigo:\/\/guides\/workflow-engine/);
   }
   assert.equal(s.state.calls.length, 0);
 });
@@ -397,9 +398,10 @@ test('the workflow guide and prompt are indexed, routed and name the tools that 
   const entry = index.find(item => item.guideId === 'convertigo/workflow');
   assert.ok(entry, 'convertigo-workflow must be indexed');
   assert.equal(entry.uri, 'convertigo://resources/convertigo-workflow');
-  const guide = read('resources/' + entry.file);
+  // the guide is a summary and its drawers (resources/guide_drawers.json): its text is the drawers, the route names the summary
+  const guide = guidanceText('resources/' + entry.file);
   const routes = JSON.parse(read('resources/convertigo_task_routes.json'));
-  assert.deepEqual(routes.routes.find(route => route.id === 'workflow').required, [entry.uri]);
+  assert.deepEqual(routes.routes.find(route => route.id === 'workflow').required, [entry.summaryUri || entry.uri]);
   const prompts = JSON.parse(read('prompts/prompts_index.json'));
   const prompt = prompts.find(item => item.name === 'convertigo-workflow');
   assert.ok(prompt, 'convertigo-workflow prompt');

@@ -3803,9 +3803,10 @@
   },
   {
     "uri": "convertigo://resources/convertigo-workflow",
+    "aliasOf": "convertigo://guides/workflow-engine",
     "name": "Convertigo Workflow",
     "title": "Convertigo Workflow",
-    "description": "Workflows of lib_WorkflowEngine: who the workflow tools act as, the tool rail from draft to publication, the definition syntax (fields, start form, states, actions, views, progress, pages, components, No Code Studio forms, service steps), the NGX application built with WorkflowStep, WorkflowStart and WorkflowTaskList, the Workflow Studio, and the pitfalls.",
+    "description": "Former URI: read convertigo://guides/workflow-engine.",
     "mimeType": "text/markdown",
     "file": "convertigo_workflow.md",
     "guideId": "convertigo/workflow",
@@ -3842,7 +3843,118 @@
       "convertigo-workflow",
       "convertigo-frontend-ngx"
     ],
-    "guidanceLevel": "domain",
-    "fallbackToRag": false
+    "guidanceLevel": "redirect",
+    "fallbackToRag": false,
+    "summaryUri": "convertigo://guides/workflow-engine"
+  },
+  {
+    "uri": "convertigo://guides/workflow-engine",
+    "name": "Convertigo Workflow",
+    "description": "Workflows of lib_WorkflowEngine: who the workflow tools act as, the tool rail from draft to publication, the definition syntax (fields, start form, states, actions, views, progress, pages, components, No Code Studio forms, service steps), the NGX application built with WorkflowStep, WorkflowStart and WorkflowTaskList, the Workflow Studio, and the pitfalls. Summary with its drawers.",
+    "mimeType": "text/markdown",
+    "file": "guides/workflow-engine.md",
+    "guideId": "convertigo/workflow/summary",
+    "guidanceLevel": "summary",
+    "drawerUris": [
+      "convertigo://guides/workflow-engine/overview",
+      "convertigo://guides/workflow-engine/tool-rail",
+      "convertigo://guides/workflow-engine/definition",
+      "convertigo://guides/workflow-engine/definition-options",
+      "convertigo://guides/workflow-engine/steps",
+      "convertigo://guides/workflow-engine/app-pages",
+      "convertigo://guides/workflow-engine/app-home",
+      "convertigo://guides/workflow-engine/studio",
+      "convertigo://guides/workflow-engine/pitfalls"
+    ]
+  },
+  {
+    "uri": "convertigo://guides/workflow-engine/overview",
+    "name": "Convertigo Workflow — Scope, prerequisites and who the tools act as",
+    "description": "Open for Scope, prerequisites and who the tools act as.",
+    "mimeType": "text/markdown",
+    "file": "guides/workflow-engine/overview.md",
+    "guideId": "convertigo/workflow/overview",
+    "guidanceLevel": "drawer",
+    "parentUri": "convertigo://guides/workflow-engine"
+  },
+  {
+    "uri": "convertigo://guides/workflow-engine/tool-rail",
+    "name": "Convertigo Workflow — The tool rail, step by step",
+    "description": "Open for The tool rail, step by step.",
+    "mimeType": "text/markdown",
+    "file": "guides/workflow-engine/tool-rail.md",
+    "guideId": "convertigo/workflow/tool-rail",
+    "guidanceLevel": "drawer",
+    "parentUri": "convertigo://guides/workflow-engine"
+  },
+  {
+    "uri": "convertigo://guides/workflow-engine/definition",
+    "name": "Convertigo Workflow — Definition syntax by example",
+    "description": "Open for Definition syntax by example.",
+    "mimeType": "text/markdown",
+    "file": "guides/workflow-engine/definition.md",
+    "guideId": "convertigo/workflow/definition",
+    "guidanceLevel": "drawer",
+    "parentUri": "convertigo://guides/workflow-engine"
+  },
+  {
+    "uri": "convertigo://guides/workflow-engine/definition-options",
+    "name": "Convertigo Workflow — Options of fields, states, actions, views and expressions",
+    "description": "Open for Options of fields, states, actions, views and expressions.",
+    "mimeType": "text/markdown",
+    "file": "guides/workflow-engine/definition-options.md",
+    "guideId": "convertigo/workflow/definition-options",
+    "guidanceLevel": "drawer",
+    "parentUri": "convertigo://guides/workflow-engine"
+  },
+  {
+    "uri": "convertigo://guides/workflow-engine/steps",
+    "name": "Convertigo Workflow — How a step is done and service steps",
+    "description": "Open for How a step is done and service steps.",
+    "mimeType": "text/markdown",
+    "file": "guides/workflow-engine/steps.md",
+    "guideId": "convertigo/workflow/steps",
+    "guidanceLevel": "drawer",
+    "parentUri": "convertigo://guides/workflow-engine"
+  },
+  {
+    "uri": "convertigo://guides/workflow-engine/app-pages",
+    "name": "Convertigo Workflow — Application references and the request page",
+    "description": "Open for Application references and the request page.",
+    "mimeType": "text/markdown",
+    "file": "guides/workflow-engine/app-pages.md",
+    "guideId": "convertigo/workflow/app-pages",
+    "guidanceLevel": "drawer",
+    "parentUri": "convertigo://guides/workflow-engine"
+  },
+  {
+    "uri": "convertigo://guides/workflow-engine/app-home",
+    "name": "Convertigo Workflow — Home page, component inputs and own field components",
+    "description": "Open for Home page, component inputs and own field components.",
+    "mimeType": "text/markdown",
+    "file": "guides/workflow-engine/app-home.md",
+    "guideId": "convertigo/workflow/app-home",
+    "guidanceLevel": "drawer",
+    "parentUri": "convertigo://guides/workflow-engine"
+  },
+  {
+    "uri": "convertigo://guides/workflow-engine/studio",
+    "name": "Convertigo Workflow — Workflow Studio, deadlines, emails and C8Oforms",
+    "description": "Open for Workflow Studio, deadlines, emails and C8Oforms.",
+    "mimeType": "text/markdown",
+    "file": "guides/workflow-engine/studio.md",
+    "guideId": "convertigo/workflow/studio",
+    "guidanceLevel": "drawer",
+    "parentUri": "convertigo://guides/workflow-engine"
+  },
+  {
+    "uri": "convertigo://guides/workflow-engine/pitfalls",
+    "name": "Convertigo Workflow — Pitfalls",
+    "description": "Open for Pitfalls.",
+    "mimeType": "text/markdown",
+    "file": "guides/workflow-engine/pitfalls.md",
+    "guideId": "convertigo/workflow/pitfalls",
+    "guidanceLevel": "drawer",
+    "parentUri": "convertigo://guides/workflow-engine"
   }
 ]
