@@ -275,6 +275,7 @@ test('publish: nothing without confirm; with it the changed forms, then the work
   assert.match(out.next, /« Nouvelle demande » in French/, 'the screens in the words of the user (live Tigo run 12-02 said « New request » in French)');
   assert.match(out.next, /« À traiter »/);
   assert.match(out.next, /group each role is/);
+  assert.match(out.next, /never followed by their English name/, 'no « À traiter » (Inbox) (second live Tigo run 12-02)');
   assert.equal(s.call('publish', { workflowKey, expectedRevision: 1, confirm: true }).status, 'conflict');
 });
 
@@ -359,4 +360,5 @@ test('the No Code skill names the tools and has their drawer', () => {
   assert.match(drawer, /approvalWorkflow/);
   assert.match(drawer, /fr « Nouvelle demande »/, 'the screens in the words of the user');
   assert.match(drawer, /Call `initiator` the requester/);
+  assert.match(drawer, /never followed by their English name/, 'no « À traiter » (Inbox)');
 });
