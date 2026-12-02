@@ -289,6 +289,49 @@ test('the summary of each write names what the user knows', () => {
   assert.deepEqual(plain(many[30]), { action: 'more' });
 });
 
+test('the card of a workflow names it by its title, the step of its form, the version and the forms it publishes', () => {
+  const workflow = { title: 'Congés', stateLabel: 'Validation du manager', version: 2, forms: ['Nouvelle demande', 'Validation du manager'] };
+  const items = (sequence, args, form = null, read = null) => plain(api.summary(sequence, args, form, read));
+  assert.deepEqual(items('tools_nocode_workflow_create', { title: 'Congés', templateKey: 'lib_WorkflowEngine_c8oforms:c8oforms-leave' }),
+    { formId: '', formName: 'Congés', items: [{ action: 'create_workflow', target: 'Congés', detail: 'template' }] });
+  assert.deepEqual(items('tools_nocode_workflow_create', { title: 'Congés', fromForm: 'published_1793268150601' }, FORM).items,
+    [{ action: 'create_workflow', target: 'Congés', detail: 'form', name: 'Skyjo' }], 'the form it starts from, by its name');
+  assert.deepEqual(items('tools_nocode_workflow_create', { title: 'Congés' }).items, [{ action: 'create_workflow', target: 'Congés' }], 'blank');
+  assert.deepEqual(items('tools_nocode_workflow_update', { workflowKey: 'conges', expectedRevision: 3, patch: '{"states":{"review":{"label":"Revue"}},"fields":{"motif":null}}' }, null, workflow),
+    { formId: '', formName: 'Congés', items: [{ action: 'update_workflow', target: 'Congés', keys: ['states', 'fields'] }] });
+  assert.deepEqual(items('tools_nocode_workflow_form_create', { workflowKey: 'conges', kind: 'start' }, null, workflow).items,
+    [{ action: 'create_workflow_start_form', target: 'Congés' }]);
+  assert.deepEqual(items('tools_nocode_workflow_form_create', { workflowKey: 'conges', kind: 'step', stateKey: 'review' }, null, workflow).items,
+    [{ action: 'create_workflow_step_form', target: 'Congés', name: 'Validation du manager' }]);
+  assert.deepEqual(items('tools_nocode_workflow_form_create', { workflowKey: 'conges', kind: 'invite', stateKey: 'sign' }).items,
+    [{ action: 'create_workflow_invite_form', target: 'conges', name: 'sign' }], 'nothing read: the keys');
+  assert.deepEqual(items('tools_nocode_workflow_publish', { workflowKey: 'conges', expectedRevision: 5, confirm: true }, null, workflow).items,
+    [{ action: 'publish_workflow', target: 'Congés', version: 2, forms: 2, names: ['Nouvelle demande', 'Validation du manager'] }]);
+  assert.deepEqual(items('tools_nocode_workflow_publish', { workflowKey: 'conges', confirm: true }).items, [{ action: 'publish_workflow', target: 'conges' }]);
+});
+
+test('a held workflow write reads the workflow once for its card, as the user of the token', () => {
+  const reads = [];
+  let seen = null;
+  const w = world({ on: true, play: (clock, map, assistant) => {
+    if (clock.slept === 2000) { seen = assistant.requests()[0]; assistant.answer(map, 'allowed'); }
+  } });
+  w.host.getWorkflow = (sequence, args) => { reads.push([sequence, args.workflowKey]); return { title: 'Congés', version: 1, forms: ['Nouvelle demande'] }; };
+  assert.equal(w.run('tools_nocode_workflow_publish', { workflowKey: 'conges', expectedRevision: 4, confirm: true }), null);
+  assert.equal(seen.tool, 'nocode-workflow-publish');
+  assert.equal(seen.formName, 'Congés');
+  assert.equal(seen.targetKey, 'conges');
+  assert.deepEqual(seen.items, [{ action: 'publish_workflow', target: 'Congés', version: 1, forms: 1, names: ['Nouvelle demande'] }]);
+  assert.deepEqual(reads, [['tools_nocode_workflow_publish', 'conges']]);
+  assert.deepEqual(w.reads, [], 'no form read for a publication');
+  const created = world({ on: true, play: (clock, map, assistant) => {
+    if (clock.slept === 2000) { seen = assistant.requests()[0]; assistant.answer(map, 'allowed'); }
+  } });
+  assert.equal(created.run('tools_nocode_workflow_create', { title: 'Congés', fromForm: 'published_1793268150601' }), null);
+  assert.deepEqual(created.reads, [['1793268150601', 'C8Oforms']], 'the form it starts from, without published_');
+  assert.deepEqual(seen.items, [{ action: 'create_workflow', target: 'Congés', detail: 'form', name: 'Skyjo' }], 'a host without getWorkflow still words the card');
+});
+
 test('the router answers instead of the tool only when the call is held', () => {
   const router = fs.readFileSync(path.join(root, 'js/mcp_endpoint_router.js'), 'utf8');
   const start = router.indexOf('      // "Confirmer avant de modifier"');

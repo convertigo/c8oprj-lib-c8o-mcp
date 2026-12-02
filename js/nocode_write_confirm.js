@@ -318,8 +318,57 @@ C8O.nocodeWriteConfirm = C8O.nocodeWriteConfirm || {};
     return count;
   }
 
-  // {formId, formName, items}. form: the saved form the call changes (edit, update, publish), null otherwise.
-  api.summary = function (sequence, args, form) {
+  // The top-level parts of a workflow definition a call changes (its fields, states, roles...), six at most.
+  function workflowParts(args) {
+    if (args.patch == null && args.definition != null) {
+      return ["definition"];
+    }
+    var patch = parsed(args.patch);
+    return patch && typeof patch === "object" && !Array.isArray(patch) ? Object.keys(patch).slice(0, 6) : [];
+  }
+
+  // A workflow of the Workflow Studio of No Code Studio (nocode-workflow-*), named by its title. workflow: what
+  // js/nocode_workflow_tools.js read for the card ({title, stateLabel, version, forms}), {} when nothing could be read;
+  // form: the published form a workflow is created from.
+  function workflowItems(sequence, args, form, workflow, summary) {
+    var title = trimmed(workflow.title) || trimmed(args.title) || trimmed(args.workflowKey);
+    summary.formName = title;
+    var items = summary.items;
+    if (sequence === "tools_nocode_workflow_create") {
+      var fromForm = trimmed(args.fromForm);
+      var created = { action: "create_workflow", target: title };
+      if (fromForm.length) {
+        created.detail = "form";
+        created.name = trimmed(form && form.name) || fromForm.replace(/^published_/, "");
+      } else if (trimmed(args.templateKey).length) {
+        created.detail = "template";
+      }
+      items.push(created);
+    } else if (sequence === "tools_nocode_workflow_update") {
+      items.push({ action: "update_workflow", target: title, keys: workflowParts(args) });
+    } else if (sequence === "tools_nocode_workflow_form_create") {
+      var kind = trimmed(args.kind).toLowerCase();
+      var made = { action: "create_workflow_" + (kind === "step" || kind === "invite" ? kind : "start") + "_form", target: title };
+      if (kind === "step" || kind === "invite") {
+        made.name = trimmed(workflow.stateLabel) || trimmed(args.stateKey);
+      }
+      items.push(made);
+    } else if (sequence === "tools_nocode_workflow_publish") {
+      var published = { action: "publish_workflow", target: title };
+      if (Number(workflow.version) > 0) {
+        published.version = Number(workflow.version);
+      }
+      if (Array.isArray(workflow.forms)) {
+        published.forms = workflow.forms.length;
+        published.names = workflow.forms.slice(0, 5);
+      }
+      items.push(published);
+    }
+  }
+
+  // {formId, formName, items}. form: the saved form the call changes (edit, update, publish), or the one a workflow is
+  // created from, null otherwise; workflow: what the card of a nocode-workflow-* write names (host.getWorkflow).
+  api.summary = function (sequence, args, form, workflow) {
     args = args || {};
     var items = [];
     var summary = { formId: trimmed(args.id), formName: trimmed(form && form.name), items: items };
@@ -354,9 +403,7 @@ C8O.nocodeWriteConfirm = C8O.nocodeWriteConfirm || {};
       summary.formName = target;
       items.push({ action: "delete_rows", target: target, detail: rows ? String(rows) : (truthy(args.all) ? "all" : "") });
     } else if (/^tools_nocode_workflow_/.test(sequence)) {
-      // a workflow of the Workflow Studio: named by its title when the call gives it, else by its key
-      summary.formName = trimmed(args.title) || trimmed(args.workflowKey);
-      items.push(sequence === "tools_nocode_workflow_publish" ? { action: "publish", target: summary.formName } : { action: "change" });
+      workflowItems(sequence, args, form, workflow || {}, summary);
     }
     if (!items.length) {
       items.push({ action: "change" });
@@ -603,13 +650,20 @@ C8O.nocodeWriteConfirm = C8O.nocodeWriteConfirm || {};
       user: user,
       conversationId: who && who.conversationId,
       fingerprint: api.fingerprint(sequence, args),
-      targetKey: trimmed(args.id),
+      targetKey: trimmed(args.id) || trimmed(args.workflowKey),
       on: function () {
         return api.isOn(store, user);
       },
       describe: function () {
-        var form = trimmed(args.id).length && sequence !== "tools_nocode_form_create" ? host.getForm(trimmed(args.id), trimmed(args.project) || "C8Oforms") : null;
-        var summary = api.summary(sequence, args, form);
+        var workflow = null;
+        var form = null;
+        if (/^tools_nocode_workflow_/.test(sequence)) {
+          workflow = typeof host.getWorkflow === "function" ? host.getWorkflow(sequence, args) : null;
+          form = trimmed(args.fromForm).length ? host.getForm(trimmed(args.fromForm).replace(/^published_/, ""), "C8Oforms") : null;
+        } else if (trimmed(args.id).length && sequence !== "tools_nocode_form_create") {
+          form = host.getForm(trimmed(args.id), trimmed(args.project) || "C8Oforms");
+        }
+        var summary = api.summary(sequence, args, form, workflow);
         return { formId: summary.formId, formName: summary.formName, items: summary.items };
       },
       refused: function (reason) {
@@ -645,6 +699,21 @@ C8O.nocodeWriteConfirm = C8O.nocodeWriteConfirm || {};
           var read = C8O.nocodeForms.get(id, { project: project });
           var form = read && read.res ? read.res : read;
           return form && form.fetched !== false && form._id ? form : null;
+        } catch (_unreadable) {
+          return null;
+        }
+      },
+      // What the card of a nocode-workflow-* write names, read as the user of the token of this call
+      // (js/nocode_workflow_tools.js): null when it cannot be read.
+      getWorkflow: function (sequence, args) {
+        try {
+          if (typeof C8O.workflowTools === "undefined" || !C8O.workflowTools.internal) {
+            include("js/workflow_tools.js");
+          }
+          if (typeof C8O.nocodeWorkflowTools === "undefined" || typeof C8O.nocodeWorkflowTools.describe !== "function") {
+            include("js/nocode_workflow_tools.js");
+          }
+          return C8O.nocodeWorkflowTools.describe(sequence, args);
         } catch (_unreadable) {
           return null;
         }

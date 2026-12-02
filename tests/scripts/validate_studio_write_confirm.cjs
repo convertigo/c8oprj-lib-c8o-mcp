@@ -318,6 +318,11 @@ test('the card of each kind of write', () => {
   assert.deepEqual(items('tools_mobile_builder_build', { project: 'A' }), [{ action: 'build', project: 'A' }]);
   assert.deepEqual(items('tools_marketplace_import', { project: 'lib_UserManager', targetProject: 'A' }), [{ action: 'import', project: 'lib_UserManager', name: 'lib_UserManager', to: 'A' }]);
   assert.deepEqual(items('tools_scheduler_apply', { action: 'delete', name: 'Nightly', project: 'A' }), [{ action: 'unschedule', project: 'A', name: 'Nightly' }]);
+  assert.deepEqual(items('tools_workflow_draft_create', { workflowKey: 'conges', title: 'Congés', templateKey: 'leave' }), [{ action: 'create_workflow', project: 'lib_WorkflowEngine', target: 'Congés', detail: 'template' }]);
+  assert.deepEqual(items('tools_workflow_draft_create', { title: 'Congés', fromForm: 'published_17' }), [{ action: 'create_workflow', project: 'lib_WorkflowEngine', target: 'Congés', detail: 'form', name: '17' }]);
+  assert.deepEqual(items('tools_workflow_draft_put', { workflowKey: 'conges', expectedRevision: 2, patch: { roles: [], states: {} } }), [{ action: 'update_workflow', project: 'lib_WorkflowEngine', target: 'conges', keys: ['roles', 'states'] }]);
+  assert.deepEqual(items('tools_workflow_draft_put', { workflowKey: 'conges', expectedRevision: 2, definition: '{}' }), [{ action: 'update_workflow', project: 'lib_WorkflowEngine', target: 'conges', keys: ['definition'] }]);
+  assert.deepEqual(items('tools_workflow_publish', { workflowKey: 'conges', expectedRevision: 2, confirm: 'true' }), [{ action: 'publish_workflow', project: 'lib_WorkflowEngine', target: 'conges' }]);
   assert.deepEqual(items('tools_requestable_execute', { requestable: 'lib_ConvertigoMCP.tools_project_save' }), [{ action: 'execute', project: 'lib_ConvertigoMCP', target: 'lib_ConvertigoMCP.tools_project_save' }]);
   const form = items('tools_nocode_form_publish', { id: '17', confirm: true });
   assert.equal(form[0].action, 'publish');

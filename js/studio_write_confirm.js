@@ -356,10 +356,17 @@ C8O.studioWriteConfirm = C8O.studioWriteConfirm || {};
         return { action: "tags", project: project, detail: trimmed(args.action) };
       case "tools_requestable_execute":
         return { action: "execute", project: projectOf(args.requestable), target: trimmed(args.requestable) };
+      // the workflows of lib_WorkflowEngine: the workflow by its title or key, and the parts a draft-put changes
       case "tools_workflow_draft_create":
+        var fromForm = trimmed(args.fromForm).replace(/^published_/, "");
+        return { action: "create_workflow", project: "lib_WorkflowEngine", target: trimmed(args.title) || trimmed(args.workflowKey),
+          detail: fromForm.length ? "form" : (trimmed(args.templateKey).length ? "template" : ""), name: fromForm };
       case "tools_workflow_draft_put":
+        var patch = parsed(args.patch);
+        return { action: "update_workflow", project: "lib_WorkflowEngine", target: trimmed(args.workflowKey),
+          keys: args.patch == null && args.definition != null ? ["definition"] : (patch && typeof patch === "object" && !Array.isArray(patch) ? Object.keys(patch).slice(0, 6) : []) };
       case "tools_workflow_publish":
-        return { action: sequence === "tools_workflow_publish" ? "publish" : "change", project: "lib_WorkflowEngine", target: trimmed(args.workflowKey) || trimmed(args.title) };
+        return { action: "publish_workflow", project: "lib_WorkflowEngine", target: trimmed(args.workflowKey) };
       case "tools_subagent_run":
         var inputs = parsed(args.inputs) || {};
         return { action: "subagent", project: trimmed(inputs.project) || project, detail: plain(args.task, 160) };

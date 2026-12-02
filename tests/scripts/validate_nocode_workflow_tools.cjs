@@ -285,6 +285,26 @@ test('publish: a form that fails does not stop the workflow, and the answer says
   assert.match(out.message, /some of its forms were not/);
 });
 
+test('the confirmation card reads the title, the label of the step, the next version and the forms to publish', { skip }, () => {
+  const s = server();
+  const { workflowKey } = s.call('create', { title: 'Purchases', templateKey: 'sample-approval' });
+  s.call('formCreate', { workflowKey, expectedRevision: 1, kind: 'step', stateKey: 'submitted' });
+  const describe = (sequence, args) => clone(s.tools.describe(sequence, args));
+  const label = s.call('get', { workflowKey }).definition.states.submitted.label;
+  const [engineMark, bridgeMark] = [s.state.calls.length, s.bridge.calls.length];
+  assert.deepEqual(describe('tools_nocode_workflow_form_create', { workflowKey, kind: 'step', stateKey: 'submitted' }), { title: 'Purchases', stateLabel: label });
+  assert.deepEqual(describe('tools_nocode_workflow_publish', { workflowKey, confirm: 'true' }), { title: 'Purchases', version: 1, forms: ['Step submitted'] });
+  assert.deepEqual([...new Set(s.state.calls.slice(engineMark).filter(c => c.project === 'lib_WorkflowEngine').map(c => c.sequence))].sort(), ['workflowDraftGet', 'workflowSessionGet'], 'reads only');
+  assert.deepEqual(s.bridge.calls.slice(bridgeMark).map(c => c.name), ['workflow_forms_status']);
+  s.call('publish', { workflowKey, expectedRevision: 2, confirm: true });
+  assert.equal(describe('tools_nocode_workflow_publish', { workflowKey }).version, 1, 'published, unchanged: the same version');
+  s.call('update', { workflowKey, expectedRevision: 2, patch: { description: 'Changed' } });
+  assert.equal(describe('tools_nocode_workflow_publish', { workflowKey }).version, 2);
+  assert.equal(describe('tools_nocode_workflow_update', { workflowKey: 'nowhere' }), null, 'unreadable: the card names the key');
+  assert.equal(describe('tools_nocode_workflow_create', { title: 'X' }), null, 'nothing to read for a creation');
+  assert.equal(server({ loaded: ['lib_ConvertigoMCP', 'lib_WorkflowEngine'] }).tools.describe('tools_nocode_workflow_update', { workflowKey }), null);
+});
+
 // ------------------------------------------------------------------ MCP wiring
 
 test('the six tools: sequences, No Code profile, listing, confirmation cards, schemas and aliases', () => {
@@ -314,8 +334,8 @@ test('the six tools: sequences, No Code profile, listing, confirmation cards, sc
   assert.equal(api.holds('tools_nocode_workflow_publish', { workflowKey: 'k', expectedRevision: '2', confirm: 'true' }), true);
   assert.equal(api.holds('tools_nocode_workflow_update', { workflowKey: 'k' }), true);
   assert.equal(api.holds('tools_nocode_workflow_list', {}), false);
-  assert.deepEqual(clone(api.summary('tools_nocode_workflow_publish', { workflowKey: 'leave' }, null)), { formId: '', formName: 'leave', items: [{ action: 'publish', target: 'leave' }] });
-  assert.deepEqual(clone(api.summary('tools_nocode_workflow_create', { title: 'Leave requests' }, null)).items, [{ action: 'change' }]);
+  assert.deepEqual(clone(api.summary('tools_nocode_workflow_publish', { workflowKey: 'leave' }, null)), { formId: '', formName: 'leave', items: [{ action: 'publish_workflow', target: 'leave' }] });
+  assert.deepEqual(clone(api.summary('tools_nocode_workflow_create', { title: 'Leave requests' }, null)).items, [{ action: 'create_workflow', target: 'Leave requests' }]);
   assert.equal(api.summary('tools_nocode_workflow_create', { title: 'Leave requests' }, null).formName, 'Leave requests');
 
   const schemas = read('js/schema_overrides.js');

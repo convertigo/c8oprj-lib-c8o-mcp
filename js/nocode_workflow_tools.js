@@ -151,6 +151,41 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
     });
   }
 
+  // What the confirmation card of a held nocode-workflow-* write names (js/nocode_write_confirm.js): the title of the
+  // workflow, the label of the step of a form, and for a publication its next version and the forms published with it.
+  // Read as the user of the token, as the tool reads it; null when nothing can be read (the card then names the key).
+  api.describe = function (sequence, args) {
+    args = args || {};
+    var key = trimmed(args.workflowKey);
+    if (sequence === "tools_nocode_workflow_create" || !key.length || !librariesLoaded()) {
+      return null;
+    }
+    var out = run(function (session) {
+      var draft = session.call("workflowDraftGet", { workflowKey: key });
+      if (!draft.ok || !isObject(draft.result)) {
+        return { described: null };
+      }
+      var result = draft.result;
+      var definition = isObject(result.definition) ? result.definition : {};
+      var described = { title: trimmed(result.title) || trimmed(definition.title) || key };
+      var stateKey = trimmed(args.stateKey);
+      if (stateKey.length && isObject(definition.states) && isObject(definition.states[stateKey])) {
+        described.stateLabel = trimmed(definition.states[stateKey].label) || stateKey;
+      }
+      if (sequence === "tools_nocode_workflow_publish") {
+        var current = integer(result.publishedVersion);
+        described.version = current && !isTrue(result.hasUnpublishedChanges) ? current : (current || 0) + 1;
+        var status = session.call("workflow_forms_status", { definition: definition }, BRIDGE);
+        if (status.ok && isObject(status.result) && Array.isArray(status.result.forms)) {
+          described.forms = status.result.forms.filter(function (form) { return isTrue(form.changed) && isTrue(form.readable); })
+            .map(function (form) { return trimmed(form.name) || trimmed(form.form); });
+        }
+      }
+      return { described: described };
+    }, OPTIONS);
+    return isObject(out) && isObject(out.described) ? out.described : null;
+  };
+
   // nocode-workflow-list: the workflows the user designs, and the templates for makers in their language.
   api.list = function (args) {
     return withBridge(function (session, actor) {
