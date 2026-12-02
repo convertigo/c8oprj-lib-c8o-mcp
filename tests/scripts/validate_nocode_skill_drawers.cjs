@@ -47,7 +47,9 @@ const DRAWER_BUDGET = 12000;
 // again because a field is missing (SKILL.md Long answers, workflow-new.md).
 // Then the workflows of No Code Studio (2.4): the nocode-workflow-* tools in the allowed list and their drawer
 // (approval-workflows.md), the authentication line naming no tool (SKILL.md within its budget).
-const SKILL_TEXT_SHA256 = '9016e978cd5882f797d0de264e1ec3a2e6e769d9353445429056f3b3b9ce4f98';
+// Then the screens of a published workflow named in the user's language, each role a group someone fills, the requester
+// never called initiator (approval-workflows.md, live Tigo run 02/12).
+const SKILL_TEXT_SHA256 = 'a6d6af559559e315b3fce5c54ca9374a2a916130f8c908e6b245c529f96b0b4e';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

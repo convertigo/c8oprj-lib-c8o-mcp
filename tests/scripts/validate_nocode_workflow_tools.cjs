@@ -272,6 +272,9 @@ test('publish: nothing without confirm; with it the changed forms, then the work
   assert.deepEqual(out.forms, [{ form: 'published_F1', name: 'Step submitted', published: true }]);
   assert.deepEqual(JSON.parse(s.bridge.calls.find(c => c.name === 'workflow_forms_publish').variables.forms), ['published_F1']);
   assert.match(out.next, /New request/);
+  assert.match(out.next, /« Nouvelle demande » in French/, 'the screens in the words of the user (live Tigo run 12-02 said « New request » in French)');
+  assert.match(out.next, /« À traiter »/);
+  assert.match(out.next, /group each role is/);
   assert.equal(s.call('publish', { workflowKey, expectedRevision: 1, confirm: true }).status, 'conflict');
 });
 
@@ -354,4 +357,6 @@ test('the No Code skill names the tools and has their drawer', () => {
   for (const tool of ['list', 'get', 'create', 'update', 'form-create', 'publish']) assert.match(drawer, new RegExp('`nocode-workflow-' + tool + '`'));
   assert.match(drawer, /only when the user explicitly asked to publish/);
   assert.match(drawer, /approvalWorkflow/);
+  assert.match(drawer, /fr « Nouvelle demande »/, 'the screens in the words of the user');
+  assert.match(drawer, /Call `initiator` the requester/);
 });

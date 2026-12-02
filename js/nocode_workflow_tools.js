@@ -465,7 +465,10 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
         publishedAt: result.publishedAt || null,
         forms: forms,
         validation: validationOf(result.validation),
-        next: "Requesters start it from New request in the menu Workflows of No Code Studio (or from its start form); the steps wait in the inbox of their roles (C8Oforms groups)."
+        next: "Requesters start it from New request in the menu Workflows of No Code Studio (or from its start form); the steps wait in the Inbox " +
+          "of the users of the group of each role. Name these screens as No Code Studio shows them in the user's language: New request is " +
+          "« Nouvelle demande » in French (es « Nueva solicitud », it « Nuova richiesta »), Inbox « À traiter » (es « Por tratar », it « Da gestire »). " +
+          "Tell the user which No Code Studio group each role is: an administrator puts the right people in it (Settings, Group management)."
       };
       if (forms.some(function (form) { return !form.published; })) {
         out.message = "The workflow is published, but some of its forms were not: see forms. Publish them with nocode-form-publish, or call again after fixing them.";
