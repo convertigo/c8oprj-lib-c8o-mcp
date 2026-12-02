@@ -1,0 +1,46 @@
+accessibility: Private
+comment: |
+  Change a workflow of No Code Studio
+  Saves the draft of a workflow at the revision read with nocode-workflow-get: the whole definition, or patch, a JSON merge patch of the draft (null removes a key, objects merge, lists replace). A draft saved by someone else meanwhile is refused (conflict): read it again. Answers the new draftRevision and the validation of the engine (errors with their path). Saving never publishes. Designers only.
+↓Run [steps.SimpleStep-1798500000015]: 
+  expression: |
+    'include("js/mcp_auth.js");
+    include("js/workflow_tools.js");
+    include("js/nocode_workflow_tools.js");
+    result = C8O.nocodeWorkflowTools.update({
+      workflowKey: typeof workflowKey === "undefined" ? null : workflowKey,
+      expectedRevision: typeof expectedRevision === "undefined" ? null : expectedRevision,
+      definition: typeof definition === "undefined" ? null : definition,
+      patch: typeof patch === "undefined" ? null : patch,
+      notes: typeof notes === "undefined" ? null : notes
+    });'
+↓result [steps.JsonToXmlStep-1798500000016]: 
+  jsonObject: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: JS
+        - →→: result
+  key: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: PLAIN
+        - →→: result
+↓workflowKey [variables.RequestableVariable-1798500000017]: 
+  comment: 'Key of the workflow.'
+  description: 'Key of the workflow.'
+  required: true
+↓expectedRevision [variables.RequestableVariable-1798500000018]: 
+  comment: 'draftRevision read with nocode-workflow-get or returned by the last change.'
+  description: 'draftRevision read with nocode-workflow-get or returned by the last change.'
+  required: true
+↓definition [variables.RequestableVariable-1798500000019]: 
+  comment: 'The whole definition (JSON object), replacing the draft.'
+  description: 'The whole definition (JSON object), replacing the draft.'
+↓patch [variables.RequestableVariable-1798500000020]: 
+  comment: 'JSON merge patch applied to the draft, instead of definition.'
+  description: 'JSON merge patch applied to the draft, instead of definition.'
+↓notes [variables.RequestableVariable-1798500000021]: 
+  comment: 'Notes of the draft, kept with the next publication.'
+  description: 'Notes of the draft, kept with the next publication.'

@@ -1746,6 +1746,73 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     return out;
   }
 
+  // nocode-workflow-* tools (js/nocode_workflow_tools.js): the Workflow Studio of No Code Studio, for a No Code user.
+  function nocodeWorkflowInputSchema(seq) {
+    var key = { type: "string", pattern: "^[A-Za-z0-9_-]{1,80}$", description: "Key of the workflow (nocode-workflow-list)." };
+    var revision = { type: "integer", minimum: 1, description: "draftRevision read with nocode-workflow-get or returned by the last change." };
+    var language = { type: "string", enum: ["en", "fr", "es", "it", "zh-CN"], default: "en", description: "Language of the user: the texts of the templates, of the workflow and of its forms." };
+    var definition = { type: "object", additionalProperties: true, description: "The whole workflow definition as nocode-workflow-get answers it: workflowKey, title, fields, startForm, initialState, states (label, roles, on, ui.form...), progress." };
+    var schemas = {
+      tools_nocode_workflow_list: {
+        properties: { language: language }
+      },
+      tools_nocode_workflow_get: {
+        properties: { workflowKey: key },
+        required: ["workflowKey"]
+      },
+      tools_nocode_workflow_create: {
+        properties: {
+          title: { type: "string", description: "Name of the workflow, in the language of the user." },
+          templateKey: { type: "string", description: "A template of nocode-workflow-list (templates[].templateKey)." },
+          fromForm: { type: "string", description: "A published No Code Studio form (published_<id> or <id>) whose fields make the workflow; its submit gets the action Start a workflow and it is published again." },
+          circuit: { type: "string", enum: ["approval", "two-levels"], default: "approval", description: "With fromForm: a manager approves, rejects or sends back (approval), or a manager then a director (two-levels)." },
+          description: { type: "string" },
+          language: language
+        },
+        required: ["title"]
+      },
+      tools_nocode_workflow_update: {
+        properties: {
+          workflowKey: key,
+          expectedRevision: revision,
+          definition: definition,
+          patch: { type: "object", additionalProperties: true, description: "JSON merge patch of the draft (RFC 7386), instead of definition: objects merge, null removes a key, a list is replaced whole. Example: {\"states\":{\"review\":{\"roles\":[\"Manager\"]}}}." },
+          notes: { type: "string", description: "Notes of the draft, kept with its next publication." }
+        },
+        required: ["workflowKey", "expectedRevision"]
+      },
+      tools_nocode_workflow_form_create: {
+        properties: {
+          workflowKey: key,
+          expectedRevision: revision,
+          kind: { type: "string", enum: ["start", "step", "invite"], default: "step", description: "start: the form that starts a request; step: the form of a step (stateKey); invite: the form an outside respondent fills for a service step (stateKey)." },
+          stateKey: { type: "string", description: "Key of the state in definition.states, for a step or an invitation." },
+          fields: { type: "array", items: { type: "string" }, description: "For an invitation: the names of the workflow fields the respondent fills." },
+          language: language
+        },
+        required: ["workflowKey", "expectedRevision"]
+      },
+      tools_nocode_workflow_publish: {
+        properties: {
+          workflowKey: key,
+          expectedRevision: { type: "integer", minimum: 1, description: "draftRevision the user checked. A draft saved after it is refused." },
+          confirm: { type: "boolean", description: "true only when the user explicitly asked to publish this workflow in the conversation. Without it nothing is published and the answer says what would be, forms included." },
+          notes: { type: "string", description: "Notes of the version." }
+        },
+        required: ["workflowKey", "expectedRevision"]
+      }
+    };
+    var schema = schemas[seq];
+    if (!schema) {
+      return null;
+    }
+    var out = { type: "object", properties: schema.properties, additionalProperties: false };
+    if (schema.required) {
+      out.required = schema.required;
+    }
+    return out;
+  }
+
   // What every workflow-* tool answers: status first; actor is the user the call acted as and the roles the engine gave it.
   function workflowOutputSchema() {
     return openObjectSchema({
@@ -3546,6 +3613,9 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     if (seq.indexOf("tools_workflow_") === 0 && workflowInputSchema(seq)) {
       return workflowInputSchema(seq);
     }
+    if (seq.indexOf("tools_nocode_workflow_") === 0 && nocodeWorkflowInputSchema(seq)) {
+      return nocodeWorkflowInputSchema(seq);
+    }
     if (seq === "tools_nocode_form_preview_capture") {
       return nocodeFormPreviewCaptureInputSchema();
     }
@@ -3811,7 +3881,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     if (seq === "tools_nocode_report_create" || seq === "tools_report_create") {
       return reportCreateOutputSchema(seq === "tools_nocode_report_create");
     }
-    if (seq.indexOf("tools_workflow_") === 0) {
+    if (seq.indexOf("tools_workflow_") === 0 || seq.indexOf("tools_nocode_workflow_") === 0) {
       return workflowOutputSchema();
     }
     var crudOutputOverride = C8O.schemaOverridesCrud && C8O.schemaOverridesCrud.applyOutput
@@ -3882,7 +3952,14 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     tools_nocode_form_publish: true,
     tools_nocode_app_create: true,
     tools_nocode_baserow_schema_apply: true,
-    tools_nocode_baserow_rows_delete: true
+    tools_nocode_baserow_rows_delete: true,
+    tools_nocode_workflow_create: true,
+    tools_nocode_workflow_update: true,
+    tools_nocode_workflow_form_create: true,
+    tools_nocode_workflow_publish: true,
+    tools_workflow_draft_create: true,
+    tools_workflow_draft_put: true,
+    tools_workflow_publish: true
   };
   C8O.schemaOverrides.HELD_WRITE_TOOLS = HELD_WRITE_TOOLS;
   var HELD_STATUSES = ["awaiting_confirmation", "refused", "error"];

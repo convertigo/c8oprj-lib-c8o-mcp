@@ -1,0 +1,43 @@
+accessibility: Private
+comment: |
+  Publish a workflow of No Code Studio
+  Publishes a workflow as Publish of the Workflow Studio of No Code Studio does: its No Code Studio forms changed since their publication, then the workflow, at the revision the user checked. Without confirm true it publishes nothing and answers what would be published (confirmation_required): publish only when the user explicitly asked. Requests already running keep their version; new requests use the new one. Designers only.
+responseTimeout: 120
+↓Run [steps.SimpleStep-1798500000030]: 
+  expression: |
+    'include("js/mcp_auth.js");
+    include("js/workflow_tools.js");
+    include("js/nocode_workflow_tools.js");
+    result = C8O.nocodeWorkflowTools.publish({
+      workflowKey: typeof workflowKey === "undefined" ? null : workflowKey,
+      expectedRevision: typeof expectedRevision === "undefined" ? null : expectedRevision,
+      confirm: typeof confirm === "undefined" ? null : confirm,
+      notes: typeof notes === "undefined" ? null : notes
+    });'
+↓result [steps.JsonToXmlStep-1798500000031]: 
+  jsonObject: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: JS
+        - →→: result
+  key: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: PLAIN
+        - →→: result
+↓workflowKey [variables.RequestableVariable-1798500000032]: 
+  comment: 'Key of the workflow.'
+  description: 'Key of the workflow.'
+  required: true
+↓expectedRevision [variables.RequestableVariable-1798500000033]: 
+  comment: 'draftRevision the user checked.'
+  description: 'draftRevision the user checked.'
+  required: true
+↓confirm [variables.RequestableVariable-1798500000034]: 
+  comment: 'true only when the user explicitly asked to publish this workflow.'
+  description: 'true only when the user explicitly asked to publish this workflow.'
+↓notes [variables.RequestableVariable-1798500000035]: 
+  comment: 'Notes of the publication.'
+  description: 'Notes of the publication.'

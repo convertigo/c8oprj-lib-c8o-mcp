@@ -132,7 +132,9 @@ const WRITE_ARGS = {
   tools_requestable_execute: { requestable: 'lib_ConvertigoMCP.tools_databaseobject_delete', variables: { qname: 'App.sq:List' } },
   tools_subagent_run: { profile: 'constructor', task: 'Build', inputs: { project: 'App' } },
   tools_nocode_form_edit: { id: '1', operations: [] },
-  tools_nocode_form_publish: { id: '1', confirm: 'true' }
+  tools_nocode_form_publish: { id: '1', confirm: 'true' },
+  tools_nocode_workflow_publish: { workflowKey: 'leave', expectedRevision: '2', confirm: 'true' },
+  tools_workflow_publish: { workflowKey: 'leave', expectedRevision: '2', confirm: 'true' }
 };
 const GENERIC_ARGS = { project: 'App', qname: 'App.sq:List', target: 'App.sq:List', name: 'Other', tree: { className: 'SimpleStep', name: 'Log' },
   filename: 'js/util.js', content: 'x', id: '1', operations: [], mode: 'apply', form: {}, tables: [] };

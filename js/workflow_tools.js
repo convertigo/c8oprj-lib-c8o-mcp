@@ -137,8 +137,9 @@ C8O.workflowTools = C8O.workflowTools || {};
   }
 
   // The user of the MCP bearer token of this call: the Studio account that created the token. A No Code token is a
-  // C8Oforms user restricted to the no-code tools; it never reaches these tools.
-  function tokenUser() {
+  // C8Oforms user restricted to the no-code tools; it reaches only the nocode-workflow-* tools (options.nocode,
+  // js/nocode_workflow_tools.js), as that user: the rights of the Workflows page of No Code Studio.
+  function tokenUser(options) {
     var authentication = null;
     try {
       authentication = C8O.mcpAuth.authenticateRequest(context);
@@ -150,7 +151,7 @@ C8O.workflowTools = C8O.workflowTools || {};
       return { error: failure("auth_required", error.code || "auth_required",
         "The workflow tools act as the user of the MCP bearer token of the call: " + (error.message || "no valid token was found on this call") + ".") };
     }
-    if (authentication.kind === "nocode") {
+    if (authentication.kind === "nocode" && !(options && options.nocode)) {
       return { error: failure("forbidden", "studio_token_required", "The workflow tools need a Convertigo MCP token of the Studio, not a No Code token.") };
     }
     var user = trimmed(authentication.user);
@@ -258,12 +259,13 @@ C8O.workflowTools = C8O.workflowTools || {};
   }
 
   // Runs one tool: the engine must be loaded, the token user known; the session is closed whatever happens.
-  function run(body) {
+  // options.nocode: a No Code token may call it (nocode-workflow-*); options.missing: the answer without the engine.
+  function run(body, options) {
     try {
       if (!loadedProjects()[ENGINE_PROJECT]) {
-        return engineMissing();
+        return options && options.missing ? options.missing() : engineMissing();
       }
-      var identity = tokenUser();
+      var identity = tokenUser(options);
       if (identity.error) {
         return identity.error;
       }
@@ -421,7 +423,7 @@ C8O.workflowTools = C8O.workflowTools || {};
   // ------------------------------------------------------------------ tools
 
   // workflow-list: the workflows and templates (design view, designers), or the published workflows the user can start.
-  function list(args) {
+  function list(args, options) {
     return run(function (session, actor) {
       var view = trimmed(args.view) || "design";
       if (view === "startable") {
@@ -455,11 +457,11 @@ C8O.workflowTools = C8O.workflowTools || {};
         }),
         applicationProjects: { engine: true, ui: !!loadedProjects()[UI_PROJECT], c8oformsBridge: !!loadedProjects()[BRIDGE_PROJECT] }
       };
-    });
+    }, options);
   }
 
   // workflow-get: the draft to edit (default), or a published version.
-  function get(args) {
+  function get(args, options) {
     return run(function (session, actor) {
       var key = requireKey(args.workflowKey);
       var version = trimmed(args.version);
@@ -499,11 +501,11 @@ C8O.workflowTools = C8O.workflowTools || {};
         notes: result.notes || null,
         definition: result.definition
       };
-    });
+    }, options);
   }
 
   // workflow-draft-create: blank, from a template, from an inline definition or from a published No Code Studio form.
-  function draftCreate(args) {
+  function draftCreate(args, options) {
     return run(function (session, actor) {
       var definition = jsonArgument("definition", args.definition);
       var templateKey = trimmed(args.templateKey);
@@ -543,11 +545,11 @@ C8O.workflowTools = C8O.workflowTools || {};
         out.next += " The forms of its steps and the Start a workflow action of the form are not created by this tool: the Workflow Studio does it (Execution card, No Code Studio form), or nocode tools for a user of No Code Studio.";
       }
       return out;
-    });
+    }, options);
   }
 
   // workflow-draft-put: saves the whole definition, or a JSON merge patch of the draft, at the revision the agent read.
-  function draftPut(args) {
+  function draftPut(args, options) {
     return run(function (session, actor) {
       var key = requireKey(args.workflowKey);
       var expected = integer(args.expectedRevision);
@@ -600,11 +602,11 @@ C8O.workflowTools = C8O.workflowTools || {};
         hasUnpublishedChanges: isTrue(result.hasUnpublishedChanges),
         validation: validationOf(result.validation)
       };
-    });
+    }, options);
   }
 
   // workflow-validate: the validator of the engine on the saved draft or on a definition not saved.
-  function validate(args) {
+  function validate(args, options) {
     return run(function (session, actor) {
       var definition = jsonArgument("definition", args.definition);
       var key = trimmed(args.workflowKey);
@@ -620,7 +622,7 @@ C8O.workflowTools = C8O.workflowTools || {};
       report.actor = actor;
       report.source = definition !== null ? "inline" : "draft";
       return report;
-    });
+    }, options);
   }
 
   function previewStep(item, preview) {
@@ -765,7 +767,7 @@ C8O.workflowTools = C8O.workflowTools || {};
   }
 
   // workflow-publish: publishes the draft the user checked, as a new immutable version, on their explicit request.
-  function publish(args) {
+  function publish(args, options) {
     return run(function (session, actor) {
       var key = requireKey(args.workflowKey);
       var expected = integer(args.expectedRevision);
@@ -820,7 +822,7 @@ C8O.workflowTools = C8O.workflowTools || {};
         out.forms = "The No Code Studio forms of the workflow (start form, forms of steps) are published on their own: from the Workflow Studio when it publishes, or in No Code Studio.";
       }
       return out;
-    });
+    }, options);
   }
 
   // workflow-requests: one request (its step, actions, history) or a list (inbox, started, involved, all).
@@ -978,4 +980,11 @@ C8O.workflowTools = C8O.workflowTools || {};
   C8O.workflowTools.requests = requests;
   C8O.workflowTools.catalog = catalog;
   C8O.workflowTools._mergePatch = mergePatch;
+  // What the nocode-workflow-* tools share with these (js/nocode_workflow_tools.js).
+  C8O.workflowTools.internal = {
+    run: run, refusal: refusal, draftView: draftView, validationOf: validationOf, requireKey: requireKey,
+    jsonArgument: jsonArgument, badArgument: badArgument, failure: failure, trimmed: trimmed, isObject: isObject,
+    clone: clone, bool: bool, integer: integer, isTrue: isTrue, mergePatch: mergePatch, loadedProjects: loadedProjects,
+    ENGINE_PROJECT: ENGINE_PROJECT, BRIDGE_PROJECT: BRIDGE_PROJECT, UI_PROJECT: UI_PROJECT
+  };
 })();

@@ -70,7 +70,15 @@ C8O.studioWriteConfirm = C8O.studioWriteConfirm || {};
     tools_nocode_form_publish: "nocode-form-publish",
     tools_nocode_app_create: "nocode-app-create",
     tools_nocode_baserow_schema_apply: "nocode-baserow-schema-apply",
-    tools_nocode_baserow_rows_delete: "nocode-baserow-rows-delete"
+    tools_nocode_baserow_rows_delete: "nocode-baserow-rows-delete",
+    tools_nocode_workflow_create: "nocode-workflow-create",
+    tools_nocode_workflow_update: "nocode-workflow-update",
+    tools_nocode_workflow_form_create: "nocode-workflow-form-create",
+    tools_nocode_workflow_publish: "nocode-workflow-publish",
+    // the workflows of lib_WorkflowEngine: their drafts, and a publication only with confirm (writes)
+    tools_workflow_draft_create: "workflow-draft-create",
+    tools_workflow_draft_put: "workflow-draft-put",
+    tools_workflow_publish: "workflow-publish"
   };
 
   // The tools that change nothing in a project or in the Studio. requestable-execute and crud-proof may change an
@@ -103,6 +111,8 @@ C8O.studioWriteConfirm = C8O.studioWriteConfirm || {};
     tools_nocode_form_list: true,
     tools_nocode_form_preview_capture: true,
     tools_nocode_form_validate: true,
+    tools_nocode_workflow_get: true,
+    tools_nocode_workflow_list: true,
     // a feedback report of the agent, never a project
     tools_nocode_report_create: true,
     tools_report_create: true,
@@ -116,6 +126,13 @@ C8O.studioWriteConfirm = C8O.studioWriteConfirm || {};
     tools_project_list: true,
     tools_project_list_symbols: true,
     tools_project_security_audit: true,
+    // the workflows of lib_WorkflowEngine: reads, the validator and the simulation of a definition, never a change
+    tools_workflow_catalog: true,
+    tools_workflow_get: true,
+    tools_workflow_list: true,
+    tools_workflow_requests: true,
+    tools_workflow_simulate: true,
+    tools_workflow_validate: true,
     tools_rag_query: true,
     tools_requestable_stub_get: true,
     tools_scheduler_list: true,
@@ -211,6 +228,10 @@ C8O.studioWriteConfirm = C8O.studioWriteConfirm || {};
     args = args || {};
     if (sequence === "tools_databaseobject_tree_apply" || sequence === "tools_scheduler_apply") {
       return !truthy(args.dryRun);
+    }
+    if (sequence === "tools_workflow_publish") {
+      // without confirm it answers what would be published
+      return truthy(args.confirm);
     }
     if (sequence === "tools_subagent_run") {
       // runId alone collects the report of a run already started; a verifier only reads
@@ -335,6 +356,10 @@ C8O.studioWriteConfirm = C8O.studioWriteConfirm || {};
         return { action: "tags", project: project, detail: trimmed(args.action) };
       case "tools_requestable_execute":
         return { action: "execute", project: projectOf(args.requestable), target: trimmed(args.requestable) };
+      case "tools_workflow_draft_create":
+      case "tools_workflow_draft_put":
+      case "tools_workflow_publish":
+        return { action: sequence === "tools_workflow_publish" ? "publish" : "change", project: "lib_WorkflowEngine", target: trimmed(args.workflowKey) || trimmed(args.title) };
       case "tools_subagent_run":
         var inputs = parsed(args.inputs) || {};
         return { action: "subagent", project: trimmed(inputs.project) || project, detail: plain(args.task, 160) };

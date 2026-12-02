@@ -1,0 +1,28 @@
+accessibility: Private
+comment: |
+  List the workflows of the No Code user
+  Lists the workflows the authenticated No Code user designs in the Workflow Studio of No Code Studio (menu Workflows), with their published version and whether their draft changed since, and the templates a maker can start from, in the language given. Never writes. Designers only: the workflow engine gives the WorkflowDesigner role to the users the administrator names. Needs the workflow libraries on the server (lib_WorkflowEngine, lib_WorkflowEngine_c8oforms, lib_WorkflowEngine_ui_ngx); without them it answers unavailable.
+↓Run [steps.SimpleStep-1798500000001]: 
+  expression: |
+    'include("js/mcp_auth.js");
+    include("js/workflow_tools.js");
+    include("js/nocode_workflow_tools.js");
+    result = C8O.nocodeWorkflowTools.list({
+      language: typeof language === "undefined" ? null : language
+    });'
+↓result [steps.JsonToXmlStep-1798500000002]: 
+  jsonObject: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: JS
+        - →→: result
+  key: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: PLAIN
+        - →→: result
+↓language [variables.RequestableVariable-1798500000003]: 
+  comment: 'Language of the texts of the templates (fr, en, es, it, zh-CN), the language of the user. en by default.'
+  description: 'Language of the texts of the templates (fr, en, es, it, zh-CN), the language of the user. en by default.'

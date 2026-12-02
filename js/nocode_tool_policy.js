@@ -15,6 +15,9 @@ C8O.nocodeToolPolicy = {
       "tools_nocode_baserow_catalog_list", "tools_nocode_baserow_rows_list", "tools_nocode_baserow_schema_apply",
       "tools_nocode_baserow_rows_delete",
       "tools_nocode_baserow_schema_get",
+      // Listed only on a server with the workflow libraries (mcp_tools_list).
+      "tools_nocode_workflow_list", "tools_nocode_workflow_get", "tools_nocode_workflow_create",
+      "tools_nocode_workflow_update", "tools_nocode_workflow_form_create", "tools_nocode_workflow_publish",
       // Listed only when the user agreed to send Tigo's feedback (mcp_tools_list).
       "tools_nocode_report_create"
     ].indexOf(String(sequence)) !== -1;

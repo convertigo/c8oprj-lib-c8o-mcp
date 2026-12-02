@@ -609,7 +609,12 @@ var ARGUMENT_ALIASES = {
   tools_workflow_simulate: { key: "workflowKey", workflow: "workflowKey", action: "event", id: "instanceId", requestId: "instanceId", events: "path" },
   tools_workflow_publish: { key: "workflowKey", workflow: "workflowKey", revision: "expectedRevision", draftRevision: "expectedRevision", rev: "expectedRevision" },
   tools_workflow_requests: { id: "instanceId", requestId: "instanceId", key: "workflowKey", workflow: "workflowKey", query: "search", pageSize: "limit" },
-  tools_workflow_catalog: { type: "kind", filter: "search", query: "search" }
+  tools_workflow_catalog: { type: "kind", filter: "search", query: "search" },
+  tools_nocode_workflow_get: { key: "workflowKey", workflow: "workflowKey", workflowId: "workflowKey" },
+  tools_nocode_workflow_create: { name: "title", template: "templateKey", form: "fromForm", formId: "fromForm" },
+  tools_nocode_workflow_update: { key: "workflowKey", workflow: "workflowKey", revision: "expectedRevision", draftRevision: "expectedRevision", rev: "expectedRevision", mergePatch: "patch" },
+  tools_nocode_workflow_form_create: { key: "workflowKey", workflow: "workflowKey", revision: "expectedRevision", draftRevision: "expectedRevision", rev: "expectedRevision", state: "stateKey", type: "kind" },
+  tools_nocode_workflow_publish: { key: "workflowKey", workflow: "workflowKey", revision: "expectedRevision", draftRevision: "expectedRevision", rev: "expectedRevision" }
 };
 
 // Arguments an agent gets by default when it does not give them; a direct sequence call (the Assistant's table picker)

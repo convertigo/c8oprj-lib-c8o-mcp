@@ -86,6 +86,12 @@
   ↓tools_nocode_form_update [sequences.GenericSequence]: 🗏 sequences/tools_nocode_form_update.yaml
   ↓tools_nocode_form_validate [sequences.GenericSequence]: 🗏 sequences/tools_nocode_form_validate.yaml
   ↓tools_nocode_report_create [sequences.GenericSequence]: 🗏 sequences/tools_nocode_report_create.yaml
+  ↓tools_nocode_workflow_create [sequences.GenericSequence]: 🗏 sequences/tools_nocode_workflow_create.yaml
+  ↓tools_nocode_workflow_form_create [sequences.GenericSequence]: 🗏 sequences/tools_nocode_workflow_form_create.yaml
+  ↓tools_nocode_workflow_get [sequences.GenericSequence]: 🗏 sequences/tools_nocode_workflow_get.yaml
+  ↓tools_nocode_workflow_list [sequences.GenericSequence]: 🗏 sequences/tools_nocode_workflow_list.yaml
+  ↓tools_nocode_workflow_publish [sequences.GenericSequence]: 🗏 sequences/tools_nocode_workflow_publish.yaml
+  ↓tools_nocode_workflow_update [sequences.GenericSequence]: 🗏 sequences/tools_nocode_workflow_update.yaml
   ↓tools_palette_describe [sequences.GenericSequence]: 🗏 sequences/tools_palette_describe.yaml
   ↓tools_palette_list [sequences.GenericSequence]: 🗏 sequences/tools_palette_list.yaml
   ↓tools_project_brief [sequences.GenericSequence]: 🗏 sequences/tools_project_brief.yaml

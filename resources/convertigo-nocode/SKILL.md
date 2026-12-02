@@ -30,7 +30,7 @@ No-code form reads, create, edit/update, and Baserow catalog operations require 
 - In the integrated C8Oforms assistant, authentication is provided automatically by the host application and the MCP bearer session. Do not ask the user to copy or paste a token.
 - Never print, summarize, request, store in generated form content, or expose the bearer token. Treat authentication as an invisible MCP capability.
 - If a compatibility schema still exposes a `token` argument, pass an empty string. The actual credential is supplied out-of-band by MCP bearer authentication.
-- Call `nocode-form-get`, `nocode-form-list`, `nocode-baserow-catalog-list`, `nocode-baserow-schema-apply`, `nocode-form-create`, `nocode-form-edit`, `nocode-form-update`, and `nocode-form-publish` normally when the tool is available; the integration supplies the authentication context.
+- Call the no-code tools normally: the integration supplies the authentication context.
 - If a protected no-code tool still returns `missing_token`, `invalid_token`, or `expired_token`, report that the No Code assistant authentication is not ready and ask the user to retry or reconnect. Do not switch to low-code tools as a workaround.
 - Compilation and validation may be done without authentication when the tool permits it.
 
@@ -69,8 +69,11 @@ Allowed Convertigo MCP tools:
 - `nocode-report-create`, only when it is listed (see Feedback to Convertigo)
 - `answer-page`, for the next pages of a long answer (see Long answers)
 - `skill-install`, for this skill (see Skill freshness)
+- the `nocode-workflow-*` tools (list, get, create, update, form-create, publish), only when listed
 
 > Drawer `forms-list.md` — Finding the user's forms: read it when a form is named without its id, or the user asks which or how many forms they have.
+
+> Drawer `approval-workflows.md` — Workflows: read it before using a `nocode-workflow-*` tool or proposing a workflow.
 
 A file the user attached to the message (a spreadsheet, CSV, PDF, Word or text file) is read with `nocode-attachment-read` `{name}`: its sheets and rows, or its text, a page at a time with `offset`. Images come with the message itself. Never open an attachment by its path: the attachments folder is outside your sandbox.
 

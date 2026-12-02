@@ -45,7 +45,9 @@ const DRAWER_BUDGET = 12000;
 // (workflow-existing.md).
 // Then a paged answer (27/11): two pages or more, its short fields (status, id) beside partialAnswer; never call a write
 // again because a field is missing (SKILL.md Long answers, workflow-new.md).
-const SKILL_TEXT_SHA256 = '79fbe90132dcf983b91f2e0e882e015456d5b178ff416534e35203d78df6c0cf';
+// Then the workflows of No Code Studio (2.4): the nocode-workflow-* tools in the allowed list and their drawer
+// (approval-workflows.md), the authentication line naming no tool (SKILL.md within its budget).
+const SKILL_TEXT_SHA256 = '9016e978cd5882f797d0de264e1ec3a2e6e769d9353445429056f3b3b9ce4f98';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

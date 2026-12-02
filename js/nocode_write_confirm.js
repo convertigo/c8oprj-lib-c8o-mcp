@@ -46,7 +46,11 @@ C8O.nocodeWriteConfirm = C8O.nocodeWriteConfirm || {};
     tools_nocode_form_publish: "nocode-form-publish",
     tools_nocode_app_create: "nocode-app-create",
     tools_nocode_baserow_schema_apply: "nocode-baserow-schema-apply",
-    tools_nocode_baserow_rows_delete: "nocode-baserow-rows-delete"
+    tools_nocode_baserow_rows_delete: "nocode-baserow-rows-delete",
+    tools_nocode_workflow_create: "nocode-workflow-create",
+    tools_nocode_workflow_update: "nocode-workflow-update",
+    tools_nocode_workflow_form_create: "nocode-workflow-form-create",
+    tools_nocode_workflow_publish: "nocode-workflow-publish"
   };
   // Never part of what a call changes: the credential, the reveal hint, what the router adds.
   var IGNORED_ARGUMENTS = { token: true, reveal: true, confirmId: true, conversationId: true, browserDebugPort: true, _showExperimental: true, __nolog: true, _nextCursor: true, _progressToken: true, _meta: true };
@@ -147,7 +151,7 @@ C8O.nocodeWriteConfirm = C8O.nocodeWriteConfirm || {};
       var spec = parsed(args.spec);
       return !(spec && typeof spec === "object" && trimmed(spec.mode).toLowerCase() === "plan");
     }
-    if (sequence === "tools_nocode_form_publish") {
+    if (sequence === "tools_nocode_form_publish" || sequence === "tools_nocode_workflow_publish") {
       return truthy(args.confirm);
     }
     return true;
@@ -349,6 +353,10 @@ C8O.nocodeWriteConfirm = C8O.nocodeWriteConfirm || {};
       var rows = list(args.ids).length || Number(trimmed(args.expectedCount)) || 0;
       summary.formName = target;
       items.push({ action: "delete_rows", target: target, detail: rows ? String(rows) : (truthy(args.all) ? "all" : "") });
+    } else if (/^tools_nocode_workflow_/.test(sequence)) {
+      // a workflow of the Workflow Studio: named by its title when the call gives it, else by its key
+      summary.formName = trimmed(args.title) || trimmed(args.workflowKey);
+      items.push(sequence === "tools_nocode_workflow_publish" ? { action: "publish", target: summary.formName } : { action: "change" });
     }
     if (!items.length) {
       items.push({ action: "change" });

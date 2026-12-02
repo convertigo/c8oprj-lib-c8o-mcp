@@ -62,6 +62,18 @@ comment: Handles MCP tools/list calls
     }
     
     var toolNames = [];
+    var workflowsLoaded = null;
+    function nocodeWorkflowsLoaded() {
+      if (workflowsLoaded === null) {
+        try {
+          var loadedNames = com.twinsoft.convertigo.engine.Engine.theApp.databaseObjectsManager.getAllProjectNamesList();
+          workflowsLoaded = loadedNames.contains("lib_WorkflowEngine") && loadedNames.contains("lib_WorkflowEngine_c8oforms") && loadedNames.contains("lib_WorkflowEngine_ui_ngx");
+        } catch (_noProjects) {
+          workflowsLoaded = false;
+        }
+      }
+      return workflowsLoaded;
+    }
     try {
       var sequences = context.project.getSequencesList();
       var iterator = sequences.iterator();
@@ -83,6 +95,10 @@ comment: Handles MCP tools/list calls
               continue;
             }
             if (feedbackMode == "off" && (seqName == "tools_report_create" || seqName == "tools_nocode_report_create")) {
+              continue;
+            }
+            // The workflows of No Code Studio exist only on a server with the three workflow libraries.
+            if (seqName.indexOf("tools_nocode_workflow_") === 0 && !nocodeWorkflowsLoaded()) {
               continue;
             }
             // Tigo's feedback for a No Code Studio user: their own report tool, never a second one elsewhere.

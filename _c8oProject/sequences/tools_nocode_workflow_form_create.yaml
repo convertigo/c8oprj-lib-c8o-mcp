@@ -1,0 +1,51 @@
+accessibility: Private
+comment: |
+  Create a No Code Studio form of a workflow
+  Creates with the form generator the No Code Studio form of the start of a workflow (kind start: the fields of its startForm, submit action Start a workflow), of a step (kind step: the data of the request shown, the fields of its actions, the choice of the action, submit action Advance a workflow request) or of an invitation of a service step (kind invite: the fields chosen, answered without an account, submit action Answer a workflow invitation). The form is saved and published as the user, then recorded in the workflow, whose draft is saved at the revision given. Designers only. Change the form afterwards with the nocode-form tools.
+responseTimeout: 120
+↓Run [steps.SimpleStep-1798500000022]: 
+  expression: |
+    'include("js/mcp_auth.js");
+    include("js/workflow_tools.js");
+    include("js/nocode_workflow_tools.js");
+    result = C8O.nocodeWorkflowTools.formCreate({
+      workflowKey: typeof workflowKey === "undefined" ? null : workflowKey,
+      expectedRevision: typeof expectedRevision === "undefined" ? null : expectedRevision,
+      kind: typeof kind === "undefined" ? null : kind,
+      stateKey: typeof stateKey === "undefined" ? null : stateKey,
+      fields: typeof fields === "undefined" ? null : fields,
+      language: typeof language === "undefined" ? null : language
+    });'
+↓result [steps.JsonToXmlStep-1798500000023]: 
+  jsonObject: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: JS
+        - →→: result
+  key: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: PLAIN
+        - →→: result
+↓workflowKey [variables.RequestableVariable-1798500000024]: 
+  comment: 'Key of the workflow.'
+  description: 'Key of the workflow.'
+  required: true
+↓expectedRevision [variables.RequestableVariable-1798500000025]: 
+  comment: 'draftRevision read with nocode-workflow-get or returned by the last change.'
+  description: 'draftRevision read with nocode-workflow-get or returned by the last change.'
+  required: true
+↓kind [variables.RequestableVariable-1798500000026]: 
+  comment: 'start, step (the default) or invite.'
+  description: 'start, step (the default) or invite.'
+↓stateKey [variables.RequestableVariable-1798500000027]: 
+  comment: 'For a step or an invitation: the key of the state in definition.states.'
+  description: 'For a step or an invitation: the key of the state in definition.states.'
+↓fields [variables.RequestableVariable-1798500000028]: 
+  comment: 'For an invitation: JSON array of the names of the workflow fields the respondent fills.'
+  description: 'For an invitation: JSON array of the names of the workflow fields the respondent fills.'
+↓language [variables.RequestableVariable-1798500000029]: 
+  comment: 'Language of the texts of the form (fr, en, es, it, zh-CN). en by default.'
+  description: 'Language of the texts of the form (fr, en, es, it, zh-CN). en by default.'

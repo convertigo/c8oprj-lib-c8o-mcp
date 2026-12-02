@@ -351,7 +351,7 @@ Tests: `tests/scripts/validate_skill_install.cjs`.
   administration console). The session carries no role: the engine resolves them as for any user (roles sequence,
   global symbols `lib_WorkflowEngine.designers` / `admins`). The tools never call `workflowDevLogin`,
   `workflowSessionSetRoles` or the `*As` sequences, never touch the MCP client session, and sign the internal session
-  out at the end. A No Code token is refused (the router already keeps it to the no-code tools).
+  out at the end. A No Code token is refused: it has the `nocode-workflow-*` tools below.
 - The engine answers typed XML (`jsonToXml` with data types), read back with `XmlToJson(..., useType, docChildNodes)`:
   definitions round-trip exactly (checked live on the templates and on keys with spaces, unicode, empty objects).
 - Every answer is `{status, actor, ...}`; engine refusals keep their code (`forbidden`, `conflict`, `invalid`,
@@ -362,6 +362,28 @@ Tests: `tests/scripts/validate_skill_install.cjs`.
 - Covered by `tests/scripts/validate_workflow_tools.cjs`, which runs the real engine of lib_WorkflowEngine
   (`WORKFLOW_ENGINE_ROOT`) on its MemoryStore behind a fake `InternalRequester` that only accepts the variables each
   engine sequence declares, and live by `tests/preflight/workflow_live.py`.
+
+### No Code workflow tools
+
+`nocode-workflow-list`, `nocode-workflow-get`, `nocode-workflow-create`, `nocode-workflow-update`,
+`nocode-workflow-form-create` and `nocode-workflow-publish` (`js/nocode_workflow_tools.js`,
+`tools_nocode_workflow_*.yaml`) are the Workflow Studio of No Code Studio for a No Code token: the same internal
+session as the user of the token (`C8O.workflowTools.internal.run` with `options.nocode`), the engine for the drafts and
+`lib_WorkflowEngine_c8oforms` for the forms (`workflow_from_form`, `workflow_form_generate`, `workflow_forms_check`,
+`workflow_forms_status`, `workflow_forms_publish`), which acts with the C8Oforms rights of that user.
+
+- Listed and answering only when `lib_WorkflowEngine`, `lib_WorkflowEngine_c8oforms` and `lib_WorkflowEngine_ui_ngx`
+  are loaded (`mcp_tools_list`); otherwise `workflows_unavailable`, before any session: a No Code user cannot import
+  them.
+- `nocode-workflow-form-create` records the form as the Workflow Studio does (`withGeneratedForm`: `startForm.form`,
+  `states.<key>.ui.form` and its params, or `service.input` of an invitation) and saves the draft at the revision given.
+  `nocode-workflow-publish` publishes the forms changed since their publication, then the workflow, only with
+  `confirm:true`.
+- Answers name the No Code tools, and a refused role sends the user to their administrator. The writes are held by
+  "Confirmer avant de modifier" (`js/nocode_write_confirm.js`). The No Code skill drawer is
+  `resources/convertigo-nocode/approval-workflows.md`.
+- Covered by `tests/scripts/validate_nocode_workflow_tools.cjs` (the engine of `tests/helpers/workflow_engine_server.cjs`
+  with a bridge that answers as its sequences).
 
 ## Files That Matter Most
 
