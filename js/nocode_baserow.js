@@ -254,7 +254,7 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
         error: { code: "missing_token", message: "No Code assistant authentication is required." }
       };
     }
-    var response = callC8oSequence(currentMcpProjectName(), "nocode_validate_token", { token: tokenValue });
+    var response = callC8oSequence(currentMcpProjectName(), "nocode_validate_token", { token: tokenValue, __nolog: "true" });
     var error = apiError(response);
     if (error) {
       return {
@@ -719,7 +719,7 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
   }
 
   function getBaserowBearer() {
-    var response = callC8oSequence("lib_BaseRow", "TokenGetOrRefresh", {});
+    var response = callC8oSequence("lib_BaseRow", "TokenGetOrRefresh", { __nolog: "true" });
     var error = apiError(response);
     if (error) {
       throw new Error(String(error.message || error.code || JSON.stringify(error)));

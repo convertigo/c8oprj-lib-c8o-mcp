@@ -474,7 +474,6 @@ if (typeof C8O.editProfile === "undefined") {
     var request = new HashMap();
     request.put("__project", "lib_ConvertigoMCP");
     request.put("__sequence", sequenceName);
-    if (C8O.util.mcpNoLogEnabled()) { request.put("__nolog", "true"); }
 
     var keys = Object.keys(argsMap || {});
     for (var i = 0; i < keys.length; i++) {

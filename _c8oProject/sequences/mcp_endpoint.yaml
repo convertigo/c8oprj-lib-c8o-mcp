@@ -439,7 +439,7 @@ responseTimeout: 300
       expression: |
         _sequence = callSequence;
         _variables = JSON.stringify(callVariables);
-        __nolog = String(C8O.util.mcpNoLogEnabled());
+        __nolog = String(Packages.org.apache.log4j.MDC.get("nolog") != null);
         
     ↓Call_InternalCall [steps.SequenceStep-1761755111966]: 
       contextName: '"studio_" + String(context.name).replace(/^studio_/, "") + "_call*"'

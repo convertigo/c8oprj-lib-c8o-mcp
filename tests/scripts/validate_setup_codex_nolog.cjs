@@ -55,13 +55,13 @@ test('a Bridge-owned entry keeps the no-log header the Bridge chose', () => {
   assert.doesNotMatch(patch(bridge.replace('"X-Convertigo-No-Log" = "true"\n', ''), true).text, noLog);
 });
 
-test('mcpNoLogEnabled: explicit value, then the agentbridge.mcp.nolog symbol, then true', () => {
+test('mcpNoLogEnabled uses an explicit setup option and defaults to true independently of diagnostics', () => {
   const source = fs.readFileSync(path.join(root, 'js/util.js'), 'utf8').replace(/^include\([^\n]+\);\s*$/gm, '');
   const decide = symbol => {
     const context = {
       C8O: { project: {} },
       Packages: { com: { twinsoft: { convertigo: { engine: { Engine: { theApp: { databaseObjectsManager: {
-        symbolsGetValue: name => (name === 'agentbridge.mcp.nolog' ? symbol : null)
+        symbolsGetValue() { assert.fail(`setup must not read the diagnostics symbol (${symbol})`); }
       } } } } } } } }
     };
     vm.runInNewContext(source, context, { filename: 'util.js' });
@@ -69,7 +69,7 @@ test('mcpNoLogEnabled: explicit value, then the agentbridge.mcp.nolog symbol, th
   };
   assert.equal(decide(null)(''), true);
   assert.equal(decide(null)(undefined), true);
-  assert.equal(decide('false')(''), false);
+  assert.equal(decide('false')(''), true);
   assert.equal(decide('false')('true'), true);
   assert.equal(decide('true')('false'), false);
   assert.equal(decide('')(' '), true);

@@ -128,6 +128,14 @@ try {
     Packages.org.apache.log4j.MDC.put("nolog", Packages.java.lang.Boolean.TRUE);
   }
 } catch (_ignoreManagedNoLog) {}
+
+var diagnosticArguments = paramsObject && paramsObject.arguments;
+var exchangesCredentials = diagnosticArguments && Object.keys(diagnosticArguments).some(function (key) {
+  return /^(?:mcpBearerToken|mcpToken|token|gatewayKey|apiKey|secret)$/i.test(key);
+});
+if (!exchangesCredentials) {
+  include("js/tigo_request_logs.js");
+}
 var EXPERIMENTAL_CAPABLE_SEQUENCES = {
   tools_palette_list: true,
   tools_palette_describe: true,
@@ -815,12 +823,8 @@ if (methodName === "initialize") {
   responseStatus = "202";
   responseHasBody = false;
 } else if (methodName === "ping") {
-  // Clients ping often to check the connection: answer inline in mcp_endpoint,
-  // without internal_call or mcp_ping, and keep these calls out of the engine logs.
+  // Answer health checks inline, without internal_call or mcp_ping.
   pingInline = true;
-  try {
-    if (C8O.util.mcpNoLogEnabled()) { Packages.org.apache.log4j.MDC.put("nolog", Packages.java.lang.Boolean.TRUE); }
-  } catch (_ignorePingNoLog) {}
 } else if (methodName === "prompts/list") {
   callSequence = "mcp_prompts_list";
   callVariables = {};

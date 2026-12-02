@@ -811,7 +811,8 @@ C8O.mcpAuth = C8O.mcpAuth || {};
       var sequence;
       var variables = {
         mcpUrl: endpointUrl(contextObject),
-        mcpToken: trim(token)
+        mcpToken: trim(token),
+        __nolog: "true"
       };
       if (normalizedAgent === "codex") {
         sequence = "_setupCodex";
@@ -928,7 +929,8 @@ C8O.mcpAuth = C8O.mcpAuth || {};
         headerJson: JSON.stringify(header),
         payloadJson: JSON.stringify(payload),
         signingInput: parts[0] + "." + parts[1],
-        signature: parts[2]
+        signature: parts[2],
+        __nolog: "true"
       });
       if (validation && String(validation.status) === "ok" && (validation.authenticated === true || String(validation.authenticated) === "true")) {
         return {

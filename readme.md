@@ -53,6 +53,15 @@ For more technical informations : [documentation](./project.md)
 3. Click the `Finish` button. This will automatically import the __lib_ConvertigoMCP__ project
 
 
+## Engine logs
+
+Managed requests are marked as quiet. Set `agentbridge.mcp.nolog=false` to
+diagnose the next request after MCP authentication with the current client
+configuration. Request setup and credential exchanges stay quiet. Application
+sequences and transactions have normal logging unless the caller explicitly
+requests quiet execution. Standalone `_setup*` calls accept `mcpNoLog=false`
+to omit the transport marker from that client's configuration.
+
 ## Rest Web Service
 
 ### Mappings

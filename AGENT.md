@@ -148,13 +148,14 @@ Since Convertigo 8.4.6, `MdcFilter` mutes HTTP dispatch on all paths, including
 Application sequences and transactions run by requestable-execute, including
 its before calls, use normal logging unless the target requests quiet execution.
 
-- `_setupCodex`, `_setupClaude` and `_setupVibe` write the header on the
-  `convertigo` server (not on `convertigo-flow`), with the Bridge's rule
-  (`C8O.util.mcpNoLogEnabled`): the `mcpNoLog` variable, else the global symbol
-  `agentbridge.mcp.nolog`, else `true`. `mcpNoLog=false` removes the header.
-- A Bridge-owned entry (url with `from_bridge=true`) keeps the header the Bridge
-  chose: the Bridge has its own `mcpNoLog` option and calls the setups after
-  writing its configuration.
+- `_setupCodex`, `_setupClaude` and `_setupVibe` default to writing the header
+  on the standalone `convertigo` entry. An explicit `mcpNoLog=false` removes it
+  for that entry. A Bridge-owned entry (URL with `from_bridge=true`) retains the
+  header written by the Bridge.
+- The MCP router reads `agentbridge.mcp.nolog` after authentication. Setting it
+  to `false` restores logging for routing and tool execution on the next request.
+  Leave token issuance and credential-bearing internal calls quiet. The
+  `internal_call` step carries forward the router's effective MDC state.
 
 ## showExperimental on the MCP endpoint
 

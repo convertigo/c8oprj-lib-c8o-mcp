@@ -35,5 +35,5 @@ comment: |
     - ↑traceable: false
   visibility: 1
 ↓mcpNoLog [variables.RequestableVariable-1792051200101]: 
-  comment: 'Optional. true writes the X-Convertigo-No-Log: true header on the convertigo MCP server, so Convertigo 8.4.6+ writes no engine log for the MCP requests of this client; false removes it. Empty: global symbol agentbridge.mcp.nolog, else true. An entry owned by lib_ConvertigoAgentBridge (url with from_bridge=true) keeps its header.'
-  description: 'Optional. true writes the X-Convertigo-No-Log: true header on the convertigo MCP server, so Convertigo 8.4.6+ writes no engine log for the MCP requests of this client; false removes it. Empty: global symbol agentbridge.mcp.nolog, else true. An entry owned by lib_ConvertigoAgentBridge (url with from_bridge=true) keeps its header.'
+  comment: Optional. Defaults to true and writes the X-Convertigo-No-Log header. False omits it for a standalone client. Managed Bridge configurations retain their header. Server diagnostics are controlled by agentbridge.mcp.nolog.
+  description: Optional. Defaults to true and writes the X-Convertigo-No-Log header. False omits it for a standalone client. Managed Bridge configurations retain their header. Server diagnostics are controlled by agentbridge.mcp.nolog.

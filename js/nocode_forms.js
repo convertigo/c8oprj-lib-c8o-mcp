@@ -983,7 +983,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
         error: { code: "missing_token", message: "No Code assistant authentication is required." }
       };
     }
-    var response = callC8oSequence(currentMcpProjectName(), "nocode_validate_token", { token: token });
+    var response = callC8oSequence(currentMcpProjectName(), "nocode_validate_token", { token: token, __nolog: "true" });
     var error = apiError(response);
     if (error) {
       return {
