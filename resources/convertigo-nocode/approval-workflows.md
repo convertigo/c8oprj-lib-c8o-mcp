@@ -38,7 +38,7 @@ Write a workflow as No Code Studio writes a form, never with the `=` expressions
 
 The `roles` of a state (who acts on the step) and of an action (who may perform it), `startRoles` (who may start a request) and `readRoles` (who may read the requests) are lists of:
 
-- groups of No Code Studio, by name: `roleChoices.groups` lists those the user sees (every group for an administrator, else their own groups);
+- groups of No Code Studio, by name: `roleChoices.groups` lists those the user can choose (every group for an administrator of No Code Studio or a holder of its workflow right, else their own groups);
 - users, by their e-mail address (`"jane@example.com"`), as the user gives it: the tool stores the user of No Code Studio;
 - `initiator` (the requester) and `*` (anyone signed in);
 - roles of the role directory of the workflow (`roleChoices.directory.roles`).

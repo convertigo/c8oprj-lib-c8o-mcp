@@ -384,9 +384,12 @@ session as the user of the token (`C8O.workflowTools.internal.run` with `options
   `lib_WorkflowEngine.workflowSyntaxConvert` (`advancedExpressions`: those without equivalent) and the users of the
   lists of roles by e-mail; `nocode-workflow-update` converts what it is sent (`converted`, `expressionsKept` for the
   ones it keeps) and stores an e-mail of a list of roles as `C8Oreserved_<e-mail>`. `roleChoices`: the groups of No
-  Code Studio the user sees (`C8Oforms.getCurrentUserSettings`, `C8Oforms.admin_groups_get` for its administrators, read
-  as the user), the roles of the role directory (`js/nocode_baserow.js` `rowsList`, the user's account) and the roles in
-  use with their kind. A `roleDirectory` is checked against the user's catalog (`tableIndex`, `tableFields`), its
+  Code Studio the user can choose (`C8Oforms.APIV2_WorkflowPrincipals`, the list of the dialog that chooses who acts:
+  every group to its administrators and to the holders of the right `workflow_rights`, its users never given; without it
+  or when it refuses, `C8Oforms.getCurrentUserSettings` and `C8Oforms.admin_groups_get` for its administrators; read as
+  the user), the roles of the role directory (`lib_WorkflowEngine_c8oforms.workflow_directory_roles`, as the Workflow
+  Studio reads them; without it or when it refuses, `js/nocode_baserow.js` `rowsList` with the user's account) and the
+  roles in use with their kind. A `roleDirectory` is checked against the user's catalog (`tableIndex`, `tableFields`), its
   `owner` is never written by Tigo (kept for the same table, set by the engine otherwise), and the answer asks Tigo to
   tell the user the accepted risk (whoever edits the table gives roles).
 - Answers name the No Code tools, and a refused role sends the user to their administrator. The writes are held by

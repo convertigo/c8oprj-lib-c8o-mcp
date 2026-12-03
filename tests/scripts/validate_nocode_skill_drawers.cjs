@@ -54,7 +54,9 @@ const DRAWER_BUDGET = 12000;
 // Then workflows written as No Code Studio writes a form (2.4, 03/12): {{ }} templates and C8Oforms conditions, never
 // =expressions; the people of a step from roleChoices (groups, users by e-mail, the requester, anyone, the roles of a
 // role directory in a table of the no-code database, with its accepted risk told to the user) (approval-workflows.md).
-const SKILL_TEXT_SHA256 = '15ed451b5987d1d52f4e8e1477c56bd6bee3ab0e2ccae28cee7a8ca031083a86';
+// Then the groups of roleChoices as No Code Studio lists them to choose who acts: every group for its administrators and
+// the holders of its workflow right (APIV2_WorkflowPrincipals, decision of 03/12) (approval-workflows.md).
+const SKILL_TEXT_SHA256 = '1bdd573cc7e6af98a97db294441a225583d1f1f531e1b4409a6e161bb7319916';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

@@ -69,6 +69,8 @@ function c8oforms(options = {}) {
       return { res: Object.assign({ _id: 'C8Oreserved_' + user, groups: MAKER_GROUPS, admin: false, editing_rights: true }, options.settings || {}) };
     }
     if (name === 'admin_groups_get') return { data: { columnDefs: [], values: [{ group: 'Direction', user: 3, access: {} }, { group: 'Managers', user: 5, access: {} }, { group: 'Comptabilité', user: 1, access: {} }] } };
+    // the groups and users of the dialog that chooses who acts (2.4); an earlier No Code Studio has no such sequence
+    if (name === 'APIV2_WorkflowPrincipals') return options.principals === undefined ? { error: { message: 'no sequence APIV2_WorkflowPrincipals' } } : { res: options.principals };
     throw new Error('unexpected C8Oforms call ' + name);
   };
 }
@@ -438,6 +440,81 @@ test('get: the role choices, the groups the user sees (all of them for an admini
   const fallback = down.call('create', { title: 'P', templateKey: 'sample-approval' });
   assert.equal(fallback.status, 'ok');
   assert.deepEqual(fallback.roleChoices.groups, [], 'the roles the engine gives the user, without its own (WorkflowDesigner)');
+});
+
+test('get: the groups of the dialog No Code Studio opens to choose who acts (APIV2_WorkflowPrincipals), never its users', { skip }, () => {
+  const principals = {
+    allowed: 'true',
+    grpsOrUsers: [
+      { type: 'group', value: 'Comptabilité', display: 'Comptabilité', picture: 'p' },
+      { type: 'group', value: 'ad:Finance', display: 'Finance', picture: 'p' },
+      { type: 'group', value: '_C8O_HIDDEN_personal', display: 'x' },
+      { type: 'group', value: 'WorkflowAdmin', display: 'WorkflowAdmin' },
+      { type: 'user', value: 'C8Oreserved_jane@example.com', displayName: 'Jane', displayMail: 'jane@example.com', display: 'Jane jane@example.com' },
+      { type: 'group', value: 'Direction', display: 'Direction' }
+    ]
+  };
+  const s = server({ c8oforms: c8oforms({ principals }) });
+  const choices = s.call('create', { title: 'P', templateKey: 'sample-approval' }).roleChoices;
+  assert.deepEqual(choices.groups, ['ad:Finance', 'Comptabilité', 'Direction'], 'every group the dialog lists, business groups only, by their value');
+  assert.equal(choices.groupsScope, 'all');
+  assert.ok(!JSON.stringify(choices).includes('jane'), 'the users of the dialog are not given to Tigo');
+  assert.deepEqual(s.state.calls.filter(c => c.project === 'C8Oforms').map(c => [c.sequence, c.user]), [['APIV2_WorkflowPrincipals', MAKER]], 'as the user, nothing else read');
+
+  const one = server({ c8oforms: c8oforms({ principals: { allowed: true, grpsOrUsers: { type: 'group', value: 'Managers' } } }) });
+  assert.deepEqual(one.call('create', { title: 'P', templateKey: 'sample-approval' }).roleChoices.groups, ['Managers'], 'a list of one, as the XML of the answer gives it');
+
+  // not allowed (no right workflow_rights), or an earlier No Code Studio: the groups the sharing dialog lists, as before
+  for (const c8 of [c8oforms({ principals: { allowed: 'false', grpsOrUsers: [] } }), c8oforms()]) {
+    const before = server({ c8oforms: c8 });
+    const fallback = before.call('create', { title: 'P', templateKey: 'sample-approval' }).roleChoices;
+    assert.deepEqual([fallback.groups, fallback.groupsScope], [['finance', 'Managers'], 'member']);
+    assert.deepEqual(before.state.calls.filter(c => c.project === 'C8Oforms').map(c => c.sequence), ['APIV2_WorkflowPrincipals', 'getCurrentUserSettings']);
+  }
+});
+
+test('get: the roles of the role directory as the bridge reads them (workflow_directory_roles), else read with the account of the user', { skip }, () => {
+  const db = database();
+  const s = server({ database: db, bridge: { workflow_directory_roles: () => ({ ok: true, result: { roles: ['DG', 'RH', 'Comité'] } }) } });
+  const { workflowKey, definition } = s.call('create', { title: 'Purchases', templateKey: 'sample-approval' });
+  const directory = { table: { id: 912, path: 'Acme~>RH~>Roles', name: 'Roles' }, emailColumn: 'Email', roleColumn: 'Role' };
+  storeDraft(s, workflowKey, Object.assign(clone(definition), { roleDirectory: directory }));
+  const choices = s.call('get', { workflowKey }).roleChoices;
+  assert.deepEqual(choices.directory, Object.assign({}, directory, { roles: ['Comité', 'DG', 'RH'] }));
+  assert.deepEqual(db.calls.filter(c => c[0] === 'rowsList'), [], 'the table is read by the bridge only');
+  const asked = s.bridge.calls.filter(c => c.name === 'workflow_directory_roles');
+  assert.equal(asked.length, 1);
+  assert.deepEqual(JSON.parse(asked[0].variables.directory), directory, 'the table and its columns, never an owner');
+  assert.equal(asked[0].user, MAKER);
+
+  const single = server({ bridge: { workflow_directory_roles: () => ({ ok: true, result: { roles: 'DG' } }) } });
+  const one = single.call('create', { title: 'P', templateKey: 'sample-approval' });
+  storeDraft(single, one.workflowKey, Object.assign(clone(one.definition), { roleDirectory: directory }));
+  assert.deepEqual(single.call('get', { workflowKey: one.workflowKey }).roleChoices.directory.roles, ['DG']);
+
+  const refusing = database();
+  const refused = server({ database: refusing, bridge: { workflow_directory_roles: () => ({ ok: false, error: { code: 'FORBIDDEN', message: 'designers only' }, result: { roles: [] } }) } });
+  const other = refused.call('create', { title: 'P', templateKey: 'sample-approval' });
+  storeDraft(refused, other.workflowKey, Object.assign(clone(other.definition), { roleDirectory: directory }));
+  assert.deepEqual(refused.call('get', { workflowKey: other.workflowKey }).roleChoices.directory.roles, ['Comité', 'DAF', 'DG', 'RH'], 'refused: read with the account of the user, as before');
+  assert.equal(refusing.calls.filter(c => c[0] === 'rowsList').length, 2);
+});
+
+test('the groups of the dialog that chooses who acts: APIV2_WorkflowPrincipals of No Code Studio answers res { allowed, grpsOrUsers }', {
+  skip: fs.existsSync(path.join(process.env.C8OFORMS_PROJECT_ROOT || path.resolve(root, '../C8oForms'), '_c8oProject/sequences/APIV2_WorkflowPrincipals.yaml'))
+    ? false : 'a C8Oforms tree with APIV2_WorkflowPrincipals (2.4): set C8OFORMS_PROJECT_ROOT'
+}, () => {
+  const forms = process.env.C8OFORMS_PROJECT_ROOT || path.resolve(root, '../C8oForms');
+  const yaml = fs.readFileSync(path.join(forms, '_c8oProject/sequences/APIV2_WorkflowPrincipals.yaml'), 'utf8');
+  assert.match(yaml, /^accessibility: Hidden$/m);
+  assert.match(yaml, /^authenticatedContextRequired: true$/m);
+  assert.match(yaml, /var res = \{ allowed: false, grpsOrUsers: \[\] \};/);
+  assert.match(yaml, /res\.allowed = true;/);
+  assert.match(yaml, /c8oUserRights\.granted\(principalsUser, "workflow_rights"/);
+  assert.match(yaml, /→→: res/);
+  const list = fs.readFileSync(path.join(forms, 'js/workflow_principals.js'), 'utf8');
+  assert.match(list, /return \{ type: "group", value: value, display:/);
+  assert.match(list, /var entry = \{ type: "user", value: id,/);
 });
 
 // The sequences of No Code Studio the role choices read: callable by a signed-in user (not Private), the list of every

@@ -17,7 +17,8 @@
  * C8Oreserved_<login>), the requester, anyone, or the roles of a role directory (a table of the no-code database). The
  * =expressions of the engine stay internal: nocode-workflow-get shows them converted (lib_WorkflowEngine.workflowSyntaxConvert),
  * nocode-workflow-update converts the ones it is sent, and keeps and names the ones that have no equivalent.
- * Requires js/workflow_tools.js; js/nocode_baserow.js when loaded checks a role directory and reads its roles.
+ * Requires js/workflow_tools.js; js/nocode_baserow.js when loaded checks a role directory (and reads its roles when the bridge
+ * cannot).
  */
 
 if (typeof C8O === "undefined") {
@@ -397,6 +398,7 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
   // The groups of No Code Studio the user sees, as its sharing dialog lists them: every group for an administrator of No
   // Code Studio (C8Oforms.admin_groups_get), else the groups the user is in (C8Oforms.getCurrentUserSettings); without
   // an answer of No Code Studio, the groups among the roles the engine gives the user. { groups, scope: all | member }.
+  // The groups of an earlier No Code Studio, without APIV2_WorkflowPrincipals (choosableGroups).
   function visibleGroups(session, actor) {
     var settings = session.read("getCurrentUserSettings", {}, "C8Oforms");
     var res = settings.ok && isObject(settings.document.res) ? settings.document.res : null;
@@ -415,6 +417,21 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
     return { groups: unique(groups.filter(businessGroup)).sort(caseless), scope: scope };
   }
 
+  // The groups the user can choose from, as the dialog No Code Studio opens over the Workflow Studio to choose who acts lists
+  // them (C8Oforms.APIV2_WorkflowPrincipals: every group and user to a No Code Studio administrator or to a holder of the
+  // right workflow_rights, decision of 2026-12-03); its users stay out of the answer (Tigo gets a user from the e-mail
+  // address the user gives). Without that sequence (an earlier No Code Studio), or when it does not let the user list
+  // them, the groups its sharing dialog lists (visibleGroups). { groups, scope: all | member }.
+  function choosableGroups(session, actor) {
+    var answer = session.read("APIV2_WorkflowPrincipals", {}, "C8Oforms");
+    var res = answer.ok && isObject(answer.document.res) ? answer.document.res : null;
+    if (res !== null && isTrue(res.allowed)) {
+      var groups = listOf(res.grpsOrUsers).filter(function (entry) { return trimmed(entry.type) === "group"; }).map(function (entry) { return trimmed(entry.value); });
+      return { groups: unique(groups.filter(businessGroup)).sort(caseless), scope: "all" };
+    }
+    return visibleGroups(session, actor);
+  }
+
   // The no-code database of the user (js/nocode_baserow.js), when the sequence of the tool loaded it.
   function noCodeDatabase() {
     return typeof C8O.nocodeBaserow !== "undefined" && C8O.nocodeBaserow ? C8O.nocodeBaserow : null;
@@ -423,10 +440,28 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
   var DIRECTORY_PAGES = 4;
   var DIRECTORY_PAGE_SIZE = 50;
 
+  // The roles a role directory gives, as the Workflow Studio reads them: by the bridge (lib_WorkflowEngine_c8oforms.
+  // workflow_directory_roles, input directory: the distinct values of its role column, read with the no-code database
+  // account of the signed-in designer, without the roles of the engine, anybody, the requester and the users); without
+  // that sequence (an earlier bridge), or when it refuses or fails, read here (directoryRowsRoles). { roles, complete } or
+  // { roles: null, note }.
+  function directoryRoles(session, directory) {
+    var answer;
+    try {
+      answer = session.call("workflow_directory_roles", { directory: { table: directory.table, emailColumn: trimmed(directory.emailColumn), roleColumn: trimmed(directory.roleColumn) } }, BRIDGE);
+    } catch (e) {
+      answer = { ok: false };
+    }
+    if (answer.ok) {
+      return { roles: unique(textList(isObject(answer.result) ? answer.result.roles : null)).sort(caseless), complete: true };
+    }
+    return directoryRowsRoles(directory);
+  }
+
   // The roles a role directory gives: the values of its role column (several separated by commas), read with the
   // no-code database account of the user, as the bridge reads them with the account of its owner. { roles, complete }
   // or { roles: null, note }.
-  function directoryRoles(directory) {
+  function directoryRowsRoles(directory) {
     var database = noCodeDatabase();
     if (database === null || typeof database.rowsList !== "function") {
       return { roles: null, note: "The roles of the table are not read here: read its column " + directory.roleColumn + " with nocode-baserow-rows-list." };
@@ -460,7 +495,7 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
   // the workflow already gives, each with its kind: group, user, directory (a role of the role directory), requester,
   // anyone, or other (no group the user sees, no role of the directory).
   function roleChoicesOf(session, actor, definition) {
-    var visible = visibleGroups(session, actor);
+    var visible = choosableGroups(session, actor);
     var out = {
       groups: visible.groups,
       groupsScope: visible.scope,
@@ -471,7 +506,7 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
     };
     var directory = isObject(definition) && isObject(definition.roleDirectory) ? definition.roleDirectory : null;
     if (directory !== null && isObject(directory.table) && trimmed(directory.table.id).length) {
-      var read = directoryRoles(directory);
+      var read = directoryRoles(session, directory);
       out.directory = { table: directory.table, emailColumn: directory.emailColumn || null, roleColumn: directory.roleColumn || null, roles: read.roles };
       if (read.note) { out.directory.note = read.note; }
     }
