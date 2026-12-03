@@ -2829,8 +2829,26 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     return value === true || trimmed(value).toLowerCase() === "true";
   }
 
+  // The shared style sheets of a form by name (C8Oforms operation sharedStyleSheets, contract v64 and later), since the
+  // form keeps their keys in config.sharedStyleSheets: follows "default" or "chosen", its sheets, and the sheets of the
+  // server sharedStyleSheets can name. null with an older C8Oforms, which has no such operation.
+  function sharedStyleSheetsOf(form, options) {
+    try {
+      return formsRun("sharedStyleSheets", { form: { config: form && form.config } }, options);
+    } catch (_olderForms) {
+      return null;
+    }
+  }
+  // An answer of nocode-form-get with the shared style sheets of the form, when C8Oforms gives them.
+  function withStyleSheets(answer, form, options) {
+    var sheets = sharedStyleSheetsOf(form, options);
+    if (sheets && typeof sheets === "object") { answer.sharedStyleSheets = sheets; }
+    return answer;
+  }
+
   // nocode-form-get: the saved form, some of its parts (component, page, flow), its outline, or the texts that hold a
-  // word (find). A form whose view is over AGENT_FORM_MAX_CHARS answers its outline unless whole:true is asked.
+  // word (find). A form whose view is over AGENT_FORM_MAX_CHARS answers its outline unless whole:true is asked. The whole
+  // form and the outline come with the shared style sheets of the application by name (sharedStyleSheets).
   C8O.nocodeForms.read = function (id, ask, options) {
     var question = ask || {};
     var current = getForm(id, options);
@@ -2875,13 +2893,13 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     }
     if (asksParts) { return formParts(current, question); }
     if (flag(question.outline)) {
-      return { status: "ok", fetched: true, id: String(current._id), rev: String(current._rev), name: current.name, outline: formMap(current) };
+      return withStyleSheets({ status: "ok", fetched: true, id: String(current._id), rev: String(current._rev), name: current.name, outline: formMap(current) }, current, options);
     }
     var view = agentView(current);
     if (!flag(question.whole)) {
       var chars = JSON.stringify(view).length;
       if (chars > AGENT_FORM_MAX_CHARS) {
-        return {
+        return withStyleSheets({
           status: "ok", fetched: true, id: String(current._id), rev: String(current._rev), name: current.name,
           formOmitted: {
             chars: chars,
@@ -2889,10 +2907,10 @@ C8O.nocodeForms = C8O.nocodeForms || {};
             read: "Read the parts you need with component, page or flow (names or ids from the outline), a word with find, or the whole form with whole:true (" + Math.ceil(chars / 14000) + " answer pages)."
           },
           outline: formMap(current)
-        };
+        }, current, options);
       }
     }
-    return { status: "ok", fetched: true, form: view };
+    return withStyleSheets({ status: "ok", fetched: true, form: view }, current, options);
   };
 
   // Where a stored value is, in words, from its path (generic: the keys the components, steps and sources use).
