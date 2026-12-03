@@ -631,4 +631,20 @@ test('the No Code skill names the tools and has their drawer', () => {
   assert.match(drawer, /Call the role `initiator` the requester/);
   assert.match(drawer, /never followed by their English name/, 'no « À traiter » (Inbox)');
   assert.match(drawer, /Call the role `initiator` the requester, in the language of the user \(fr « le demandeur »[^)]*\): never by its key, not even next to the word that translates it/, 'no « initiator (le demandeur) »');
+  // written as No Code Studio writes a form: templates, conditions, the people of a step (2.4)
+  assert.match(drawer, /Write a workflow as No Code Studio writes a form, never with the `=` expressions of the engine/);
+  assert.match(drawer, /`\{\{ api\.user\.email \}\}`/);
+  assert.match(drawer, /`\{\{ api\.workflow\.requester \}\}`/);
+  assert.match(drawer, /Operators: equals, different, greater, greaterequals, minus, minusequals, among_following and out_following \(value is an array\), contains, not_contains, is_filled and is_empty \(no value\)/, 'the words of the No Code contract for visibleIf');
+  assert.match(drawer, /`advancedExpressions`/);
+  assert.match(drawer, /`converted`/);
+  assert.match(drawer, /`expressionsKept`/);
+  assert.match(drawer, /`roleChoices\.groups`/);
+  assert.match(drawer, /users, by their e-mail address/);
+  assert.match(drawer, /`roleChoices\.inUse`/);
+  assert.match(drawer, /a table of `nocode-baserow-catalog-list`/);
+  assert.match(drawer, /never write `owner`/);
+  assert.match(drawer, /whoever can edit the rows of that table can give themselves a role of the workflow/, 'the accepted risk, told to the user');
+  assert.doesNotMatch(drawer, /Expressions start with `=`|`=actor`|=nowIso|data\.amount > 0/, 'no expression of the engine to copy');
+  assert.doesNotMatch(drawer, /Baserow/, 'the no-code database');
 });

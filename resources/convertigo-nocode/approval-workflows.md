@@ -17,21 +17,45 @@ Route, in this order:
    - `fromForm` (the id of a published form of the user, `circuit` `approval` or `two-levels`): the fields of the form, the form itself as the start of the requests (its submit gets the action Start a workflow and it is published again), the steps of the circuit and their forms. The usual way when the user already has the form.
    - `templateKey` (a template of the list): its fields, steps and roles, in the language given; the forms are made at step 4.
    - neither: a blank workflow to fill at step 3.
-   The answer is the draft: `definition`, `draftRevision`, `validation` and `forms` (each with `published`, `changed` and its `issues`).
-3. `nocode-workflow-update` `{workflowKey, expectedRevision, patch}`: a JSON merge patch of the definition (objects merge, `null` removes a key, a list is replaced whole), at the `draftRevision` of the last answer. Read the workflow with `nocode-workflow-get` first when its definition is not in this conversation. Each answer gives the new `draftRevision`: use it for the next call.
+   The answer is the draft: `definition`, `draftRevision`, `validation`, `roleChoices` (who can act, below) and `forms` (each with `published`, `changed` and its `issues`).
+3. `nocode-workflow-update` `{workflowKey, expectedRevision, patch}`: a JSON merge patch of the definition (objects merge, `null` removes a key, a list is replaced whole), at the `draftRevision` of the last answer, written as No Code Studio writes a form (below). Read the workflow with `nocode-workflow-get` first when its definition is not in this conversation. Each answer gives the new `draftRevision`: use it for the next call.
 4. `nocode-workflow-form-create` `{workflowKey, expectedRevision, kind, stateKey}`: the form of the start (`kind: "start"`, the fields of `startForm`), of each step where a person acts (`kind: "step"`, `stateKey`: the data of the request, the fields and the choice of its actions) or of the invitation of a service step (`kind: "invite"`, `fields`). The form is published and recorded in the workflow; one call per form, each with the `draftRevision` the previous one answered. Change a form afterwards with the nocode-form tools (`nocode-form-get` with its id without `published_`), keeping its workflow variables and its submit action.
-5. Check `validation.valid`, its `errors` (each with its `path` in the definition) and the `issues` of the forms; fix them with step 3 or 4.
+5. Check `validation.valid`, its `errors` (each with its `path` in the definition), its `warnings` (a placeholder or a condition that reads no field of the workflow) and the `issues` of the forms; fix them with step 3 or 4.
 6. `nocode-workflow-publish` only when the user explicitly asked to publish: without `confirm` it publishes nothing and answers what would be published, forms included; then `{workflowKey, expectedRevision, confirm: true}` with the `draftRevision` the user checked. Its forms changed since their publication are published with it. Requests already running keep their version.
 
-Then tell the user where it is, in the words No Code Studio shows in their language: the menu Workflows; New request to start one (fr « Nouvelle demande », es « Nueva solicitud », it « Nuova richiesta »); the Inbox where each role handles its steps (fr « À traiter », es « Por tratar », it « Da gestire »); My requests for the requester (fr « Mes demandes », es « Mis solicitudes », it « Le mie richieste »). Write these words alone, never followed by their English name. Each role is a group of No Code Studio: only its users see the steps of the role, so tell the user which group each role is and that an administrator puts the right people in it (Settings, Group management; fr « Paramètres », « Gestion des groupes »). Call the role `initiator` the requester, in the language of the user (fr « le demandeur », es « el solicitante », it « il richiedente »): never by its key, not even next to the word that translates it (no « initiator (le demandeur) »).
+Then tell the user where it is, in the words No Code Studio shows in their language: the menu Workflows; New request to start one (fr « Nouvelle demande », es « Nueva solicitud », it « Nuova richiesta »); the Inbox where each role handles its steps (fr « À traiter », es « Por tratar », it « Da gestire »); My requests for the requester (fr « Mes demandes », es « Mis solicitudes », it « Le mie richieste »). Write these words alone, never followed by their English name. Tell the user who acts at each step: a group of No Code Studio (only its users see the step; an administrator puts the right people in it: Settings, Group management; fr « Paramètres », « Gestion des groupes »), a user (by their e-mail address) or a role of the role directory (the rows of its table give it). Call the role `initiator` the requester, in the language of the user (fr « le demandeur », es « el solicitante », it « il richiedente »): never by its key, not even next to the word that translates it (no « initiator (le demandeur) »).
 
-The definition, as `nocode-workflow-get` answers it:
+### Values and conditions
 
-- `fields`: `{name: {label, type, required, options...}}`; `type` is `text`, `textarea`, `number`, `currency`, `date`, `select` (with `options`), `checkbox`, `user`...
+Write a workflow as No Code Studio writes a form, never with the `=` expressions of the engine:
+
+- A value (`instanceTitle`, the `to`, `subject` and `message` of `notify`, the `text` of a notice, `assignee`, the values of `set`, `entrySet` and `exitSet`, a `defaultValue`) is a text with `{{ }}` placeholders, as the HTML texts of a form read them: a field of the workflow by its name (`{{ amount }}`, `{{ supplier.name }}`), who acts (`{{ api.user.email }}`, `{{ api.user.name }}`), the date (`{{ api.clock.today }}`, `{{ api.clock.now }}`) or the request (`{{ api.workflow.requester }}`, `{{ api.workflow.step }}`, `{{ api.workflow.link }}` its address). Example: `"instanceTitle": "{{ item }} ({{ amount }} EUR)"`, `"set": {"approvedBy": "{{ api.user.email }}"}`. A value that is a single placeholder keeps what it reads as it is (a number, a list of users).
+- A condition (the `guard` of an action, `visibleIf`, the `when` of a notice, of a case or of an automatic rule) is a C8Oforms condition, as `visibleIf` in a form: `{ field, operator, value }`, `{ all: [...] }` or `{ any: [...] }` nested, or `{ never: true }`. Operators: equals, different, greater, greaterequals, minus, minusequals, among_following and out_following (value is an array), contains, not_contains, is_filled and is_empty (no value), and for a `file` field contains_a_file, contains_multiple_files and does_not_contain_file. `field` is a name as in a placeholder, without braces; `value` may be a template (`"{{ budget }}"`).
+- A `file` field holds the attachments of the request: they follow it from step to step.
+- `nocode-workflow-get` shows the definition written this way; an expression that has no equivalent is listed in `advancedExpressions`: keep it as it is, and say what it does in plain words. `nocode-workflow-update` converts an `=` expression it is sent when it can (`converted`), and keeps and names the others (`expressionsKept`): write that value or condition the C8Oforms way, or tell the user it stays as it is. `valueExpr` (a computed value) stays an expression.
+
+### Who acts
+
+The `roles` of a state (who acts on the step) and of an action (who may perform it), `startRoles` (who may start a request) and `readRoles` (who may read the requests) are lists of:
+
+- groups of No Code Studio, by name: `roleChoices.groups` lists those the user sees (every group for an administrator, else their own groups);
+- users, by their e-mail address (`"jane@example.com"`), as the user gives it: the tool stores the user of No Code Studio;
+- `initiator` (the requester) and `*` (anyone signed in);
+- roles of the role directory of the workflow (`roleChoices.directory.roles`).
+
+`roleChoices.inUse` gives the people the workflow already names, each with its kind: `group`, `user`, `directory`, `requester`, `anyone`, or `other` (no group the user sees, no role of the directory: check it with the user). Never invent a group: propose those of `roleChoices.groups`, or the name the user gives.
+
+Role directory: when the user keeps who holds which role in a table of the no-code database (a column of e-mail addresses, a column of roles, several separated by commas), set `roleDirectory` `{ table: { id }, emailColumn, roleColumn }` with a table of `nocode-baserow-catalog-list` (`includeColumns` with its `tableId` gives the names of its columns). The tool checks it and fills its path and name, and the engine records whose account reads it: never write `owner`. The roles of that table are then given like groups. Tell the user what the answer says: whoever can edit the rows of that table can give themselves a role of the workflow, so only trusted people should edit it.
+
+### The definition
+
+As `nocode-workflow-get` answers it:
+
+- `fields`: `{name: {label, type, required, options...}}`; `type` is `text`, `textarea`, `number`, `currency`, `date`, `select` (with `options`), `checkbox`, `user`, `file`...
 - `startForm`: `{title, fields: [names]}`, the fields the requester fills; `form` once its No Code Studio form exists.
-- `roles`: `[{key, label}]`. A role key is the name of a group of No Code Studio: the users of that group see the step in their inbox. `initiator` is the requester.
-- `initialState`, and `states`: `{key: {label, roles: [role keys], on: {action: {label, target: state key, payloadForm: {fields: [{name, required}]}, set: {field: "=actor"}}}, view: {sections: [{title, fields}]}, ui: {form}}}`; a state with `final: true` ends the request (approved, rejected, cancelled).
-- Expressions start with `=`: `=actor` (who acts), `=nowIso()`, `data.amount > 0` in a `guard`.
+- `roles`: `[{key, label}]`, the label each screen shows for a role.
+- `initialState`, and `states`: `{key: {label, roles, on: {action: {label, target: state key, guard, payloadForm: {fields: [{name, required}]}, set: {field: "{{ api.user.email }}"}}}, view: {sections: [{title, fields}]}, ui: {form}}}`; a state with `final: true` ends the request (approved, rejected, cancelled).
+- `roleDirectory`: `{table: {id, path, name}, emailColumn, roleColumn, owner}`, or none.
 - Keep the keys of states, actions and fields stable once published: running requests use them.
 
 On `conflict`, someone saved the workflow meanwhile: read it again with `nocode-workflow-get`, apply the change to what it answers and retry with its `draftRevision`. On `invalid` or `bad_request`, the message names the argument or the `path` to fix; never send the same call again unchanged.

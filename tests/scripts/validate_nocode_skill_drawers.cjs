@@ -51,7 +51,10 @@ const DRAWER_BUDGET = 12000;
 // never called initiator (approval-workflows.md, live Tigo run 02/12).
 // Then those screen names written alone, never followed by their English name (second live Tigo run 02/12).
 // The requester never named by its key initiator (live Tigo run on test-nocode, 2.4.0-beta2, 03/12).
-const SKILL_TEXT_SHA256 = '486d29150b63a691fe2ce0df2aa40fd26a2310ceb375966fcd71019e9f065a75';
+// Then workflows written as No Code Studio writes a form (2.4, 03/12): {{ }} templates and C8Oforms conditions, never
+// =expressions; the people of a step from roleChoices (groups, users by e-mail, the requester, anyone, the roles of a
+// role directory in a table of the no-code database, with its accepted risk told to the user) (approval-workflows.md).
+const SKILL_TEXT_SHA256 = '15ed451b5987d1d52f4e8e1477c56bd6bee3ab0e2ccae28cee7a8ca031083a86';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);
