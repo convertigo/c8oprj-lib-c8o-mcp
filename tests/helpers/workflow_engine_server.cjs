@@ -58,7 +58,9 @@ const javaShim = {
 function loadEngine() {
   const engine = { java: javaShim, console };
   vm.createContext(engine);
-  for (const file of ['js/workflow_expr.js', 'js/workflow_store.js', 'js/workflow_engine.js']) {
+  // js/workflow_syntax.js: the C8Oforms templates and conditions of lib_WorkflowEngine 2.2 and later (the engine includes it)
+  for (const file of ['js/workflow_expr.js', 'js/workflow_syntax.js', 'js/workflow_store.js', 'js/workflow_engine.js']) {
+    if (!fs.existsSync(path.join(engineRoot, file))) continue;
     vm.runInContext(fs.readFileSync(path.join(engineRoot, file), 'utf8'), engine, { filename: file });
   }
   return engine;
