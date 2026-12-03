@@ -3581,6 +3581,15 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
       if (!request.linked && anyLinked) {
         notes.push("linked: false is not taken by the lib_BaseRow of this server (it needs the version after 1.2.0-beta24): the tables the asked ones link are read too, marked linked: true in tables.");
       }
+      var computedLeftOut = result.omitted.filter(function (item) { return item && item.reason === "reference"; });
+      if (computedLeftOut.length) {
+        notes.push(computedLeftOut.length + " computed field" + (computedLeftOut.length > 1 ? "s are" : " is") + " left out of the schema (omitted, reason reference): " +
+          computedLeftOut.slice(0, 10).map(function (item) {
+            return trimmed(item.table) + "." + trimmed(item.field) + (trimmed(item.detail) ? " (" + trimmed(item.detail) + ")" : "");
+          }).join("; ") + (computedLeftOut.length > 10 ? "; ..." : "") +
+          (computedLeftOut.length > 1 ? ". They name a field this read does not carry; they are unchanged in Baserow, keep them" : ". It names a field this read does not carry; it is unchanged in Baserow, keep it") +
+          " when changing these tables.");
+      }
       if (notes.length) {
         result.notes = notes;
       }

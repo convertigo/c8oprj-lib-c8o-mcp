@@ -270,6 +270,22 @@ test('rows and linked go to describe; a lib that does not take linked: false is 
   assert.match(older.result.notes[0], /linked: false is not taken by the lib_BaseRow of this server/);
 });
 
+test('computed fields describe leaves out are said in a note, with their detail; the read is not refused', () => {
+  const omitted = [
+    { table: 'Floors', field: 'Category', type: 'multiple_collaborators', reason: 'type' },
+    { table: 'Moves', field: 'Floor category', type: 'formula', reason: 'reference', detail: "lookup('Floor', 'Category'): the field Category of table Floors is left out." },
+    { table: 'Moves', field: 'Summary', type: 'formula', reason: 'reference' }
+  ];
+  const { result } = schemaGet({ tables: [30] }, { describe: options => Object.assign(fakeDescribe(options, {}), { omitted }) });
+  assert.equal(result.status, 'ok');
+  assert.deepEqual(result.omitted, omitted, 'omitted as describe lists it, detail included');
+  assert.equal(result.notes.length, 1);
+  assert.match(result.notes[0], /^2 computed fields are left out of the schema \(omitted, reason reference\): Moves\.Floor category \(lookup\('Floor', 'Category'\): the field Category of table Floors is left out\.\); Moves\.Summary\. /);
+  assert.match(result.notes[0], /They name a field this read does not carry; they are unchanged in Baserow, keep them when changing these tables\.$/);
+  const one = schemaGet({ tables: [30] }, { describe: options => Object.assign(fakeDescribe(options, {}), { omitted: omitted.slice(0, 2) }) }).result;
+  assert.match(one.notes[0], /^1 computed field is left out of the schema .*\. It names a field this read does not carry; it is unchanged in Baserow, keep it when changing these tables\.$/);
+});
+
 test('the refusals and failures of describe say what to ask instead', () => {
   const refusal = (code, extra) => schemaGet({ tables: [30], rows: true }, { describe: () => ({ status: 'error', mode: 'describe', refused: true, retryable: false, error: Object.assign({ code, message: code + ' message' }, extra) }) }).result;
   const tooMany = refusal('rows_too_many', { table: 'Deals', count: 2500, max: 2000 });
@@ -443,7 +459,8 @@ test('with the engine of lib_BaseRow: a base read is the schema its engine appli
     if (takesLinked) {
       assert.deepEqual(one.bases[0].tables.map(t => t.key), ['Sociétés']);
       assert.ok(one.omitted.some(o => o.reason === 'link_target'));
-      assert.equal(one.notes, undefined);
+      assert.equal(one.notes.length, 1, 'the computed fields left out with the links, said once');
+      assert.match(one.notes[0], /^3 computed fields are left out of the schema .*Sociétés\.Résumé\. .*unchanged in Baserow/);
     } else {
       assert.match(one.notes[0], /linked: false is not taken/);
     }

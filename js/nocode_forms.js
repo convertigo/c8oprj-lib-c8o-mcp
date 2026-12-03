@@ -863,14 +863,14 @@ C8O.nocodeForms = C8O.nocodeForms || {};
         unwrittenSettings: forms && forms.unwrittenSettings ? forms.unwrittenSettings : {},
         commonOperations: [
           { action: "finalize_baserow_bindings", note: "Only operation in the call. Resume an already saved creation by returned id; do not manually patch identity fields or recreate the form." },
-          { action: "update_field", note: "A part of a long defaultFrom expression: defaultFromEdit, each find once in the declared expression; the tools compile the result. Refused when No Code Studio changed the expression that runs: send defaultFrom whole.", example: { action: "update_field", fieldName: "total", patch: { defaultFromEdit: [{ find: "* 1.2", replace: "* 1.055" }] } } }
+          { action: "update_field", note: "A part of a long defaultFrom expression: defaultFromEdit, each find once in the declared expression; the tools compile the result. Refused when No Code Studio changed the expression that runs: send defaultFrom whole. A part of the card template of a card list: galleryTemplateEdit, when the operations of this C8Oforms below list it.", example: { action: "update_field", fieldName: "total", patch: { defaultFromEdit: [{ find: "* 1.2", replace: "* 1.055" }] } } }
           // the operations of the C8Oforms of the server follow (forms.editOperations)
         ].concat(ensureArray(forms.editOperations)),
         notes: [
           "Use fieldObject with the same reduced component shape accepted by nocode-form-compile.",
           "Use patch for updates; component settings usually live under config.",
           "Use ids when available; names are accepted for user-friendly edits but must be unique.",
-          "A key the operation does not read beside its patch, fieldObject or element, or a patch key the component does not have as saved, is refused with the place it belongs (unread_operation_key, unread_patch_key): nothing is saved.",
+          "A key the operation does not read beside its patch, fieldObject or element, or a patch key the component does not have as saved, is refused with the place it belongs (unread_operation_key, unread_patch_key): nothing is saved. A C8Oforms whose operations below say so also refuses a key of patch.config no component has and a defaultValue the component does not read (unread_patch_key).",
           "A component, a setting or a flow step this C8Oforms does not write (unwrittenComponents, unwrittenSettings, unwrittenSteps, each with its reason) is kept as No Code Studio wrote it (warnings editor_component_kept, editor_setting_kept, editor_flow_element_kept), and the tools cannot add one (unwritten_component, unwritten_setting, unsupported_flow_element): ask the user to add it in No Code Studio, naming the page, the component and the setting, or the flow and the step it follows; never replace it with an approximation: another component, a style or HTML, a navigation (push_page, __c8o_back included) or another step.",
           "The answer lists the warnings the edit brought and those of what it changed; validation.otherWarnings counts the others (nocode-form-get warnings:true lists them)."
         ]
