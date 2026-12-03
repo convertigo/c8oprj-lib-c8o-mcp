@@ -28,7 +28,7 @@ Select exactly one primary route before mutation. Read its summary and only the 
 
 ## Essential authoring rules
 
-Backend: keep transport in typed transactions and call them through `TransactionStep` using runtime paths, never Studio QNames. Preserve public variable names end to end. Prove application data, not just status or metadata. Never replace a failed live service with sample data. Details: `convertigo://guides/common/backend`.
+Backend: external web services are called by the server only (HTTP connector transaction in a sequence the page calls), never by the app. Keep transport in typed transactions and call them through `TransactionStep` using runtime paths, never Studio QNames. Preserve public variable names end to end. Prove application data, not just status or metadata. Never replace a failed live service with sample data. Details: `convertigo://guides/common/backend`.
 
 NGX: calls use events/actions and SC locals, never `scriptContent`/`c8o.callJson`. Sibling actions run in parallel; children await the parent. Check business `out.error` explicitly. Preserve the complete scriptContent and marker sections. Resolve/reject every custom action path. Forms use UIForm > FormItem > control with ControlName, Label and LabelPlacement. Never write SmartSource JSON from memory; copy a valid shape including the Form priority. ForEach needs matching directiveItemName and descendant rows. Details: `convertigo://guides/common/ngx`, `convertigo://guides/ngx/forms`, `convertigo://guides/ngx/smartsource`.
 
