@@ -50,7 +50,8 @@ const DRAWER_BUDGET = 12000;
 // Then the screens of a published workflow named in the user's language, each role a group someone fills, the requester
 // never called initiator (approval-workflows.md, live Tigo run 02/12).
 // Then those screen names written alone, never followed by their English name (second live Tigo run 02/12).
-const SKILL_TEXT_SHA256 = '843ba0549184c3d5132f36de796d65f2568b728853cda101581d49f455f27386';
+// The requester never named by its key initiator (live Tigo run on test-nocode, 2.4.0-beta2, 03/12).
+const SKILL_TEXT_SHA256 = '486d29150b63a691fe2ce0df2aa40fd26a2310ceb375966fcd71019e9f065a75';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);
