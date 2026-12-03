@@ -317,7 +317,7 @@
         "when": "SmartSource JSON and visible search structure",
         "sha256": "4302c19eedf9fd9bf65441448be5497a5fe943f81011d583c6bfc0e85c84b014",
         "bodyOffset": 254,
-        "servedSha256": "bd3223b5ea644f44f25099621cab080ba2879a793b3c53a6c83a018efc7a8351"
+        "servedSha256": "1c93f1cf375538c633f8ee7b4d5dd16478b128b9616ef75e3c55967d2ad91ec6"
       },
       {
         "uri": "convertigo://guides/http-app/ngx-page-3",
