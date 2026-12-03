@@ -171,6 +171,26 @@ C8O.workflowTools = C8O.workflowTools || {};
   }
 
   Session.prototype.call = function (sequence, variables, project) {
+    return envelopeOf(this.request(sequence, variables, project), sequence);
+  };
+
+  // A sequence of another project that answers its own document (No Code Studio: C8Oforms), as the user of the session:
+  // { ok: true, document } or { ok: false, error: { code, message } } when it failed or answered an error.
+  Session.prototype.read = function (sequence, variables, project) {
+    var parsed;
+    try {
+      parsed = this.request(sequence, variables, project);
+    } catch (e) {
+      return { ok: false, error: { code: "INTERNAL", message: project + "." + sequence + " failed: " + (e && e.message ? e.message : e) } };
+    }
+    if (!isObject(parsed) || parsed.error !== undefined) {
+      var error = isObject(parsed) && isObject(parsed.error) ? parsed.error : {};
+      return { ok: false, error: { code: "INTERNAL", message: project + "." + sequence + " failed: " + (trimmed(error.message) || trimmed(error.exception) || (isObject(parsed) && !isObject(parsed.error) ? trimmed(parsed.error) : "") || "no answer") } };
+    }
+    return { ok: true, document: parsed };
+  };
+
+  Session.prototype.request = function (sequence, variables, project) {
     var params = new HashMap();
     params.put("__project", project || ENGINE_PROJECT);
     params.put("__sequence", sequence);
@@ -185,16 +205,14 @@ C8O.workflowTools = C8O.workflowTools || {};
       params.put(key, typeof value === "object" ? JSON.stringify(value) : String(value));
     });
     var requester = new InternalRequester(params, new InternalHttpServletRequest(this.httpSession));
-    var parsed;
     try {
       var document = requester.processRequest();
-      parsed = JSON.parse(String(XMLUtils.XmlToJson(document.getDocumentElement(), true, true, JsonOutput.JsonRoot.docChildNodes)));
+      return JSON.parse(String(XMLUtils.XmlToJson(document.getDocumentElement(), true, true, JsonOutput.JsonRoot.docChildNodes)));
     } finally {
       try {
         Engine.theApp.contextManager.remove(requester.getContext());
       } catch (_ignoreContextCleanup) {}
     }
-    return envelopeOf(parsed, sequence);
   };
 
   Session.prototype.close = function () {

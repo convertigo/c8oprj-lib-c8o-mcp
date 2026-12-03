@@ -1,11 +1,12 @@
 accessibility: Private
 comment: |
   Read a workflow of the No Code user
-  Reads the draft of a workflow as the Workflow Studio of No Code Studio edits it: its definition (fields, states with their roles, actions and forms, transitions), its draftRevision, the validation of the engine and the state of its No Code Studio forms (published, changed since, issues). Never writes. Designers only. Read it before any change: nocode-workflow-update and nocode-workflow-form-create need its draftRevision.
+  Reads the draft of a workflow as the Workflow Studio of No Code Studio edits it, in the words of No Code Studio: its definition (fields, states with their roles, actions and forms, transitions) with its values as {{ }} templates and its conditions as C8Oforms conditions (the expressions of the engine without equivalent listed in advancedExpressions) and the users of its lists of roles by e-mail address, its draftRevision, the validation of the engine, the state of its No Code Studio forms (published, changed since, issues), and roleChoices: the groups of No Code Studio the user sees, the roles of its role directory, the requester and anyone, and the roles it gives with their kind. Never writes. Designers only. Read it before any change: nocode-workflow-update and nocode-workflow-form-create need its draftRevision.
 ↓Run [steps.SimpleStep-1798500000004]: 
   expression: |
     'include("js/mcp_auth.js");
     include("js/workflow_tools.js");
+    include("js/nocode_baserow.js");
     include("js/nocode_workflow_tools.js");
     result = C8O.nocodeWorkflowTools.get({
       workflowKey: typeof workflowKey === "undefined" ? null : workflowKey

@@ -2,7 +2,8 @@
 // MemoryStore), its sequences read from its project, reached through a fake InternalRequester that only lets in the
 // variables a sequence declares, and js/workflow_tools.js (with options.files, the modules built on it) over it.
 // options.bridge(name, variables, {user, asUser, ctx, WorkflowEngine}) answers the sequences of
-// lib_WorkflowEngine_c8oforms (the response of its envelope).
+// lib_WorkflowEngine_c8oforms (the response of its envelope), options.c8oforms(name, variables, {user}) those of C8Oforms
+// (their document), options.c8o adds modules to C8O (C8O.nocodeBaserow).
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -135,6 +136,14 @@ function server(options = {}) {
       const session = this.request.getSession(false);
       const user = session ? session.getAttribute('authenticatedUser') : null;
       assert.equal(params.__removeContext, 'true');
+      if (params.__project === 'C8Oforms') {
+        // No Code Studio (options.c8oforms): its own document, as the session user
+        assert.ok(options.c8oforms, 'no C8Oforms on this server');
+        const variables = {};
+        for (const key of Object.keys(params)) if (!key.startsWith('__')) variables[key] = params[key];
+        state.calls.push({ project: params.__project, sequence: name, user, params: clone(params) });
+        return { getDocumentElement: () => JSON.stringify(clone(options.c8oforms(name, variables, { user }))) };
+      }
       if (params.__project !== 'lib_WorkflowEngine') {
         // the C8Oforms bridge of the nocode-workflow-* tools (options.bridge), answering as the session user
         assert.equal(params.__project, 'lib_WorkflowEngine_c8oforms', 'the tools call lib_WorkflowEngine and its C8Oforms bridge only');
@@ -184,7 +193,7 @@ function server(options = {}) {
     Packages: { com: { twinsoft: { convertigo: { engine: engineApi } } }, java: { util: { HashMap, UUID: javaShim.util.UUID } } },
     java: javaShim,
     context: { httpServletRequest: {} },
-    C8O: { mcpAuth: { authenticateRequest: () => clone(options.auth || { authenticated: true, kind: 'durable', user: TOKEN_USER }) } }
+    C8O: Object.assign({ mcpAuth: { authenticateRequest: () => clone(options.auth || { authenticated: true, kind: 'durable', user: TOKEN_USER }) } }, options.c8o || {})
   };
   vm.createContext(mcp);
   vm.runInContext(read('js/workflow_tools.js'), mcp, { filename: 'workflow_tools.js' });

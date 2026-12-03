@@ -10,7 +10,14 @@
  * lib_WorkflowEngine.designers and lib_WorkflowEngine.admins), and checks every right itself; the bridge
  * (lib_WorkflowEngine_c8oforms) creates and publishes the forms with the C8Oforms rights of that user. Nothing here
  * grants a role, reads or writes the workflow database, or names another user.
- * Requires js/workflow_tools.js.
+ *
+ * Tigo writes a workflow as No Code Studio writes a form: values as C8Oforms text templates ({{ field }},
+ * {{ api.user.email }}...), conditions as C8Oforms conditions ({ field, operator, value }, all, any, never), the people of
+ * a step as groups of No Code Studio, users by their e-mail address (stored as the user of the sharing dialog,
+ * C8Oreserved_<login>), the requester, anyone, or the roles of a role directory (a table of the no-code database). The
+ * =expressions of the engine stay internal: nocode-workflow-get shows them converted (lib_WorkflowEngine.workflowSyntaxConvert),
+ * nocode-workflow-update converts the ones it is sent, and keeps and names the ones that have no equivalent.
+ * Requires js/workflow_tools.js; js/nocode_baserow.js when loaded checks a role directory and reads its roles.
  */
 
 if (typeof C8O === "undefined") {
@@ -25,6 +32,7 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
   var requireKey = tools.requireKey, jsonArgument = tools.jsonArgument, badArgument = tools.badArgument;
   var failure = tools.failure, trimmed = tools.trimmed, isObject = tools.isObject, clone = tools.clone;
   var bool = tools.bool, integer = tools.integer, isTrue = tools.isTrue, loadedProjects = tools.loadedProjects;
+  var mergePatch = tools.mergePatch;
   var BRIDGE = tools.BRIDGE_PROJECT, UI = tools.UI_PROJECT;
   var KINDS = { start: true, step: true, invite: true };
   var NEW_REQUEST = { fr: "Nouvelle demande", es: "Nueva solicitud", it: "Nuova richiesta", "zh-CN": "新申请" };
@@ -86,6 +94,492 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
     return /^[a-z]{2}(-[A-Za-z]{2,4})?$/.test(lang) ? lang : "en";
   }
 
+  function own(object, key) {
+    return object !== null && typeof object === "object" && Object.prototype.hasOwnProperty.call(object, key);
+  }
+
+  // A list of the definition: a list, or one item written alone (the engine reads both).
+  function listOf(value) {
+    return Array.isArray(value) ? value : (isObject(value) ? [value] : []);
+  }
+
+  function unique(list) {
+    var out = [];
+    var seen = {};
+    list.forEach(function (item) {
+      var text = trimmed(item);
+      if (text.length && !seen[text.toLowerCase()]) {
+        seen[text.toLowerCase()] = true;
+        out.push(text);
+      }
+    });
+    return out;
+  }
+
+  function caseless(a, b) {
+    var x = a.toLowerCase(), y = b.toLowerCase();
+    return x < y ? -1 : (x > y ? 1 : 0);
+  }
+
+  // ------------------------------------------------------------------ values and conditions in the C8Oforms syntax
+
+  // Where a definition, or a merge patch of it, holds a value or a condition, as the validator of the engine reads them
+  // (lib_WorkflowEngine checkExpressionValue and checkCondition): the =expressions among the values, and the texts among
+  // the conditions (a condition written as a text is an expression). valueExpr (a computed value) and a fieldErrors text
+  // giving { field: message } are expressions by nature: left out. Each place: { kind, holder, key, path, value }.
+  function syntaxPlaces(definition) {
+    var places = [];
+    function add(kind, holder, key, path) {
+      if (!own(holder, key)) {
+        return;
+      }
+      var value = holder[key];
+      if (typeof value === "string" && (kind === "value" ? value.charAt(0) === "=" : trimmed(value).length > 0)) {
+        places.push({ kind: kind, holder: holder, key: key, path: path, value: value });
+      }
+    }
+    function values(holder, path) {
+      if (isObject(holder)) {
+        Object.keys(holder).forEach(function (key) { add("value", holder, key, path + "." + key); });
+      }
+    }
+    function formFields(fields, path) {
+      listOf(fields).forEach(function (field, i) {
+        if (isObject(field)) {
+          add("value", field, "defaultValue", path + "[" + i + "].defaultValue");
+          add("condition", field, "visibleIf", path + "[" + i + "].visibleIf");
+        }
+      });
+    }
+    function calls(actions, path) {
+      listOf(actions).forEach(function (action, i) {
+        if (isObject(action)) {
+          values(action.input, path + "[" + i + "].input");
+          add("condition", action, "when", path + "[" + i + "].when");
+        }
+      });
+    }
+    function view(holder, at) {
+      listOf(holder.sections).forEach(function (section, s) {
+        if (isObject(section)) {
+          add("condition", section, "visibleIf", at + ".sections[" + s + "].visibleIf");
+          formFields(section.fields, at + ".sections[" + s + "].fields");
+        }
+      });
+      formFields(holder.fields, at + ".fields");
+      if (typeof holder.notices === "string") {
+        add("value", holder, "notices", at + ".notices");
+      }
+      listOf(holder.notices).forEach(function (notice, n) {
+        if (typeof notice === "string") {
+          add("value", holder.notices, n, at + ".notices[" + n + "]");
+        } else if (isObject(notice)) {
+          add("value", notice, "text", at + ".notices[" + n + "].text");
+          add("condition", notice, "when", at + ".notices[" + n + "].when");
+        }
+      });
+      values(holder.fieldErrors, at + ".fieldErrors");
+    }
+    function transition(holder, at) {
+      add("condition", holder, "guard", at + ".guard");
+      values(holder.set, at + ".set");
+      calls(holder.actions, at + ".actions");
+      listOf(holder.cases).forEach(function (item, c) {
+        if (isObject(item)) {
+          add("condition", item, "when", at + ".cases[" + c + "].when");
+          add("condition", item, "guard", at + ".cases[" + c + "].guard");
+          values(item.set, at + ".cases[" + c + "].set");
+        }
+      });
+      if (isObject(holder.payloadForm)) {
+        formFields(holder.payloadForm.fields, at + ".payloadForm.fields");
+      }
+    }
+    function state(holder, at) {
+      add("value", holder, "assignee", at + ".assignee");
+      values(holder.entrySet, at + ".entrySet");
+      values(holder.exitSet, at + ".exitSet");
+      calls(holder.onEnter, at + ".onEnter");
+      if (isObject(holder.ui)) { values(holder.ui.params, at + ".ui.params"); }
+      if (isObject(holder.service)) { values(holder.service.input, at + ".service.input"); }
+      if (isObject(holder.timeout)) { add("value", holder.timeout, "at", at + ".timeout.at"); }
+      if (isObject(holder.notify)) {
+        ["to", "subject", "message"].forEach(function (key) { add("value", holder.notify, key, at + ".notify." + key); });
+      }
+      if (isObject(holder.view)) { view(holder.view, at + ".view"); }
+      if (isObject(holder.on)) {
+        Object.keys(holder.on).forEach(function (event) {
+          if (isObject(holder.on[event])) { transition(holder.on[event], at + ".on." + event); }
+        });
+      }
+      listOf(holder.always).forEach(function (rule, a) {
+        if (isObject(rule)) {
+          add("condition", rule, "when", at + ".always[" + a + "].when");
+          values(rule.set, at + ".always[" + a + "].set");
+        }
+      });
+    }
+    if (!isObject(definition)) {
+      return places;
+    }
+    add("value", definition, "instanceTitle", "instanceTitle");
+    if (isObject(definition.fields)) {
+      Object.keys(definition.fields).forEach(function (name) {
+        add("value", definition.fields[name], "defaultValue", "fields." + name + ".defaultValue");
+        add("condition", definition.fields[name], "visibleIf", "fields." + name + ".visibleIf");
+      });
+    }
+    if (isObject(definition.startForm)) {
+      formFields(definition.startForm.fields, "startForm.fields");
+    }
+    if (isObject(definition.states)) {
+      Object.keys(definition.states).forEach(function (key) {
+        if (isObject(definition.states[key])) { state(definition.states[key], "states." + key); }
+      });
+    }
+    return places;
+  }
+
+  var CONVERT_BATCH = 500;
+
+  // Converts the =expressions of target in place (lib_WorkflowEngine.workflowSyntaxConvert): a converted value replaces
+  // its expression, a condition that always holds is removed (null in a merge patch, which removes it from the draft),
+  // an expression without equivalent stays as written. fields: those of the workflow, which make a condition on a
+  // boolean, a number or a multiple choice exact. { converted: [{ path, from, to }], kept: [{ path, value, reason }],
+  // unavailable }: unavailable (an engine without the conversion) leaves the rest as written.
+  function convertSyntax(session, target, fields, asPatch) {
+    var places = syntaxPlaces(target);
+    var out = { converted: [], kept: [], unavailable: null };
+    for (var start = 0; start < places.length; start += CONVERT_BATCH) {
+      var batch = places.slice(start, start + CONVERT_BATCH);
+      var answer = session.call("workflowSyntaxConvert", {
+        items: batch.map(function (place, i) { return { key: String(i), kind: place.kind, value: place.value }; }),
+        fields: isObject(fields) ? fields : {}
+      });
+      if (!answer.ok || !Array.isArray(answer.result)) {
+        out.unavailable = answer.ok ? "lib_WorkflowEngine.workflowSyntaxConvert answered no list" : answer.error.message;
+        return out;
+      }
+      var byKey = {};
+      answer.result.forEach(function (item) {
+        if (isObject(item)) { byKey[trimmed(item.key)] = item; }
+      });
+      batch.forEach(function (place, i) {
+        var item = byKey[String(i)];
+        if (item && isTrue(item.ok)) {
+          var to = item.value === undefined ? null : item.value;
+          if (to === null && !asPatch && place.kind === "condition") {
+            delete place.holder[place.key];
+          } else {
+            place.holder[place.key] = to;
+          }
+          out.converted.push({ path: place.path, from: place.value, to: to });
+        } else {
+          out.kept.push({ path: place.path, value: place.value, reason: item && trimmed(item.error).length ? trimmed(item.error) : "no C8Oforms equivalent" });
+        }
+      });
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------------ roles: groups, users, role directory
+
+  var RESERVED = "C8Oreserved_";
+  var EMAIL = /^[^\s@,;:"'<>()\[\]\\]+@[^\s@,;:"'<>()\[\]\\]+\.[^\s@,;:"'<>()\[\]\\]+$/;
+  var ENGINE_ROLES = { workflowadmin: true, workflowdesigner: true };
+
+  // The login of a role C8Oreserved_<login> (a user of the sharing dialog of No Code Studio), else null.
+  function reservedLogin(role) {
+    var text = trimmed(role);
+    return text.toLowerCase().indexOf(RESERVED.toLowerCase()) === 0 && text.length > RESERVED.length ? text.substring(RESERVED.length) : null;
+  }
+
+  // The lists of roles of a definition or of a merge patch of it: who starts, who reads, who acts on a step, who may
+  // perform an action (roles, or role written alone as the engine also reads it). Each: { holder, key, path }.
+  function roleLists(definition) {
+    var lists = [];
+    function add(holder, at) {
+      ["roles", "role"].forEach(function (key) {
+        if (own(holder, key) && (Array.isArray(holder[key]) || typeof holder[key] === "string")) {
+          lists.push({ holder: holder, key: key, path: at + key });
+        }
+      });
+    }
+    if (!isObject(definition)) {
+      return lists;
+    }
+    ["startRoles", "readRoles"].forEach(function (key) {
+      if (own(definition, key) && (Array.isArray(definition[key]) || typeof definition[key] === "string")) {
+        lists.push({ holder: definition, key: key, path: key });
+      }
+    });
+    var states = isObject(definition.states) ? definition.states : {};
+    Object.keys(states).forEach(function (stateKey) {
+      var state = states[stateKey];
+      if (!isObject(state)) {
+        return;
+      }
+      add(state, "states." + stateKey + ".");
+      var on = isObject(state.on) ? state.on : {};
+      Object.keys(on).forEach(function (event) {
+        if (isObject(on[event])) { add(on[event], "states." + stateKey + ".on." + event + "."); }
+      });
+    });
+    return lists;
+  }
+
+  function roleItems(value) {
+    return (Array.isArray(value) ? value : String(value).split(",")).map(function (item) { return typeof item === "string" ? trimmed(item) : item; });
+  }
+
+  // Users given by their e-mail address in a list of roles become the user No Code Studio shares with
+  // (C8Oreserved_<e-mail>), as its sharing dialog stores them; the engine compares them without case.
+  function usersToRoles(definition, converted) {
+    roleLists(definition).forEach(function (list) {
+      var changed = false;
+      var items = roleItems(list.holder[list.key]).map(function (item) {
+        if (typeof item === "string" && EMAIL.test(item)) {
+          changed = true;
+          converted.push({ path: list.path, from: item, to: RESERVED + item });
+          return RESERVED + item;
+        }
+        return item;
+      });
+      if (changed) {
+        list.holder[list.key] = items;
+      }
+    });
+  }
+
+  // For Tigo, a user whose login is an e-mail address is that address in the lists of roles (the tool writes it back).
+  function rolesToUsers(definition) {
+    roleLists(definition).forEach(function (list) {
+      var changed = false;
+      var items = roleItems(list.holder[list.key]).map(function (item) {
+        var login = typeof item === "string" ? reservedLogin(item) : null;
+        if (login !== null && EMAIL.test(login)) {
+          changed = true;
+          return login;
+        }
+        return item;
+      });
+      if (changed) {
+        list.holder[list.key] = items;
+      }
+    });
+  }
+
+  // The definition as Tigo reads and writes it: its =expressions converted when they can be, the users by e-mail.
+  // { definition, kept: [{ path, value }] }.
+  function displayed(session, definition) {
+    if (!isObject(definition)) {
+      return { definition: definition, kept: [] };
+    }
+    var shown = clone(definition);
+    var syntax = convertSyntax(session, shown, shown.fields, false);
+    rolesToUsers(shown);
+    return { definition: shown, kept: syntax.kept.map(function (item) { return { path: item.path, value: item.value }; }) };
+  }
+
+  // The groups of No Code Studio that are no role (lib_WorkflowEngine_c8oforms technicalGroup): personal and publication
+  // groups, reserved groups, hashed names; and the roles of the engine, given only by its permissions.
+  function businessGroup(name) {
+    var text = trimmed(name);
+    return text.length > 0 && text.indexOf("_C8O_HIDDEN_") !== 0 && reservedLogin(text) === null && text.length !== 64 && !ENGINE_ROLES[text.toLowerCase()];
+  }
+
+  function textList(value) {
+    return listOf(Array.isArray(value) ? value : (value === null || value === undefined || value === "" ? [] : [value])).map(function (item) {
+      return isObject(item) ? trimmed(item.group || item.name || item.text) : trimmed(item);
+    });
+  }
+
+  // The groups of No Code Studio the user sees, as its sharing dialog lists them: every group for an administrator of No
+  // Code Studio (C8Oforms.admin_groups_get), else the groups the user is in (C8Oforms.getCurrentUserSettings); without
+  // an answer of No Code Studio, the groups among the roles the engine gives the user. { groups, scope: all | member }.
+  function visibleGroups(session, actor) {
+    var settings = session.read("getCurrentUserSettings", {}, "C8Oforms");
+    var res = settings.ok && isObject(settings.document.res) ? settings.document.res : null;
+    if (res === null) {
+      return { groups: unique(actor.roles.filter(businessGroup)).sort(caseless), scope: "member" };
+    }
+    var groups = textList(res.groups);
+    var scope = "member";
+    if (isTrue(res.admin) || isTrue(res.admin_readonly)) {
+      var all = session.read("admin_groups_get", {}, "C8Oforms");
+      if (all.ok && isObject(all.document.data)) {
+        groups = groups.concat(textList(all.document.data.values));
+        scope = "all";
+      }
+    }
+    return { groups: unique(groups.filter(businessGroup)).sort(caseless), scope: scope };
+  }
+
+  // The no-code database of the user (js/nocode_baserow.js), when the sequence of the tool loaded it.
+  function noCodeDatabase() {
+    return typeof C8O.nocodeBaserow !== "undefined" && C8O.nocodeBaserow ? C8O.nocodeBaserow : null;
+  }
+
+  var DIRECTORY_PAGES = 4;
+  var DIRECTORY_PAGE_SIZE = 50;
+
+  // The roles a role directory gives: the values of its role column (several separated by commas), read with the
+  // no-code database account of the user, as the bridge reads them with the account of its owner. { roles, complete }
+  // or { roles: null, note }.
+  function directoryRoles(directory) {
+    var database = noCodeDatabase();
+    if (database === null || typeof database.rowsList !== "function") {
+      return { roles: null, note: "The roles of the table are not read here: read its column " + directory.roleColumn + " with nocode-baserow-rows-list." };
+    }
+    var roles = [];
+    for (var page = 1; page <= DIRECTORY_PAGES; page++) {
+      var read;
+      try {
+        read = database.rowsList({ table: String(directory.table.id), fields: [directory.roleColumn], size: String(DIRECTORY_PAGE_SIZE), page: String(page) });
+      } catch (e) {
+        read = { status: "error", error: { message: String(e && e.message ? e.message : e) } };
+      }
+      if (!isObject(read) || read.status !== "ok") {
+        var why = isObject(read) && isObject(read.error) ? trimmed(read.error.message) : "no answer";
+        return { roles: roles.length ? unique(roles).sort(caseless) : null, note: "The table could not be read with the no-code database account of the user (" + why + "): the owner of the role directory reads it for the workflow." };
+      }
+      listOf(read.rows).forEach(function (row) {
+        var cell = isObject(row) ? row[directory.roleColumn] : null;
+        (Array.isArray(cell) ? cell : (cell === null || cell === undefined ? [] : String(cell).split(","))).forEach(function (role) {
+          roles.push(isObject(role) ? (role.value || role.name) : role);
+        });
+      });
+      if (!read.nextPage) {
+        return { roles: unique(roles).sort(caseless), complete: true };
+      }
+    }
+    return { roles: unique(roles).sort(caseless), complete: false, note: "Read from the first " + DIRECTORY_PAGES * DIRECTORY_PAGE_SIZE + " rows of the table only." };
+  }
+
+  // What Tigo can give as the people of a step (states.<key>.roles, startRoles, readRoles, on.<action>.roles), and what
+  // the workflow already gives, each with its kind: group, user, directory (a role of the role directory), requester,
+  // anyone, or other (no group the user sees, no role of the directory).
+  function roleChoicesOf(session, actor, definition) {
+    var visible = visibleGroups(session, actor);
+    var out = {
+      groups: visible.groups,
+      groupsScope: visible.scope,
+      requester: "initiator",
+      anyone: "*",
+      users: "A user of No Code Studio is given by their e-mail address in a list of roles; the tool stores the user of the sharing dialog of No Code Studio.",
+      directory: null
+    };
+    var directory = isObject(definition) && isObject(definition.roleDirectory) ? definition.roleDirectory : null;
+    if (directory !== null && isObject(directory.table) && trimmed(directory.table.id).length) {
+      var read = directoryRoles(directory);
+      out.directory = { table: directory.table, emailColumn: directory.emailColumn || null, roleColumn: directory.roleColumn || null, roles: read.roles };
+      if (read.note) { out.directory.note = read.note; }
+    }
+    var groups = {}, roles = {};
+    out.groups.forEach(function (name) { groups[name.toLowerCase()] = true; });
+    (out.directory && out.directory.roles ? out.directory.roles : []).forEach(function (name) { roles[name.toLowerCase()] = true; });
+    var used = [];
+    roleLists(definition).forEach(function (list) { used = used.concat(roleItems(list.holder[list.key])); });
+    out.inUse = unique(used.filter(function (item) { return typeof item === "string"; })).map(function (role) {
+      var login = reservedLogin(role);
+      if (login !== null) {
+        return { role: EMAIL.test(login) ? login : role, kind: "user" };
+      }
+      var key = role.toLowerCase();
+      var kind = key === "initiator" ? "requester" : (key === "*" ? "anyone" : (groups[key] ? "group" : (roles[key] ? "directory" : "other")));
+      return { role: role, kind: kind };
+    });
+    return out;
+  }
+
+  // The table of a role directory in the no-code database of the user, when js/nocode_baserow.js is loaded: the table of
+  // nocode-baserow-catalog-list (its path and name taken from its id) and its two columns. Throws a bad argument when the
+  // table or a column is not there; says nothing when the database cannot be read.
+  function checkDirectoryTable(directory) {
+    var database = noCodeDatabase();
+    if (database === null || typeof database.tableIndex !== "function") {
+      return directory.table;
+    }
+    var tables;
+    try {
+      tables = database.tableIndex(null);
+    } catch (_unreadCatalog) {
+      return directory.table;
+    }
+    if (!Array.isArray(tables)) {
+      return directory.table;
+    }
+    var id = trimmed(directory.table.id);
+    var found = tables.filter(function (table) { return isObject(table) && trimmed(table.id) === id; })[0];
+    if (!found) {
+      throw badArgument("roleDirectory.table: " + id + " is not a table of the no-code database of the user; choose one with nocode-baserow-catalog-list (its id, and the names of its columns with includeColumns)");
+    }
+    var table = { id: integer(found.id) === null ? found.id : integer(found.id), path: found.path || null, name: found.name || null };
+    var columns = null;
+    try {
+      var read = typeof database.tableFields === "function" ? database.tableFields(found.id, "", "") : null;
+      columns = read && Array.isArray(read.fields) ? read.fields.map(function (field) { return trimmed(isObject(field) ? field.name : field); }) : null;
+    } catch (_unreadColumns) {
+      columns = null;
+    }
+    if (columns !== null && columns.length) {
+      ["emailColumn", "roleColumn"].forEach(function (key) {
+        var column = trimmed(directory[key]);
+        if (column.length && columns.indexOf(column) < 0) {
+          throw badArgument("roleDirectory." + key + ": " + column + " is not a column of the table " + (table.name || id) + " (its columns: " + columns.join(", ") + ")");
+        }
+      });
+    }
+    return table;
+  }
+
+  // The role directory Tigo writes, before it is saved: { table: { id, path, name }, emailColumn, roleColumn }. The owner,
+  // whose account reads the table for the workflow, is never written by Tigo: the engine makes the designer who saves a
+  // new table its owner, and keeps the owner of the same table. { changed, directory } (directory null: none any more).
+  function prepareDirectory(written, current, asPatch) {
+    if (!own(written, "roleDirectory")) {
+      return { changed: false };
+    }
+    var before = isObject(current) && isObject(current.roleDirectory) ? current.roleDirectory : null;
+    var raw = written.roleDirectory;
+    if (raw === null) {
+      return { changed: before !== null, directory: null };
+    }
+    if (!isObject(raw)) {
+      throw badArgument("roleDirectory must be { table: { id, path, name }, emailColumn, roleColumn }: a table of nocode-baserow-catalog-list and two of its columns, or null to remove it");
+    }
+    delete raw.owner;
+    if (own(raw, "table") && !isObject(raw.table) && raw.table !== null) {
+      raw.table = { id: raw.table };
+    }
+    if (isObject(raw.table) && integer(raw.table.id) !== null) {
+      raw.table.id = integer(raw.table.id);
+    }
+    var after = asPatch ? mergePatch(before, raw) : clone(raw);
+    var tableOf = function (directory) { return directory && isObject(directory.table) ? trimmed(directory.table.id) : ""; };
+    var sameTable = before !== null && tableOf(before).length && tableOf(before) === tableOf(after);
+    if (!asPatch && sameTable && trimmed(before.owner).length) {
+      raw.owner = before.owner;
+    }
+    var changed = !sameTable || trimmed(before.emailColumn) !== trimmed(after.emailColumn) || trimmed(before.roleColumn) !== trimmed(after.roleColumn);
+    if (tableOf(after).length && (changed || !trimmed(after.table.path).length)) {
+      var table = checkDirectoryTable(after);
+      raw.table = table;
+      after.table = table;
+    }
+    return { changed: changed, directory: after };
+  }
+
+  // The accepted risk of a role directory, said to the user when one is set (lib_WorkflowEngine readme, Role directory).
+  function directoryRisk(directory) {
+    var name = isObject(directory.table) ? trimmed(directory.table.name) || trimmed(directory.table.path) || trimmed(directory.table.id) : "";
+    var columns = trimmed(directory.emailColumn).length && trimmed(directory.roleColumn).length
+      ? " (the rows whose " + trimmed(directory.emailColumn) + " is the e-mail address of a user give them the roles of " + trimmed(directory.roleColumn) + ")" : "";
+    return "Tell the user, in their language: the table " + name + " of the no-code database now gives the roles of this workflow" + columns +
+      ", so whoever can edit its rows can give themselves or anyone a role of this workflow and act on its steps; they should let only trusted " +
+      "people edit this table in the no-code database.";
+  }
+
   // The next calls, in the words of the nocode-workflow-* tools.
   // The forms the workflow still lacks: its start form, and the steps where a person acts (a state with actions, not
   // final, not a service step) with no form, page or component. null when the definition is not known.
@@ -118,7 +612,31 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
         ? "create the forms it still lacks with nocode-workflow-form-create (" + missing.map(function (key) { return key === "start" ? "kind start" : "stateKey " + key; }).join(", ") + ")"
         : "its start and its steps have their forms (forms)");
     return "Change the workflow with nocode-workflow-update (expectedRevision " + revision + "), " + forms +
-      ", and publish it with nocode-workflow-publish only when the user asks.";
+      ", and publish it with nocode-workflow-publish only when the user asks. Write its values as {{ }} templates and its conditions as " +
+      "C8Oforms conditions, never =expressions, and its people from roleChoices of nocode-workflow-get (a user by e-mail address).";
+  }
+
+  // The draft as Tigo edits it (nocode-workflow-get, nocode-workflow-create): the definition in the C8Oforms syntax, the
+  // expressions that have none, and the people a step can be given to.
+  function draftForNocode(session, actor, draft) {
+    var out = draftView(draft);
+    var shown = displayed(session, draft.definition);
+    out.definition = shown.definition;
+    if (shown.kept.length) {
+      out.advancedExpressions = shown.kept;
+    }
+    out.status = "ok";
+    out.actor = actor;
+    out.roleChoices = roleChoicesOf(session, actor, draft.definition);
+    return out;
+  }
+
+  function nextOfDraft(out) {
+    var next = nextOf(out);
+    if (out.advancedExpressions) {
+      next += " advancedExpressions are engine expressions with no C8Oforms equivalent: keep them as they are, and tell the user what they do in plain words when it matters.";
+    }
+    return next;
   }
 
   function readDraft(session, actor, key, expected) {
@@ -220,11 +738,9 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
       if (read.refused) {
         return read.refused;
       }
-      var out = draftView(read.draft);
-      out.status = "ok";
-      out.actor = actor;
+      var out = draftForNocode(session, actor, read.draft);
       out.forms = formsOf(session, read.draft.definition);
-      out.next = nextOf(out);
+      out.next = nextOfDraft(out);
       return out;
     });
   };
@@ -271,27 +787,104 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
       if (read.refused) {
         return read.refused;
       }
-      var out = draftView(read.draft);
-      out.status = "ok";
-      out.actor = actor;
+      var out = draftForNocode(session, actor, read.draft);
       out.created = true;
       if (warnings.length) { out.warnings = warnings; }
       out.forms = formsOf(session, read.draft.definition);
-      out.next = nextOf(out);
+      out.next = nextOfDraft(out);
       return out;
     });
   };
 
-  // nocode-workflow-update: the whole definition, or a JSON merge patch of the draft, at the revision Tigo read.
+  // The values Tigo wrote at the same places as before (an expression already in the draft is not Tigo's).
+  function placeValues(definition) {
+    var values = {};
+    syntaxPlaces(definition).forEach(function (place) { values[place.path] = place.value; });
+    return values;
+  }
+
+  // nocode-workflow-update: the whole definition, or a JSON merge patch of the draft, at the revision Tigo read. What it
+  // writes is made the C8Oforms way first: the users given by e-mail become users of No Code Studio, the =expressions
+  // are converted (kept and named when they have no equivalent), and a role directory is checked, its owner left to
+  // the engine.
   api.update = function (args) {
-    if (!librariesLoaded()) {
-      return unavailable();
-    }
-    var out = forNocode(C8O.workflowTools.draftPut(args, OPTIONS));
-    if (out && out.status === "ok") {
-      out.next = nextOf(out);
-    }
-    return out;
+    return withBridge(function (session, actor) {
+      var key = requireKey(args.workflowKey);
+      var expected = integer(args.expectedRevision);
+      if (expected === null || expected < 1) {
+        throw badArgument("expectedRevision is required: the draftRevision read with nocode-workflow-get or returned by the last change");
+      }
+      var definition = jsonArgument("definition", args.definition);
+      var patch = jsonArgument("patch", args.patch);
+      if ((definition === null) === (patch === null)) {
+        throw badArgument("give either definition (the whole definition) or patch (a JSON merge patch of the draft)");
+      }
+      if (definition !== null && !isObject(definition)) {
+        throw badArgument("definition must be a JSON object");
+      }
+      if (patch !== null && !isObject(patch)) {
+        throw badArgument("patch must be a JSON object (JSON merge patch: null removes a key, objects merge, lists replace)");
+      }
+      var asPatch = patch !== null;
+      var written = clone(asPatch ? patch : definition);
+      var read = readDraft(session, actor, key, expected);
+      if (read.refused) {
+        return read.refused;
+      }
+      var current = isObject(read.draft.definition) ? read.draft.definition : {};
+      var directory = prepareDirectory(written, current, asPatch);
+      var converted = [];
+      usersToRoles(written, converted);
+      var fields = !asPatch ? written.fields : (isObject(written.fields) ? mergePatch(current.fields, written.fields) : current.fields);
+      var before = placeValues(current);
+      var syntax = convertSyntax(session, written, fields, asPatch);
+      converted = converted.concat(syntax.converted);
+      var kept = syntax.kept.filter(function (item) { return before[item.path] !== item.value; });
+      var next = asPatch ? mergePatch(current, written) : written;
+      if (next.workflowKey !== undefined && trimmed(next.workflowKey) !== key) {
+        throw badArgument("definition.workflowKey is " + next.workflowKey + ", not " + key + ": the key of a workflow does not change here");
+      }
+      next.workflowKey = key;
+      var variables = { workflowKey: key, definition: next, expectedRevision: String(expected) };
+      if (trimmed(args.notes).length) { variables.notes = trimmed(args.notes); }
+      var saved = session.call("workflowDraftPut", variables);
+      if (!saved.ok) {
+        return refusal(saved, actor, true);
+      }
+      var result = saved.result;
+      var out = {
+        status: "ok",
+        actor: actor,
+        saved: true,
+        workflowKey: result.workflowKey,
+        title: result.title,
+        draftRevision: result.draftRevision,
+        publishedVersion: result.publishedVersion === undefined ? null : result.publishedVersion,
+        hasUnpublishedChanges: isTrue(result.hasUnpublishedChanges),
+        validation: validationOf(result.validation)
+      };
+      var messages = [];
+      if (converted.length) {
+        out.converted = converted;
+        messages.push("Written the way No Code Studio writes it (converted): users by e-mail address as users of No Code Studio, =expressions as {{ }} templates and C8Oforms conditions. Write them that way.");
+      }
+      if (kept.length) {
+        out.expressionsKept = kept;
+        messages.push("Kept as written, with no C8Oforms equivalent: the =expressions of expressionsKept. Write the value as a {{ }} template or the condition as a C8Oforms condition, or tell the user it stays an expression of the engine.");
+      }
+      if (syntax.unavailable) {
+        out.conversion = "unavailable: " + syntax.unavailable;
+      }
+      if (directory.changed && directory.directory) {
+        out.roleDirectory = { table: directory.directory.table || null, emailColumn: directory.directory.emailColumn || null, roleColumn: directory.directory.roleColumn || null };
+        messages.push(directoryRisk(directory.directory));
+      }
+      if (messages.length) {
+        out.message = messages.join(" ");
+      }
+      out.next = nextOf({ draftRevision: result.draftRevision, definition: next });
+      return out;
+    });
   };
 
   // The workflow with the form the generator made, as the Workflow Studio records it (withGeneratedForm): the start
@@ -468,7 +1061,8 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
         next: "Requesters start it from New request in the menu Workflows of No Code Studio (or from its start form); the steps wait in the Inbox " +
           "of the users of the group of each role. Name these screens as No Code Studio shows them in the user's language: New request is " +
           "« Nouvelle demande » in French (es « Nueva solicitud », it « Nuova richiesta »), Inbox « À traiter » (es « Por tratar », it « Da gestire »); " +
-          "write these words alone, never followed by their English name. Tell the user which No Code Studio group each role is: an administrator puts the right people in it (Settings, Group management). " +
+          "write these words alone, never followed by their English name. Tell the user who acts at each step: a group of No Code Studio (an administrator puts the right people in it: Settings, Group management), " +
+          "a user (by their e-mail address) or a role of the role directory (the rows of its table give it). " +
           "Call the role initiator the requester in the user's language (« le demandeur » in French), never by its key, not even in parentheses."
       };
       if (forms.some(function (form) { return !form.published; })) {

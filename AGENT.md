@@ -379,6 +379,16 @@ session as the user of the token (`C8O.workflowTools.internal.run` with `options
   `states.<key>.ui.form` and its params, or `service.input` of an invitation) and saves the draft at the revision given.
   `nocode-workflow-publish` publishes the forms changed since their publication, then the workflow, only with
   `confirm:true`.
+- Tigo writes C8Oforms syntax, never `=` expressions (`syntaxPlaces` lists where a definition holds a value or a
+  condition, as the validator of the engine): `nocode-workflow-get` and `-create` show the definition converted by
+  `lib_WorkflowEngine.workflowSyntaxConvert` (`advancedExpressions`: those without equivalent) and the users of the
+  lists of roles by e-mail; `nocode-workflow-update` converts what it is sent (`converted`, `expressionsKept` for the
+  ones it keeps) and stores an e-mail of a list of roles as `C8Oreserved_<e-mail>`. `roleChoices`: the groups of No
+  Code Studio the user sees (`C8Oforms.getCurrentUserSettings`, `C8Oforms.admin_groups_get` for its administrators, read
+  as the user), the roles of the role directory (`js/nocode_baserow.js` `rowsList`, the user's account) and the roles in
+  use with their kind. A `roleDirectory` is checked against the user's catalog (`tableIndex`, `tableFields`), its
+  `owner` is never written by Tigo (kept for the same table, set by the engine otherwise), and the answer asks Tigo to
+  tell the user the accepted risk (whoever edits the table gives roles).
 - Answers name the No Code tools, and a refused role sends the user to their administrator. The writes are held by
   "Confirmer avant de modifier" (`js/nocode_write_confirm.js`). The No Code skill drawer is
   `resources/convertigo-nocode/approval-workflows.md`.

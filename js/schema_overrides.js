@@ -1751,7 +1751,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     var key = { type: "string", pattern: "^[A-Za-z0-9_-]{1,80}$", description: "Key of the workflow (nocode-workflow-list)." };
     var revision = { type: "integer", minimum: 1, description: "draftRevision read with nocode-workflow-get or returned by the last change." };
     var language = { type: "string", enum: ["en", "fr", "es", "it", "zh-CN"], default: "en", description: "Language of the user: the texts of the templates, of the workflow and of its forms." };
-    var definition = { type: "object", additionalProperties: true, description: "The whole workflow definition as nocode-workflow-get answers it: workflowKey, title, fields, startForm, initialState, states (label, roles, on, ui.form...), progress." };
+    var definition = { type: "object", additionalProperties: true, description: "The whole workflow definition as nocode-workflow-get answers it: workflowKey, title, fields, startForm, initialState, states (label, roles, on, ui.form...), progress, roleDirectory. Values are {{ }} templates ({{ amount }}, {{ api.user.email }}), conditions C8Oforms conditions ({ field, operator, value }, { all: [...] }, { any: [...] }), never =expressions; a user in a list of roles is their e-mail address." };
     var schemas = {
       tools_nocode_workflow_list: {
         properties: { language: language }
@@ -1776,7 +1776,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
           workflowKey: key,
           expectedRevision: revision,
           definition: definition,
-          patch: { type: "object", additionalProperties: true, description: "JSON merge patch of the draft (RFC 7386), instead of definition: objects merge, null removes a key, a list is replaced whole. Example: {\"states\":{\"review\":{\"roles\":[\"Manager\"]}}}." },
+          patch: { type: "object", additionalProperties: true, description: "JSON merge patch of the draft (RFC 7386), instead of definition: objects merge, null removes a key, a list is replaced whole. Example: {\"states\":{\"review\":{\"roles\":[\"Managers\",\"jane@example.com\"],\"on\":{\"approve\":{\"guard\":{\"field\":\"amount\",\"operator\":\"greater\",\"value\":0}}}}}}. A role directory: {\"roleDirectory\":{\"table\":{\"id\":912},\"emailColumn\":\"Email\",\"roleColumn\":\"Role\"}}, a table of nocode-baserow-catalog-list." },
           notes: { type: "string", description: "Notes of the draft, kept with its next publication." }
         },
         required: ["workflowKey", "expectedRevision"]

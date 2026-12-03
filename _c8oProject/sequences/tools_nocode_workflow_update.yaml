@@ -1,11 +1,12 @@
 accessibility: Private
 comment: |
   Change a workflow of No Code Studio
-  Saves the draft of a workflow at the revision read with nocode-workflow-get: the whole definition, or patch, a JSON merge patch of the draft (null removes a key, objects merge, lists replace). A draft saved by someone else meanwhile is refused (conflict): read it again. Answers the new draftRevision and the validation of the engine (errors with their path). Saving never publishes. Designers only.
+  Saves the draft of a workflow at the revision read with nocode-workflow-get: the whole definition, or patch, a JSON merge patch of the draft (null removes a key, objects merge, lists replace). Values are {{ }} templates, conditions C8Oforms conditions ({ field, operator, value }, all, any, never), a user in a list of roles their e-mail address, and roleDirectory a table of nocode-baserow-catalog-list with its e-mail and role columns (checked; the engine sets its owner). An =expression is converted when it has an equivalent (converted) and kept and named otherwise (expressionsKept). A draft saved by someone else meanwhile is refused (conflict): read it again. Answers the new draftRevision and the validation of the engine (errors with their path). Saving never publishes. Designers only.
 ↓Run [steps.SimpleStep-1798500000015]: 
   expression: |
     'include("js/mcp_auth.js");
     include("js/workflow_tools.js");
+    include("js/nocode_baserow.js");
     include("js/nocode_workflow_tools.js");
     result = C8O.nocodeWorkflowTools.update({
       workflowKey: typeof workflowKey === "undefined" ? null : workflowKey,
