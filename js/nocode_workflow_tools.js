@@ -908,9 +908,12 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
       if (!service.input.button && result.button) {
         service.input.button = result.button;
       }
+      // the prefill as the generator gives it, C8Oforms templates ({ "<field>": "{{ <field> }}" }) which the engine renders
+      // inside the input; an earlier generator, which gives expressions (=data.<field>), the expression of the object as before
       var names = Object.keys(params);
       if (names.length) {
-        service.input.params = "={ " + names.map(function (name) { return name + ": data." + name; }).join(", ") + " }";
+        var templates = names.every(function (name) { return typeof params[name] !== "string" || params[name].indexOf("=") !== 0; });
+        service.input.params = templates ? clone(params) : "={ " + names.map(function (name) { return name + ": data." + name; }).join(", ") + " }";
       }
       state.service = service;
       return d;

@@ -46,7 +46,8 @@ function bridge(options = {}) {
         return { ok: true, result: { forms: JSON.parse(variables.forms).map(form => ({ form, ok: 'true' })) } };
       case 'workflow_form_generate': {
         const id = 'F' + next++;
-        return { ok: true, result: { formId: id, published: 'published_' + id, name: variables.kind + ' form', kind: variables.kind, params: variables.kind === 'invite' ? { title: 'x', amount: 'y' } : {} } };
+        const params = variables.kind !== 'invite' ? {} : options.expressionParams ? { title: '=data.title', amount: '=data.amount' } : { title: '{{ title }}', amount: '{{ amount }}' };
+        return { ok: true, result: { formId: id, published: 'published_' + id, name: variables.kind + ' form', kind: variables.kind, params } };
       }
       case 'workflow_from_form': {
         const created = asUser(user, [], 'createDraft', { templateKey: 'sample-approval', title: variables.title });
@@ -269,8 +270,14 @@ test('form-create: the start form and a step form, recorded in the workflow at t
   assert.equal(invite.status, 'ok');
   const service = s.call('get', { workflowKey }).definition.states.submitted.service;
   assert.equal(service.input.form, 'published_F4');
-  assert.equal(service.input.params, '={ title: data.title, amount: data.amount }');
+  assert.deepEqual(service.input.params, { title: '{{ title }}', amount: '{{ amount }}' }, 'the C8Oforms templates of the generator, no expression');
   assert.equal(s.bridge.calls.filter(c => c.name === 'workflow_form_generate')[3].variables.fields, '["title","amount"]');
+
+  // an earlier generator gives expressions: the expression of the object, as before
+  const earlier = server({ bridge: { expressionParams: true } });
+  const created = earlier.call('create', { title: 'Purchases', templateKey: 'sample-approval' });
+  assert.equal(earlier.call('formCreate', { workflowKey: created.workflowKey, expectedRevision: 1, kind: 'invite', stateKey: 'submitted', fields: ['title', 'amount'] }).status, 'ok');
+  assert.equal(storedDraft(earlier, created.workflowKey).states.submitted.service.input.params, '={ title: data.title, amount: data.amount }');
 });
 
 test('form-create checks its arguments and the revision before making a form', { skip }, () => {
