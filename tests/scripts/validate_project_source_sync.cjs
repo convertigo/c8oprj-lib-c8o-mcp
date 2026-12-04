@@ -212,6 +212,39 @@ test('a broken reference the loaded project already has is a warning: a placehol
   assert.equal(checkFiles(C8O, changed, loadedWithout).errors[0].rule, 'SRC-BROKEN-REFERENCE');
 });
 
+const PAGE = '_c8oProject/mobilePages/Page.yaml';
+const L_PAGE_CALL = `beanData: '{"ionBean":"CallSequenceAction","requestable":"plain:Bonjour.chercher"}'`;
+
+test('a page action that calls a sequence the project does not have is refused: the page builds, the call fails in the app', () => {
+  const C8O = load();
+  const base = baseFiles();
+  const env = envFrom(C8O, base);
+  const missing = checkFiles(C8O, withChange(base, PAGE, L_PAGE_CALL, L_PAGE_CALL.replace('Bonjour.chercher', 'Bonjour.seqGetUser')), env);
+  assert.deepEqual(missing.errors.map(e => [e.rule, e.file, e.line]), [['SRC-BROKEN-REFERENCE', PAGE, 224]]);
+  assert.match(missing.errors[0].message, /calls the sequence Bonjour\.seqGetUser, which does not exist/);
+  // the QName of the Studio: the app asks for a sequence named "sq:chercher"
+  const qname = checkFiles(C8O, withChange(base, PAGE, L_PAGE_CALL, L_PAGE_CALL.replace('Bonjour.chercher', 'Bonjour.sq:chercher')), env);
+  assert.match(qname.errors[0].message, /write Bonjour\.chercher, not the QName/);
+  // a | block, as the engine writes a long beanData
+  const folded = `beanData: |\n          '{\n           "ionBean": "CallSequenceAction",\n           "requestable": "plain:Bonjour.nothere"\n          }'`;
+  assert.deepEqual(checkFiles(C8O, withChange(base, PAGE, L_PAGE_CALL, folded), env).errors.map(e => [e.rule, e.line]), [['SRC-BROKEN-REFERENCE', 224]]);
+  // another project the engine does not know, a script target: nothing to tell
+  assert.deepEqual(checkFiles(C8O, withChange(base, PAGE, L_PAGE_CALL, L_PAGE_CALL.replace('Bonjour.chercher', 'lib_Other.seq')), env).errors, []);
+  assert.deepEqual(checkFiles(C8O, withChange(base, PAGE, L_PAGE_CALL, L_PAGE_CALL.replace('plain:Bonjour.chercher', 'script:page.target')), env).errors, []);
+});
+
+test('a page action whose missing sequence the loaded project already calls is a warning', () => {
+  const C8O = load();
+  const base = baseFiles();
+  const env = envFrom(C8O, base);
+  const changed = withChange(base, PAGE, L_PAGE_CALL, L_PAGE_CALL.replace('Bonjour.chercher', 'Bonjour.seqGetUser'));
+  const loaded = target => files => ({ ...env(files), memoryProperty: (qname, prop) => (/\.CallChercher$/.test(qname) && prop === 'beanData' ? `{"ionBean":"CallSequenceAction","requestable":"plain:${target}"}` : null) });
+  const kept = checkFiles(C8O, changed, loaded('Bonjour.seqGetUser'));
+  assert.deepEqual(kept.errors, []);
+  assert.deepEqual(kept.warnings.map(w => [w.rule, w.line]), [['SRC-BROKEN-REFERENCE', 224]]);
+  assert.equal(checkFiles(C8O, changed, loaded('Bonjour.chercher')).errors[0].rule, 'SRC-BROKEN-REFERENCE');
+});
+
 test('a priority used twice outside the steps is a warning: test cases copied with their priority are common', () => {
   const C8O = load();
   const base = baseFiles();

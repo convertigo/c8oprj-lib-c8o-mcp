@@ -60,6 +60,33 @@ C8O.projectSourceSync = (function () {
     return v;
   }
 
+  // The text of a quoted property: on one line, folded over several, or in a | block as the engine writes a long
+  // beanData ('{ on the first line of the block, }' on the last).
+  function flowScalar(prop) {
+    if (prop.block) {
+      return unquote(String(prop.value).trim());
+    }
+    return unquote([String(prop.value).trim()].concat(prop.sub.map(function (l) { return l.trim(); })).join(" ").trim());
+  }
+
+  // The plain target of a CallSequence action ("Bonjour.seqGetUser"), from the JSON of its beanData, or null.
+  function callTarget(json) {
+    var data;
+    try {
+      data = JSON.parse(String(json));
+    } catch (_notJson) {
+      return null;
+    }
+    if (!data || !/^CallSequence(Action)?$/.test(String(data.ionBean || ""))) {
+      return null;
+    }
+    var target = data.requestable;
+    var value = target && typeof target === "object" ? (String(target.mode).toLowerCase() === "plain" ? target.value : "")
+      : (typeof target === "string" && /^plain:/.test(target) ? target.substring(6) : "");
+    value = String(value || "").trim();
+    return /^[A-Za-z_][\w-]*\.[^.\s]+$/.test(value) ? value : null;
+  }
+
   function clip(text) {
     var t = String(text == null ? "" : text);
     return t.length > 160 ? t.substring(0, 160) + "..." : t;
@@ -188,9 +215,10 @@ C8O.projectSourceSync = (function () {
     };
     // a reference the loaded project already has (a placeholder whose target is set at run time, an old dead call):
     // the reload keeps it as today, a warning; a new one is the edit's, an error
-    var referenceIssue = function (bean, prop, propName, message) {
+    var referenceIssue = function (bean, prop, propName, message, same) {
       var loaded = env && env.memoryProperty ? env.memoryProperty(where(bean), propName) : null;
-      if (loaded !== null && loaded === unquote(String(prop.value).trim())) {
+      var kept = same || function (value) { return value === unquote(String(prop.value).trim()); };
+      if (loaded !== null && kept(loaded)) {
         add("warning", "SRC-BROKEN-REFERENCE", prop, message + " The loaded project already has it: left as it is.");
       } else {
         add("error", "SRC-BROKEN-REFERENCE", prop, message);
@@ -302,6 +330,17 @@ C8O.projectSourceSync = (function () {
         var called = unquote(String(sourceSequence.value).trim());
         if (called.length && resolve(called, "sequence") === false) {
           referenceIssue(bean, sourceSequence, "sourceSequence", where(bean) + " calls the sequence " + called + ", which does not exist: the reload keeps the step, which fails at run time.");
+        }
+      }
+      // the sequence a page action calls: beanData {"ionBean":"CallSequenceAction","requestable":"plain:<project>.<sequence>"}
+      var beanData = bean.props.beanData;
+      if (beanData && /\.UIDynamicAction$/.test(bean.cls)) {
+        var target = callTarget(flowScalar(beanData));
+        if (target && resolve(target, "sequence") === false) {
+          var runtime = target.replace(/(^|\.)(?:sq|cn|tr):/g, "$1");
+          referenceIssue(bean, beanData, "beanData", where(bean) + " calls the sequence " + target + ", which does not exist: the page builds, and the call fails in the app." +
+            (runtime !== target ? " The app calls a sequence by its name: write " + runtime + ", not the QName of the Studio." : ""),
+            function (loaded) { return callTarget(loaded) === target; });
         }
       }
       if (sequence && /^steps\./.test(bean.cls)) {
