@@ -62,6 +62,17 @@ dependencies, Java 21+) to compare with the engine itself through `tests/scripts
 `C8O_NODE_YAML` (a `node_modules/js-yaml` or `node_modules/yaml` folder) to also parse the written files with a
 YAML 1.2 parser.
 
+## The c8o command line of legacy projects
+
+`cli/c8o.mjs` (Node 18+, no dependency) is a client of this MCP in the `yaml` edit profile: the agent edits the
+project files, then `c8o check` / `c8o sync` (project-source-sync), `run` (requestable-execute), `call` (the project's
+`.json` endpoint, with a kept session), `view`, `build`, `lint`, `palette`, `describe`, `guide`, `guides`, `tools` and
+any tool of the profile. Run `node --test tests/scripts/validate_c8o_cli.cjs` after changing it: a fake endpoint answers
+as an 8.4.7 engine did (a tool refused under HTTP 403 with isError, answers cut in pages, a missing guide as a JSON-RPC
+error), and the tests check the arguments sent, the rendering of each fault with its file:line and line, the exit
+codes (0 ok, 1 refused or failed, 2 usage or protocol), the sessions and that a printed text stays under 16,000
+characters. A run against a disposable engine is still the proof of the real answers.
+
 ## Shared tag domain
 
 Run `node --test tests/scripts/validate_tags.cjs` after editing the tag tools.
