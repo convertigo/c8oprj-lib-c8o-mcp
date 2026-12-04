@@ -308,6 +308,13 @@ var PAGE_ROOT_HINT = {
     "It cannot be set to false on the current root: set it on the replacement page."
 };
 
+// What the description of a built-in class leaves out, added to its longDescription: a SourceStep read as a text
+// (getValue(), size() guessed on its variable) cost a 16-minute run.
+var CLASS_NOTES = {
+  "com.twinsoft.convertigo.beans.steps.SourceStep": "Its variableName holds DOM nodes, not a text: use steps.SimpleSourceStep " +
+    "for a text and steps.JsonSourceStep for an object or a list."
+};
+
 function ngxOwnClassName(parsed) {
   var simple = String(parsed.baseClassFqcn).substring(String(parsed.baseClassFqcn).lastIndexOf(".") + 1);
   return NGX_OWN_CLASSES[simple] && (!parsed.hasLogicalId || parsed.logicalId === simple) ? simple : "";
@@ -424,6 +431,10 @@ if (C8O.dbo._isNgxClassFqcn(parsedRequested.baseClassFqcn)) {
     group: toJsString(match.group),
     category: toJsString(match.category)
   };
+  var classNote = CLASS_NOTES[String(match.bean.getClassName())];
+  if (classNote) {
+    entryPayload.longDescription = entryPayload.longDescription ? entryPayload.longDescription + " " + classNote : classNote;
+  }
 
   try {
     describeData = C8O.palette.describePaletteEntry({

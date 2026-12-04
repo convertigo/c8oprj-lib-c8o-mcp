@@ -41,7 +41,8 @@ const NGX = [
 ];
 // [class, display name]
 const BUILT_IN = [['steps.SimpleStep', 'Sequence JS'], ['steps.SequenceStep', 'Call Sequence'],
-  ['variables.RequestableVariable', 'Variable'], ['ngx.components.UIText', 'Text']];
+  ['variables.RequestableVariable', 'Variable'], ['ngx.components.UIText', 'Text'], ['steps.SourceStep', 'jSource'],
+  ['steps.SimpleSourceStep', 'jSimpleSource']];
 
 function list(items) {
   return {
@@ -239,6 +240,15 @@ test('palette-describe gives close entries for a built-in or NGX name written wi
   assert.equal(describe('steps.SimpleStep').entry.className, 'steps.SimpleStep');
   assert.equal(describe('steps.simplestep').entry.className, 'steps.simplestep');
   assert.equal(describe('ngx.components.UIDynamicElement#Button').entry.className, 'ngx.components.UIDynamicElement#Button');
+});
+
+test('palette-describe of steps.SourceStep says its variable holds DOM nodes and names the steps for a text or a value', () => {
+  const entry = describe('steps.SourceStep').entry;
+  assert.equal(entry.longDescription, 'long Its variableName holds DOM nodes, not a text: use steps.SimpleSourceStep for a text ' +
+    'and steps.JsonSourceStep for an object or a list.');
+  assert.match(describe('steps.sourcestep').entry.longDescription, /DOM nodes, not a text/);
+  assert.equal(describe('steps.SimpleSourceStep').entry.longDescription, 'long');
+  assert.equal(describe('steps.SimpleStep').entry.longDescription, 'long');
 });
 
 // The JavaScript of a step expression in a sequence YAML: the literal block holds one single-quoted string.
