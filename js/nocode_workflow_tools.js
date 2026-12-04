@@ -1101,7 +1101,8 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
           "« Nouvelle demande » in French (es « Nueva solicitud », it « Nuova richiesta »), Inbox « À traiter » (es « Por tratar », it « Da gestire »); " +
           "write these words alone, never followed by their English name. Tell the user who acts at each step: a group of No Code Studio (an administrator puts the right people in it: Settings, Group management), " +
           "a user (by their e-mail address) or a role of the role directory (the rows of its table give it). " +
-          "Call the role initiator the requester in the user's language (« le demandeur » in French), never by its key, not even in parentheses."
+          "Call the role initiator the requester in the user's language (« le demandeur » in French), never by its key, not even in parentheses. " +
+          "Name the workflow, its forms, steps and actions by their titles and labels, never by workflowKey, a form id (published_…) or a key, not even in parentheses."
       };
       if (forms.some(function (form) { return !form.published; })) {
         out.message = "The workflow is published, but some of its forms were not: see forms. Publish them with nocode-form-publish, or call again after fixing them.";

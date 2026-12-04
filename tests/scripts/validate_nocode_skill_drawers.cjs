@@ -56,7 +56,10 @@ const DRAWER_BUDGET = 12000;
 // role directory in a table of the no-code database, with its accepted risk told to the user) (approval-workflows.md).
 // Then the groups of roleChoices as No Code Studio lists them to choose who acts: every group for its administrators and
 // the holders of its workflow right (APIV2_WorkflowPrincipals, decision of 03/12) (approval-workflows.md).
-const SKILL_TEXT_SHA256 = '1bdd573cc7e6af98a97db294441a225583d1f1f531e1b4409a6e161bb7319916';
+// Then the workflow, its forms, steps and actions named by their titles, never by a key or an id, and the next step that
+// depends on the request written as one action with cases, never two actions with opposite guards (live Tigo run on
+// test-nocode, MCP 0.3.0-beta.67, 04/12) (approval-workflows.md).
+const SKILL_TEXT_SHA256 = '1f7e114d0e704d687a65ca8a49fe3d62a0610567d90eaea8d1733fece79e25b5';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

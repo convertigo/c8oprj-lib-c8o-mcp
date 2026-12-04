@@ -329,6 +329,9 @@ test('publish: nothing without confirm; with it the changed forms, then the work
   assert.match(out.next, /never followed by their English name/, 'no « À traiter » (Inbox) (second live Tigo run 12-02)');
   // the requester, never « initiator (le demandeur) » (live Tigo run on test-nocode, 2.4.0-beta2, 12-03)
   assert.match(out.next, /Call the role initiator the requester in the user's language \(« le demandeur » in French\), never by its key, not even in parentheses/);
+  // the workflow and its forms by their titles: a live Tigo run on test-nocode (MCP 0.3.0-beta.67, 12-04) ended with the key
+  // of the workflow and the published_ ids of its forms
+  assert.match(out.next, /Name the workflow, its forms, steps and actions by their titles and labels, never by workflowKey, a form id \(published_…\) or a key, not even in parentheses/);
   assert.equal(s.call('publish', { workflowKey, expectedRevision: 1, confirm: true }).status, 'conflict');
 });
 
@@ -729,6 +732,12 @@ test('the No Code skill names the tools and has their drawer', () => {
   assert.match(drawer, /a table of `nocode-baserow-catalog-list`/);
   assert.match(drawer, /never write `owner`/);
   assert.match(drawer, /whoever can edit the rows of that table can give themselves a role of the workflow/, 'the accepted risk, told to the user');
+  // a live Tigo run on test-nocode (MCP 0.3.0-beta.67, 12-04) ended with the key of the workflow and the published_ ids of
+  // its forms, and routed above an amount with two « Envoyer » of opposite guards: one action with cases instead
+  assert.match(drawer, /never by a key or an id, not even in parentheses \(no `workflowKey`, no form id such as `published_…`/);
+  assert.match(drawer, /write one action with `cases`\s+and no `target`, as the conditional next steps of an action in No Code Studio \(fr « Étapes suivantes selon conditions »\)/);
+  assert.match(drawer, /never two actions of the same label with opposite guards/);
+  assert.match(drawer, /cases: \[\{when, target\}\]/);
   assert.doesNotMatch(drawer, /Expressions start with `=`|`=actor`|=nowIso|data\.amount > 0/, 'no expression of the engine to copy');
   assert.doesNotMatch(drawer, /Baserow/, 'the no-code database');
 });
