@@ -539,6 +539,14 @@ test("a sync of a folder the Studio does not know says how to start the project"
   assert.match(r.stdout, /Bonjour: notInStudio\. 'Bonjour' is not a project of this Studio: nothing was loaded\.\nWith c8o: c8o marketplace --topic starter, then c8o import <template> --name Bonjour\.\n$/);
 });
 
+test("a sync of a Mobile Builder template folder says it is not a project and how to start one", async () => {
+  state.tools["project-source-sync"] = args => ok({ project: args.project, status: "template", reloaded: false, changed: { changed: [], added: [], removed: [] }, errors: [], warnings: [],
+    message: "'mobilebuilder_tpl_8_4_0_ngx_legacy' is a template the Mobile Builder copies to build NGX apps, not a project to edit: nothing was checked or loaded." });
+  const r = await run(["sync"]);
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /: template\. 'mobilebuilder_tpl_8_4_0_ngx_legacy' is a template [^\n]*\nWith c8o: c8o import template_ngxBuilderIonic --name <Project>, then work in the folder it prints\.\n$/);
+});
+
 test("guide reads a guide by name, path or URI, and says when one is missing", async () => {
   const read = [];
   state.rpc["resources/read"] = params => {
@@ -555,7 +563,11 @@ test("guide reads a guide by name, path or URI, and says when one is missing", a
   await run(["guide", "start"]);
   await run(["guide", "resources/convertigo-json-quickref.md"]);
   await run(["guide", "convertigo://skills/convertigo-generalist/SKILL.md"]);
-  assert.deepEqual(read.slice(1), ["convertigo://guides/start", "convertigo://resources/convertigo-json-quickref", "convertigo://skills/convertigo-generalist/SKILL.md"]);
+  // a section as c8o guides prints it and the skill writes it (yaml-editing/sequence), or with its guides/ root
+  await run(["guide", "yaml-editing/sequence"]);
+  await run(["guide", "guides/http-app/ngx-page"]);
+  assert.deepEqual(read.slice(1), ["convertigo://guides/start", "convertigo://resources/convertigo-json-quickref", "convertigo://skills/convertigo-generalist/SKILL.md",
+    "convertigo://guides/yaml-editing/sequence", "convertigo://guides/http-app/ngx-page"]);
   const missing = await run(["guide", "inconnu"]);
   assert.equal(missing.code, 1);
   assert.equal(missing.stderr, "Resource not found: convertigo://guides/inconnu\nc8o guides lists the guides.\n");

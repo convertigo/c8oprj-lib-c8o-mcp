@@ -344,6 +344,7 @@ function renderSync(data, dry) {
   out.push(`${sc.project || ""}: ${sc.status}. ${sc.message || ""}${times ? " (" + times + ")" : ""}`.trim());
   if (sc.status === "unsaved") out.push("c8o sync --force lets the files win: the changes in memory are lost.");
   if (sc.status === "notInStudio") out.push(`With c8o: c8o marketplace --topic starter, then c8o import <template> --name ${sc.project || "<Project>"}.`);
+  if (sc.status === "template") out.push("With c8o: c8o import template_ngxBuilderIonic --name <Project>, then work in the folder it prints.");
   return { text: bounded(out.join("\n"), "--json prints every fault"), bad: !Object.hasOwn(SYNC_EXIT, sc.status) };
 }
 
@@ -535,12 +536,13 @@ function sourceProject(cfg, flags, pos) {
   return owner || project(cfg, flags);
 }
 
-// A guide: a name of convertigo://guides (yaml-editing, start...), a path such as resources/<name>, or a whole URI.
+// A guide: a path of convertigo://guides as c8o guides prints it (yaml-editing, yaml-editing/sequence...), a path
+// under resources/ or skills/, or a whole URI.
 function guideUri(arg) {
   if (!arg) return "convertigo://guides/yaml-editing";
   if (/^[a-z][\w+.-]*:\/\//.test(arg)) return arg;
   const path = arg.replace(/\.md$/, "").replace(/^\/+/, "");
-  return "convertigo://" + (path.includes("/") ? path : "guides/" + path);
+  return "convertigo://" + (/^(guides|resources|skills)\//.test(path) ? path : "guides/" + path);
 }
 
 function schemaLines(t, schema) {

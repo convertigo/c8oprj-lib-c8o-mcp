@@ -310,3 +310,17 @@ test('a sync of a folder the Studio does not know loads nothing and points to th
   assert.ok(source.indexOf('out.status = "notInStudio"') < source.indexOf('C8O.dbo.reloadProject(name, reloadErrors)'));
   assert.doesNotMatch(source, /importProject\(/, 'the sync never imports a project');
 });
+
+test('a sync or a check of a Mobile Builder template folder checks and loads nothing', () => {
+  // 04/12, passage e4-A-cli: the agent wrote its app in mobilebuilder_tpl_8_4_0_ngx_legacy, a folder of the workspace the
+  // Studio knows; its reload never ended and held the engine
+  const C8O = loadWith(engineStub({ studio: true, known: ['mobilebuilder_tpl_8_4_0_ngx_legacy'] }));
+  assert.equal(C8O.projectSourceSync.isBuilderTemplate('mobilebuilder_tpl_8_4_0_ngx_legacy'), true);
+  assert.equal(C8O.projectSourceSync.isBuilderTemplate('Bonjour'), false);
+  const source = read('js/project_source_sync.js');
+  assert.match(source, /if \(api\.isBuilderTemplate\(name\)\) \{\n\s+out\.status = "template";/);
+  const guard = source.indexOf('out.status = "template"');
+  assert.ok(guard > source.indexOf('out.status = "missing"'), 'a missing folder is still missing');
+  assert.ok(guard < source.indexOf('out.status = "unsupported"') && guard < source.indexOf('out.status = "checked"'), 'before the check: a check of the template is refused too');
+  assert.ok(guard < source.indexOf('C8O.dbo.reloadProject(name, reloadErrors)'));
+});

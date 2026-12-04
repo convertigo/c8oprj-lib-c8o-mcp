@@ -675,6 +675,10 @@ C8O.projectSourceSync = (function () {
   // A project folder the Studio does not know, such as one an agent wrote from nothing: the Studio reloads only the
   // projects of its explorer (getProjectRootObject is null for this one, and its reload fails on a null pointer). A new
   // project starts from a marketplace template (marketplace-import), which the Studio declares and loads.
+  api.isBuilderTemplate = function (name) {
+    return /^mobilebuilder_tpl_/.test(String(name));
+  };
+
   api.unknownToStudio = function (name) {
     var Engine = Packages.com.twinsoft.convertigo.engine.Engine;
     return Engine.isStudioMode() && !Engine.theApp.databaseObjectsManager.getStudioProjects().getProjects(false).containsKey(name);
@@ -684,7 +688,8 @@ C8O.projectSourceSync = (function () {
   // status: unsupported (standard YAML format), unchanged (nothing to do), checked (dryRun, no error), invalid (errors, nothing reloaded), unsaved (the
   // project has changes in memory not saved, nothing reloaded, force drops them), reloaded, failed (the reload failed:
   // the project may be unloaded, the errors say what the engine answered), missing (no such project folder), notInStudio
-  // (a folder the Studio does not know: nothing loaded, the project starts from a marketplace template).
+  // (a folder the Studio does not know: nothing loaded, the project starts from a marketplace template), template (a
+  // Mobile Builder template folder, mobilebuilder_tpl_*: nothing checked or loaded).
   api.run = function (projectName, options) {
     options = options || {};
     var Engine = Packages.com.twinsoft.convertigo.engine.Engine;
@@ -696,6 +701,15 @@ C8O.projectSourceSync = (function () {
     if (!name.length || !new Packages.java.io.File(projectDir, "c8oProject.yaml").isFile()) {
       out.status = "missing";
       out.message = "No project folder with a c8oProject.yaml for '" + name + "' (project-list gives the names).";
+      return out;
+    }
+    // the folders of the Mobile Builder templates (mobilebuilder_tpl_*) are in the workspace and look like projects, but
+    // the Studio only copies them to build NGX apps: a sync of one never loads (04/12, the reload waits for a tree that
+    // never comes and holds the engine). A new project starts from a marketplace template, never in this folder.
+    if (api.isBuilderTemplate(name)) {
+      out.status = "template";
+      out.message = "'" + name + "' is a template the Mobile Builder copies to build NGX apps, not a project to edit: nothing was checked or loaded. " +
+        "A new project starts from a marketplace template (marketplace-import with importedProjectName; an NGX app: template_ngxBuilderIonic), whose files you then edit.";
       return out;
     }
     var firstLine = String(api.readFileFrom(projectDir)("c8oProject.yaml") || "").split(/\r\n|\r|\n/)[0];
