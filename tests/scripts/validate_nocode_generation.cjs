@@ -341,6 +341,23 @@ test('legacy tab default remains available; contract recommends an explicit choi
   assert.ok(contract.generationQuality.styles.scopes.boxStyle);
 });
 
+test('styles describes the style sheets of the application and of a page, never says there is none; editTool names htmlEdit', () => {
+  const client = api(() => undefined);
+  const contract = client.contract({ sections: ['all'] }).authoringContract;
+  const styles = contract.generationQuality.styles;
+  assert.doesNotMatch(styles.richText, /no stylesheet/);
+  assert.match(styles.richText, /styled by a style sheet \(styleSheets below\), never by a <style> block in a description/);
+  assert.match(styles.styleSheets, /rootFields\.styleSheet; set_root \{ styleSheet \}/);
+  assert.match(styles.styleSheets, /update_page \{ pageName, patch: \{ styleSheet \} \}/);
+  assert.match(styles.styleSheets, /&\.c8o-overlay/);
+  // the part of the C8Oforms contract that says the order and the scope (styleRendering.sheets since c8oforms-v67)
+  assert.match(styles.styleSheets, /: styleRendering(\.sheets)?\.$/);
+  const operations = client.contract({ sections: ['editTool'] }).sections.editTool;
+  assert.match(JSON.stringify(operations), /of the HTML of a description: htmlEdit/);
+  const schema = JSON.stringify(fs.readFileSync(path.join(root, 'js/schema_overrides.js'), 'utf8'));
+  assert.match(schema, /styleSheet: \{ type: \[\\"string\\", \\"null\\"\], description: \\"set_root: the style sheet of the application/);
+});
+
 
 
 

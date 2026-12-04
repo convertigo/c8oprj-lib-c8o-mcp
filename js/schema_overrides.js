@@ -1900,6 +1900,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         name: { type: "string", description: "Visible/technical name used by add or update operations." },
         description: { type: "string", description: "Description HTML/text used by root, page, or field operations." },
         language: { type: "string", description: "Root language for set_root." },
+        styleSheet: { type: ["string", "null"], description: "set_root: the style sheet of the application (config.styleSheet, CSS for every page; null or empty takes it off). The style sheet of a page is update_page patch { styleSheet }. See styleRendering of nocode-form-contract-get." },
         backgroundColor: { type: "string", description: "Wallpaper color for set_media/set_root." },
         thumbnailColor: { type: "string", description: "Application/form thumbnail color for set_media/set_root." },
         thumbnailImage: nocodeThumbnailImageSchema(),
