@@ -40,6 +40,12 @@ const COMMAND_USAGE = `  c8o check [path...]          check the project files (l
   c8o lint                     known build and run pitfalls of the project, each with its fix
   c8o palette [word]           the classes that can be created under --target <qname> (default: the project)
   c8o describe <class>         properties, defaults and hints of a class (as palette gives it, e.g. steps.SimpleStep)
+  c8o marketplace [word]       search the marketplace: templates to start a project, libraries (a capability word such as
+                               csv, pdf, chart or login lists the libraries that provide it); --topic starter|library
+  c8o import <entry>           import a marketplace entry: a template as a new project (--name <Project>; an NGX app:
+                               template_ngxBuilderIonic), or a library referenced by --into <project> (default: the
+                               project); the import saves that project: refused while its files differ from the last
+                               c8o sync
   c8o guide [name|uri]         a guide (default: yaml-editing, the rules of the files)
   c8o guides [word]            the guides; with a word, their sections (drawers) too, filtered
   c8o tools [word]             list the engine tools of this profile
@@ -69,6 +75,8 @@ const COMMANDS = {
   lint: { pos: 0, kv: false },
   palette: { pos: 1, flags: ["target"], kv: false },
   describe: { pos: 1, min: 1, kv: false },
+  marketplace: { pos: 1, flags: ["topic"], kv: false },
+  import: { pos: 1, min: 1, flags: ["name", "into"], kv: false },
   guide: { pos: 1, kv: false },
   guides: { pos: 1, kv: false },
   tools: { pos: 1, kv: false },
@@ -335,7 +343,53 @@ function renderSync(data, dry) {
   const times = [sc.checkMs ? "check " + sc.checkMs + " ms" : "", sc.reloadMs ? "load " + sc.reloadMs + " ms" : ""].filter(Boolean).join(", ");
   out.push(`${sc.project || ""}: ${sc.status}. ${sc.message || ""}${times ? " (" + times + ")" : ""}`.trim());
   if (sc.status === "unsaved") out.push("c8o sync --force lets the files win: the changes in memory are lost.");
+  if (sc.status === "notInStudio") out.push(`With c8o: c8o marketplace --topic starter, then c8o import <template> --name ${sc.project || "<Project>"}.`);
   return { text: bounded(out.join("\n"), "--json prints every fault"), bad: !Object.hasOwn(SYNC_EXIT, sc.status) };
+}
+
+// The answer of marketplace-list: the libraries of a capability word first, then a line per entry (name, status,
+// topics, what it is for), the suggestions and warnings of the engine.
+function marketplaceLines(sc, args) {
+  const out = [];
+  const names = list => (Array.isArray(list) ? list : []).map(l => (l && typeof l === "object" ? l.name : l)).filter(Boolean);
+  // a capability: {capability, words, libraries: ["<name>: <use>"], native}; the entries give the use, the warnings the native way
+  for (const c of Array.isArray(sc.capabilities) ? sc.capabilities : []) {
+    const libs = names(c.libraries).map(l => String(l).split(":")[0].trim()).filter(Boolean);
+    out.push(`capability ${c.capability || c.name}: ${libs.join(", ") || "no library"}`);
+  }
+  for (const e of Array.isArray(sc.entries) ? sc.entries : []) {
+    const topics = names(e.topics);
+    out.push(`${e.name}${e.status ? " [" + e.status + "]" : ""}${topics.length ? " (" + topics.join(", ") + ")" : ""}${e.description ? ": " + e.description : ""}`);
+    if (e.use) out.push("  use: " + e.use);
+  }
+  for (const s of Array.isArray(sc.suggestions) ? sc.suggestions : []) out.push(`suggestion: ${s.name}${s.reason ? " — " + s.reason : ""}`);
+  for (const w of Array.isArray(sc.warnings) ? sc.warnings : []) out.push("warning: " + show(w));
+  if (!out.length) out.push(`Nothing in the marketplace${args.search ? " for " + args.search : ""}${args.topics ? " (topic " + args.topics + ")" : ""}.`);
+  if (sc.hasMore === true) out.push("More entries: a more precise word, or --json.");
+  return out;
+}
+
+// The answer of marketplace-import: what was imported and where, the reference added, what to read again.
+function importLines(data, into) {
+  const sc = data?.result?.structuredContent;
+  if (failed(data) || !sc || typeof sc.status !== "string") return { text: generic(data) || "No answer of marketplace-import.", bad: true };
+  const out = [];
+  const name = sc.importedProjectName || sc.project || "";
+  const warn = (Array.isArray(sc.warnings) ? sc.warnings : []).map(w => "warning: " + show(w));
+  if (sc.status !== "ready") {
+    out.push(`${name}: ${sc.status}${sc.importMessage ? ". " + sc.importMessage : ""}`, ...warn);
+    return { text: out.join("\n"), bad: true };
+  }
+  const how = sc.importStatus === "already-loaded" ? "already in the workspace" : "imported from the marketplace" + (sc.library && sc.library !== name ? " (" + sc.library + ")" : "");
+  out.push(`${name}: ${how}${sc.importKind ? ", " + sc.importKind : ""}${sc.projectDir ? ", in " + sc.projectDir : ""}.`);
+  if (into) {
+    out.push(sc.referenceAdded ? `${into}: references ${name} now (${sc.referenceName || "reference added"}); the import saved ${into}: read c8oProject.yaml again before editing it.`
+      : sc.referenceAlready ? `${into}: already references ${name}.` : `${into}: no reference added.`);
+  } else if (sc.importKind === "starter" || sc.importStatus === "imported") {
+    out.push(`Its files are the project: edit them in that folder (c8o finds the project there, or add --project ${name}), then c8o check and c8o sync.`);
+  }
+  out.push(...warn);
+  return { text: out.join("\n"), bad: false };
 }
 
 // --- output ----------------------------------------------------------------------------------------------------------
@@ -709,6 +763,42 @@ async function main(argv) {
       if (flags.json) json(data);
       else emit(failed(data) ? process.stderr : process.stdout, bounded(generic(data, 0)));
       return failed(data) ? 1 : 0;
+    }
+    case "marketplace": {
+      const args = { limit: 20 };
+      if (pos.length) args.search = pos[0];
+      if (flags.topic) args.topics = flags.topic;
+      const data = await call(cfg, "marketplace-list", args);
+      if (flags.json) { json(data); return failed(data) ? 1 : 0; }
+      if (failed(data)) { emit(process.stderr, generic(data)); return 1; }
+      emit(process.stdout, bounded(marketplaceLines(data?.result?.structuredContent || {}, args).join("\n"), "--json prints every entry"));
+      return 0;
+    }
+    case "import": {
+      const args = { project: pos[0] };
+      let into = "";
+      if (flags.name) {
+        if (flags.into) throw new Usage("--name imports a template as a new project, --into references a library: give one of them.");
+        args.importedProjectName = flags.name;
+      } else {
+        into = flags.into || flags.project || cfg.project || projectOf(process.cwd())?.name || "";
+      }
+      if (into) {
+        // the import saves the project that references the library, from memory: file edits not loaded yet would be lost
+        const state = await call(cfg, "project-source-sync", { project: into, dryRun: true });
+        const status = state?.result?.structuredContent?.status;
+        if (status !== "unchanged") {
+          emit(process.stderr, `${into}: ${status === "checked" || status === "invalid" ? "its files differ from the last c8o sync" : status === "unsaved" ? "it has changes in memory not saved" : "its state is unknown (" + (status || errorText(state) || "no answer") + ")"}. ` +
+            `The import saves ${into} from memory, which would overwrite them: c8o sync first, then c8o import ${pos[0]}.`);
+          return 1;
+        }
+        args.targetProject = into;
+      }
+      const data = await call(cfg, "marketplace-import", args);
+      if (flags.json) { json(data); return failed(data) || data?.result?.structuredContent?.status !== "ready" ? 1 : 0; }
+      const r = importLines(data, into);
+      emit(r.bad ? process.stderr : process.stdout, r.text);
+      return r.bad ? 1 : 0;
     }
     case "guide": {
       const data = await rpc(cfg, "resources/read", { uri: guideUri(pos[0]) });

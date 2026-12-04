@@ -473,6 +473,72 @@ test("lint, palette and describe print what an agent reads", async () => {
   assert.deepEqual(calls("palette-describe")[0], { className: "steps.SimpleStep" });
 });
 
+// The marketplace (decision of 04/12): a new project starts from a template imported from the marketplace, a library is
+// found by a capability word and referenced by its import. Answers shaped as those of marketplace-list and
+// marketplace-import (js/marketplace.js).
+test("marketplace lists the libraries of a capability word, then the entries; --topic filters", async () => {
+  state.tools["marketplace-list"] = () => ok({ query: "csv", returned: 2, total: 2, hasMore: true,
+    capabilities: [{ capability: "CSV export", words: ["csv"], libraries: ["lib_csv_response: A sequence that answers CSV."] }],
+    entries: [{ name: "lib_csv_response", description: "CSV responses.", status: "available", topics: ["library", "export"], use: "Return a CSV file." },
+      { name: "template_ngxBuilderIonic", description: "NGX starter.", status: "available", topics: ["starter"] }],
+    suggestions: [], warnings: [] });
+  const list = await run(["marketplace", "csv"]);
+  assert.equal(list.code, 0, list.stderr);
+  assert.equal(list.stdout, "capability CSV export: lib_csv_response\n" +
+    "lib_csv_response [available] (library, export): CSV responses.\n  use: Return a CSV file.\n" +
+    "template_ngxBuilderIonic [available] (starter): NGX starter.\nMore entries: a more precise word, or --json.\n");
+  assert.deepEqual(calls("marketplace-list")[0], { limit: 20, search: "csv" });
+  await run(["marketplace", "--topic", "starter"]);
+  assert.deepEqual(calls("marketplace-list")[1], { limit: 20, topics: "starter" });
+  state.tools["marketplace-list"] = () => ok({ returned: 0, total: 0, hasMore: false, entries: [] });
+  assert.equal((await run(["marketplace", "zzz"])).stdout, "Nothing in the marketplace for zzz.\n");
+});
+
+test("import of a template makes a new project; --name and --into together are a usage error", async () => {
+  state.tools["marketplace-import"] = args => ok({ status: "ready", importKind: "starter", importedProjectName: args.importedProjectName,
+    library: "template_ngxBuilderIonic", projectDir: "/ws/projects/" + args.importedProjectName, importStatus: "imported", imported: true,
+    referenceAdded: false, warnings: [] });
+  const r = await run(["import", "template_ngxBuilderIonic", "--name", "Hello"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.stdout, "Hello: imported from the marketplace (template_ngxBuilderIonic), starter, in /ws/projects/Hello.\n" +
+    "Its files are the project: edit them in that folder (c8o finds the project there, or add --project Hello), then c8o check and c8o sync.\n");
+  assert.deepEqual(calls("marketplace-import")[0], { project: "template_ngxBuilderIonic", importedProjectName: "Hello" });
+  assert.deepEqual(calls("project-source-sync"), [], "a new project saves no other project: no check first");
+  const both = await run(["import", "template_ngxBuilderIonic", "--name", "Hello", "--into", "Bonjour"]);
+  assert.equal(both.code, 2);
+  assert.match(both.stderr, /--name imports a template as a new project, --into references a library/);
+  state.tools["marketplace-import"] = () => ok({ status: "failed", importStatus: "error", importMessage: "Starter project 'template_ngxBuilderIonic' requires importedProjectName.", warnings: [] });
+  const failedImport = await run(["import", "template_ngxBuilderIonic", "--into", "Bonjour"].slice(0, 2), { env: { C8O_PROJECT: undefined }, cwd: root });
+  assert.equal(failedImport.code, 1);
+  assert.match(failedImport.stderr, /requires importedProjectName/);
+});
+
+test("import of a library into the project waits for a sync: the import saves the project from memory", async () => {
+  let status = "checked";
+  state.tools["project-source-sync"] = args => ok({ project: args.project, status, reloaded: false, changed: { changed: ["c8oProject.yaml"], added: [], removed: [] }, errors: [], warnings: [] });
+  state.tools["marketplace-import"] = args => ok({ status: "ready", importKind: "library", importedProjectName: "lib_csv_response", library: "lib_csv_response",
+    projectDir: "/ws/projects/lib_csv_response", importStatus: "imported", imported: true, addReference: true, referenceAdded: true, referenceName: "lib_csv_response", warnings: [] });
+  const refused = await run(["import", "lib_csv_response"]);
+  assert.equal(refused.code, 1);
+  assert.equal(refused.stderr, "Bonjour: its files differ from the last c8o sync. The import saves Bonjour from memory, which would overwrite them: c8o sync first, then c8o import lib_csv_response.\n");
+  assert.deepEqual(calls("project-source-sync")[0], { project: "Bonjour", dryRun: true });
+  assert.deepEqual(calls("marketplace-import"), [], "nothing imported");
+  status = "unchanged";
+  const done = await run(["import", "lib_csv_response", "--into", "Bonjour"]);
+  assert.equal(done.code, 0, done.stderr);
+  assert.equal(done.stdout, "lib_csv_response: imported from the marketplace, library, in /ws/projects/lib_csv_response.\n" +
+    "Bonjour: references lib_csv_response now (lib_csv_response); the import saved Bonjour: read c8oProject.yaml again before editing it.\n");
+  assert.deepEqual(calls("marketplace-import")[0], { project: "lib_csv_response", targetProject: "Bonjour" });
+});
+
+test("a sync of a folder the Studio does not know says how to start the project", async () => {
+  state.tools["project-source-sync"] = args => ok({ project: args.project, status: "notInStudio", reloaded: false, changed: { changed: [], added: ["c8oProject.yaml"], removed: [] }, errors: [], warnings: [],
+    message: "'Bonjour' is not a project of this Studio: nothing was loaded." });
+  const r = await run(["sync"]);
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /Bonjour: notInStudio\. 'Bonjour' is not a project of this Studio: nothing was loaded\.\nWith c8o: c8o marketplace --topic starter, then c8o import <template> --name Bonjour\.\n$/);
+});
+
 test("guide reads a guide by name, path or URI, and says when one is missing", async () => {
   const read = [];
   state.rpc["resources/read"] = params => {

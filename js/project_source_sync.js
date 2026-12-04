@@ -672,33 +672,19 @@ C8O.projectSourceSync = (function () {
     };
   };
 
-  // A project folder the Studio does not know yet, such as one an agent has just written: the Studio reloads only the
-  // projects of its explorer (getProjectRootObject is null for this one, and its reload fails). A server loads such a
-  // folder by its name, so this case is the Studio's only.
+  // A project folder the Studio does not know, such as one an agent wrote from nothing: the Studio reloads only the
+  // projects of its explorer (getProjectRootObject is null for this one, and its reload fails on a null pointer). A new
+  // project starts from a marketplace template (marketplace-import), which the Studio declares and loads.
   api.unknownToStudio = function (name) {
     var Engine = Packages.com.twinsoft.convertigo.engine.Engine;
     return Engine.isStudioMode() && !Engine.theApp.databaseObjectsManager.getStudioProjects().getProjects(false).containsKey(name);
   };
 
-  // Its import, as projects.ImportURL does: the engine declares the project to the Studio (an Eclipse project on its
-  // folder), loads it, and the Studio adds it to its explorer.
-  api.importNew = function (name, errors) {
-    var Engine = Packages.com.twinsoft.convertigo.engine.Engine;
-    try {
-      C8O.dbo.withStudioLock(function () {
-        Engine.theApp.databaseObjectsManager.importProject(Engine.projectYamlFile(name), false);
-      }, "the import of " + name);
-      return { reloaded: true, message: "Imported as a new project of the Studio." };
-    } catch (importError) {
-      errors.push({ name: "__import__", message: String(importError) });
-      return { reloaded: false, message: String(importError) };
-    }
-  };
-
-  // The whole tool: {project, status, reloaded, imported, changed, errors, warnings, message, checkMs, reloadMs}.
+  // The whole tool: {project, status, reloaded, changed, errors, warnings, message, checkMs, reloadMs}.
   // status: unsupported (standard YAML format), unchanged (nothing to do), checked (dryRun, no error), invalid (errors, nothing reloaded), unsaved (the
   // project has changes in memory not saved, nothing reloaded, force drops them), reloaded, failed (the reload failed:
-  // the project may be unloaded, the errors say what the engine answered), missing (no such project folder).
+  // the project may be unloaded, the errors say what the engine answered), missing (no such project folder), notInStudio
+  // (a folder the Studio does not know: nothing loaded, the project starts from a marketplace template).
   api.run = function (projectName, options) {
     options = options || {};
     var Engine = Packages.com.twinsoft.convertigo.engine.Engine;
@@ -766,10 +752,15 @@ C8O.projectSourceSync = (function () {
       out.message = "The project has changes in memory not saved to its files (made by a tool or in the Studio): a reload would drop them. Save them first (project-save), or call again with force=true to let the files win.";
       return out;
     }
+    if (cached == null && api.unknownToStudio(name)) {
+      out.status = "notInStudio";
+      out.message = "'" + name + "' is not a project of this Studio: nothing was loaded. A new project starts from a marketplace template " +
+        "(marketplace-import with importedProjectName; an NGX app: template_ngxBuilderIonic), whose files you then edit.";
+      return out;
+    }
     var reloadStarted = System.currentTimeMillis();
     var reloadErrors = [];
-    var imported = cached == null && api.unknownToStudio(name);
-    var result = imported ? api.importNew(name, reloadErrors) : C8O.dbo.reloadProject(name, reloadErrors);
+    var result = C8O.dbo.reloadProject(name, reloadErrors);
     out.reloadMs = Number(System.currentTimeMillis() - reloadStarted);
     // the admin service answers "reloaded" for a project the import unloaded: the project itself says
     var loaded = false;
@@ -787,9 +778,6 @@ C8O.projectSourceSync = (function () {
     }
     out.status = "reloaded";
     out.reloaded = true;
-    if (imported) {
-      out.imported = true;
-    }
     out.message = (result.message ? result.message + " " : "") + "The files are the project in memory.";
     if (state) {
       state.put(name, { prints: prints, identity: C8O.dbo.getCachedProjectIdentity ? Number(C8O.dbo.getCachedProjectIdentity(name)) : 0 });

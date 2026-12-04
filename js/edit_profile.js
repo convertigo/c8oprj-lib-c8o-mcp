@@ -5,7 +5,9 @@
 // - yaml: the tools that change a project are neither listed nor run. The agent edits c8oProject.yaml, _c8oProject/**
 //   and js/** of the project with its own file tools, then calls project-reload (convertigo://guides/yaml-editing).
 //   project-reload and mobile-builder-build stay (a reload of the edited files, a build
-//   check); batch-call, requestable-execute and subagent-run stay for what changes nothing.
+//   check); batch-call, requestable-execute and subagent-run stay for what changes nothing. marketplace-import stays
+//   (decision of 04/12): a new project starts from a template, never from files written from nothing, and a library is
+//   referenced by the import, which saves the project.
 // - html: every tool stays; project-reload imports the edited generated files of the NGX pages (fromIonic,
 //   js/ionic_roundtrip.js), mobile-builder-open lists them, and a tree change of a page waits for its file edits to be
 //   imported (convertigo://guides/html-roundtrip). Only on an engine of 8.5.0 or more whose
@@ -20,7 +22,7 @@ C8O.editProfile = (function () {
   api.HTML_GUIDE = "convertigo://guides/html-roundtrip";
 
   // What the yaml profile takes away: the writers of js/subagents.js WRITE_SEQUENCES but project-reload,
-  // project-source-sync and mobile-builder-build, and project-delete. batch-call, requestable-execute and subagent-run are refused for what
+  // project-source-sync, mobile-builder-build and marketplace-import, and project-delete. batch-call, requestable-execute and subagent-run are refused for what
   // they would change (refused below).
   api.YAML_REFUSED = {
     tools_databaseobject_tree_apply: "databaseobject-tree-apply",
@@ -37,7 +39,6 @@ C8O.editProfile = (function () {
     tools_facade_create: "facade-create",
     tools_ngx_page_create: "ngx-page-create",
     tools_ngx_theme_apply: "ngx-theme-apply",
-    tools_marketplace_import: "marketplace-import",
     tools_requestable_stub_set: "requestable-stub-set",
     tools_scheduler_apply: "scheduler-apply"
   };

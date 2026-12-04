@@ -6,7 +6,17 @@ description: Build or change a Convertigo project in the legacy YAML format (c8o
 # Convertigo legacy projects with c8o
 
 The project files are authoritative: edit them with your file tools, and `c8o` checks them, loads them in the engine,
-runs and shows the project. No engine tool changes a project in this mode. `c8o help` lists the commands.
+runs and shows the project. No engine tool changes a project in this mode, but the marketplace import. `c8o help`
+lists the commands.
+
+## A new project, a library
+
+- A new project starts from a marketplace template, never from files written from nothing:
+  `c8o import template_ngxBuilderIonic --name <Project>` for an NGX app (`c8o marketplace --topic starter` lists the
+  templates). Then work in the folder it prints: its files are the project.
+- Before building a capability (CSV, PDF, chart, login, map...), search the marketplace for a library that provides it:
+  `c8o marketplace <word>`. `c8o import <library>` imports it and adds its reference to the project: the import saves
+  the project, so `c8o sync` first (it refuses otherwise), and read `c8oProject.yaml` again after it.
 
 ## The loop
 
@@ -47,8 +57,10 @@ Exit code: 0 ok, 1 refused or failed, 2 usage or connection error. Chain with `&
   | `project-lint` | `c8o lint` |
   | `mobile-builder-open`, `mobile-builder-build` | `c8o view`, `c8o build` |
   | `palette-list`, `palette-describe` | `c8o palette [word] --target <qname>`, `c8o describe <class>` |
+  | `marketplace-list`, `marketplace-import` | `c8o marketplace [word]`, `c8o import <entry>` |
 
-- Another tool a guide names that reads (`databaseobject-tree-get`, `databaseobject-search`, `log-view`) runs as
+- Another tool a guide names that reads (`databaseobject-tree-get`, `databaseobject-search`, `marketplace-describe`,
+  `log-view`) runs as
   `c8o <tool> key=value`; the project is added. `c8o tools [word]` lists them, `c8o help <tool>` gives their
   arguments.
 - A tool that changes a project (`databaseobject-tree-apply`, a generator, `project-js-set`, `project-save`) does not

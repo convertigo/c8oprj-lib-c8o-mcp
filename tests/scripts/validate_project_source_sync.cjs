@@ -270,17 +270,15 @@ test('the sequence runs the check, never on the MCP project itself, and is liste
   assert.match(read('c8oProject.yaml'), /↓tools_project_source_sync \[sequences\.GenericSequence\]: 🗏 sequences\/tools_project_source_sync\.yaml\n/);
 });
 
-// A project folder an agent writes from scratch (the Bonjour exercise A, in files): a server loads it by its name, but
-// the Studio reloads only the projects of its explorer (a null tree object for this one, then a failed reload, read in
-// the code of 8.4.x). The engine's import declares it to the Studio and loads it, as projects.ImportURL does.
-function engineStub({ studio, known, fails }) {
+// A project folder an agent writes from nothing: a server loads it by its name, but the Studio reloads only the projects
+// of its explorer (a null tree object for this one, then a null pointer, read in the code of 8.4.x). A new project
+// starts from a marketplace template (decision of 04/12): the sync refuses such a folder in a Studio and says how.
+function engineStub({ studio, known }) {
   const calls = [];
   const Engine = {
     isStudioMode: () => studio,
-    projectYamlFile: name => '/ws/' + name + '/c8oProject.yaml',
     theApp: { databaseObjectsManager: {
       getStudioProjects: () => ({ getProjects: checkOpenable => { calls.push(['getProjects', checkOpenable]); return { containsKey: n => known.includes(String(n)) }; } }),  // a java.util.Map
-      importProject: (file, override) => { calls.push(['importProject', file, override]); if (fails) throw new Error('EngineException: ' + fails); },
     } },
   };
   return { calls, Packages: { com: { twinsoft: { convertigo: { engine: { Engine } } } } } };
@@ -290,35 +288,25 @@ function loadWith(stub) {
   const sandbox = { Packages: stub.Packages };
   vm.runInNewContext(read('js/yaml_line_check.js'), sandbox);
   vm.runInNewContext(read('js/project_source_sync.js'), sandbox);
-  sandbox.C8O.dbo = { withStudioLock: (fn, label) => { stub.calls.push(['lock', label]); return fn(); } };
   return sandbox.C8O;
 }
 
-test('a project the Studio does not know is imported, under the Studio lock; a known one and a server keep the reload', () => {
+test('a project the Studio does not know is told apart from a known one; a server is never asked', () => {
   const studio = engineStub({ studio: true, known: ['Bonjour'] });
   const C8O = loadWith(studio);
   assert.equal(C8O.projectSourceSync.unknownToStudio('Bonjour'), false);
   assert.equal(C8O.projectSourceSync.unknownToStudio('Neuf'), true);
   assert.deepEqual(studio.calls[0], ['getProjects', false], 'a closed project of the Studio is known too');
-  const errors = [];
-  const result = C8O.projectSourceSync.importNew('Neuf', errors);
-  assert.deepEqual(JSON.parse(JSON.stringify(result)), { reloaded: true, message: 'Imported as a new project of the Studio.' });
-  assert.deepEqual(studio.calls.slice(-2), [['lock', 'the import of Neuf'], ['importProject', '/ws/Neuf/c8oProject.yaml', false]]);
-  assert.deepEqual(errors, []);
   const server = engineStub({ studio: false, known: [] });
   assert.equal(loadWith(server).projectSourceSync.unknownToStudio('Neuf'), false);
   assert.deepEqual(server.calls, [], 'a server is not asked for its Studio projects');
 });
 
-test('a failed import is the reload error of the answer', () => {
-  const stub = engineStub({ studio: true, known: [], fails: 'Unable to import' });
-  const errors = [];
-  const result = loadWith(stub).projectSourceSync.importNew('Neuf', errors);
-  assert.equal(result.reloaded, false);
-  assert.match(result.message, /Unable to import/);
-  assert.deepEqual(errors.map(e => e.name), ['__import__']);
-  // run() imports only a project that is not loaded and that the Studio does not know, and says so in its answer
+test('a sync of a folder the Studio does not know loads nothing and points to the marketplace template', () => {
+  // run() refuses before any reload a project that is not loaded and that the Studio does not know
   const source = read('js/project_source_sync.js');
-  assert.match(source, /var imported = cached == null && api\.unknownToStudio\(name\);\n\s+var result = imported \? api\.importNew\(name, reloadErrors\) : C8O\.dbo\.reloadProject\(name, reloadErrors\);/);
-  assert.match(source, /if \(imported\) \{\n\s+out\.imported = true;\n\s+\}/);
+  assert.match(source, /if \(cached == null && api\.unknownToStudio\(name\)\) \{\n\s+out\.status = "notInStudio";/);
+  assert.match(source, /marketplace-import with importedProjectName; an NGX app: template_ngxBuilderIonic/);
+  assert.ok(source.indexOf('out.status = "notInStudio"') < source.indexOf('C8O.dbo.reloadProject(name, reloadErrors)'));
+  assert.doesNotMatch(source, /importProject\(/, 'the sync never imports a project');
 });
