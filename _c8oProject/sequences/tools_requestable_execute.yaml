@@ -51,8 +51,8 @@ comment: |
         context.setAuthenticatedUser(authUser);
     }'
 ↓ConfigureCalls [steps.SimpleStep-1763055844366]: 
-  comment: Configure dynamic call targets and variables
-  expression: C8O.requestable.configureExecutor(executionPlan);
+  comment: Configure dynamic call targets and variables; in the Studio, first wait for the other calls (they share its projects)
+  expression: C8O.requestable.beginStudioExecution(executionPlan); C8O.requestable.configureExecutor(executionPlan);
 ↓CallWrapper [steps.XMLComplexStep-1763056061207]: 
   nodeName: CallWrapper
   output: false
@@ -67,7 +67,7 @@ comment: |
       ↓CallTransaction [steps.TransactionStep-1763056393878]: 
         sourceTransaction: lib_ConvertigoMCP.void.void
   ↓EndTargetLogs [steps.SimpleStep-1795772117204]: 
-    expression: C8O.requestable.endTargetLogs(previousTargetNoLog);
+    expression: C8O.requestable.endTargetLogs(previousTargetNoLog); C8O.requestable.endStudioExecution(executionPlan);
 ↓CollectExecutionLogs [steps.SimpleStep-1772727101000]: 
   comment: Optionally capture execution logs for this requestable execution.
   expression: |

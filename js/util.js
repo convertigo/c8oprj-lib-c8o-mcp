@@ -1274,7 +1274,82 @@ C8O.requestable.requireTransaction = function (executionPlan) {
 // authenticatedUser and the session the before calls opened are for this call only. They were given back in the
 // result step alone: a before call or a target check that threw stopped the sequence first, and a login's user and
 // role stayed in the session (review of the before change, 30/10). Given back once, whichever way the call ends.
+// In the Studio, every request runs on the one copy of each project the Studio edits (Engine.objectsProvider), and a
+// transaction runs on that copy, not on a clone: requestable-execute calls at once shared their transaction objects.
+// An agent ran nine calls in parallel (Promise.all): all nine answered the branch of an invalid number, and the same
+// calls one by one answered right (passage A-legacy, 04/12; on an engine put in Studio mode, 24 wrong answers out of 24
+// in parallel; on a server, 0 out of 39, each context having its own copy of the project). In the Studio, the calls of
+// requestable-execute run one at a time, from before the reset of the target until the end of its call:
+// - JVM-wide, like the lock of the writes: a sequence can call the transactions of another project;
+// - bounded: a call waits STUDIO_EXECUTE_WAIT_MS at most, then runs nothing and names the call that holds it;
+// - a hold this thread still has when a call starts was left by a call that stopped before its release (no sequence
+//   of the MCP calls requestable-execute inside requestable-execute): it is released first.
+// On a server nothing changes.
+var STUDIO_EXECUTE_KEY = "lib_ConvertigoMCP.studioExecute";
+C8O.requestable.STUDIO_EXECUTE_WAIT_MS = 120000;
+C8O.requestable.STUDIO_EXECUTE_BUSY = "studio_execute_in_progress";
+
+C8O.requestable.studioExecuteLock = function () {
+  var store = Packages.com.twinsoft.convertigo.engine.Engine.theApp.getShareServerMap();
+  var lock = store.get(STUDIO_EXECUTE_KEY);
+  if (lock == null) {
+    lock = new Packages.org.mozilla.javascript.Synchronizer(function () {
+      var existing = store.get(STUDIO_EXECUTE_KEY);
+      if (existing == null) {
+        existing = new java.util.concurrent.locks.ReentrantLock();
+        store.set(STUDIO_EXECUTE_KEY, existing);
+      }
+      return existing;
+    }, new java.lang.String(STUDIO_EXECUTE_KEY).intern())();
+  }
+  return { lock: lock, store: store };
+};
+
+C8O.requestable.beginStudioExecution = function (executionPlan) {
+  if (!executionPlan || executionPlan.studioExecutionHeld === true ||
+      !Packages.com.twinsoft.convertigo.engine.Engine.isStudioMode()) {
+    return false;
+  }
+  var held = C8O.requestable.studioExecuteLock();
+  var lock = held.lock;
+  while (lock.getHoldCount() > 0) {
+    lock.unlock();
+  }
+  var startedMs = Number(java.lang.System.currentTimeMillis());
+  if (!lock.tryLock(C8O.requestable.STUDIO_EXECUTE_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+    var holder = null;
+    try {
+      holder = JSON.parse(String(held.store.get(STUDIO_EXECUTE_KEY + ".holder") || "null"));
+    } catch (_ignoreHolder) {}
+    var waitedMs = Number(java.lang.System.currentTimeMillis()) - startedMs;
+    var busy = new Error("Another requestable-execute call runs in this Studio" +
+      (holder && holder.requestable ? " (" + holder.requestable + ", for " + Math.round((startedMs - holder.since) / 1000) + " s)" : "") +
+      ": in the Studio the calls run one at a time, because they share the projects the Studio edits. Nothing ran;" +
+      " call again once it ends, and run the calls of a Studio one after another, not in parallel.");
+    busy.code = C8O.requestable.STUDIO_EXECUTE_BUSY;
+    busy.waitedMs = waitedMs;
+    C8O.requestable.endCall(executionPlan);
+    throw busy;
+  }
+  executionPlan.studioExecutionHeld = true;
+  held.store.set(STUDIO_EXECUTE_KEY + ".holder", JSON.stringify({ requestable: executionPlan.requestable, since: startedMs }));
+  return true;
+};
+
+C8O.requestable.endStudioExecution = function (executionPlan) {
+  if (!executionPlan || executionPlan.studioExecutionHeld !== true) {
+    return;
+  }
+  executionPlan.studioExecutionHeld = false;
+  var held = C8O.requestable.studioExecuteLock();
+  if (held.lock.getHoldCount() > 0) {
+    held.store.set(STUDIO_EXECUTE_KEY + ".holder", null);
+    held.lock.unlock();
+  }
+};
+
 C8O.requestable.endCall = function (executionPlan) {
+  C8O.requestable.endStudioExecution(executionPlan);
   if (!executionPlan || executionPlan.callEnded === true) {
     return;
   }
