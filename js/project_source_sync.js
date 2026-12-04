@@ -633,7 +633,30 @@ C8O.projectSourceSync = (function () {
     };
   };
 
-  // The whole tool: {project, status, reloaded, changed, errors, warnings, message, checkMs, reloadMs}.
+  // A project folder the Studio does not know yet, such as one an agent has just written: the Studio reloads only the
+  // projects of its explorer (getProjectRootObject is null for this one, and its reload fails). A server loads such a
+  // folder by its name, so this case is the Studio's only.
+  api.unknownToStudio = function (name) {
+    var Engine = Packages.com.twinsoft.convertigo.engine.Engine;
+    return Engine.isStudioMode() && !Engine.theApp.databaseObjectsManager.getStudioProjects().getProjects(false).containsKey(name);
+  };
+
+  // Its import, as projects.ImportURL does: the engine declares the project to the Studio (an Eclipse project on its
+  // folder), loads it, and the Studio adds it to its explorer.
+  api.importNew = function (name, errors) {
+    var Engine = Packages.com.twinsoft.convertigo.engine.Engine;
+    try {
+      C8O.dbo.withStudioLock(function () {
+        Engine.theApp.databaseObjectsManager.importProject(Engine.projectYamlFile(name), false);
+      }, "the import of " + name);
+      return { reloaded: true, message: "Imported as a new project of the Studio." };
+    } catch (importError) {
+      errors.push({ name: "__import__", message: String(importError) });
+      return { reloaded: false, message: String(importError) };
+    }
+  };
+
+  // The whole tool: {project, status, reloaded, imported, changed, errors, warnings, message, checkMs, reloadMs}.
   // status: unsupported (standard YAML format), unchanged (nothing to do), checked (dryRun, no error), invalid (errors, nothing reloaded), unsaved (the
   // project has changes in memory not saved, nothing reloaded, force drops them), reloaded, failed (the reload failed:
   // the project may be unloaded, the errors say what the engine answered), missing (no such project folder).
@@ -706,7 +729,8 @@ C8O.projectSourceSync = (function () {
     }
     var reloadStarted = System.currentTimeMillis();
     var reloadErrors = [];
-    var result = C8O.dbo.reloadProject(name, reloadErrors);
+    var imported = cached == null && api.unknownToStudio(name);
+    var result = imported ? api.importNew(name, reloadErrors) : C8O.dbo.reloadProject(name, reloadErrors);
     out.reloadMs = Number(System.currentTimeMillis() - reloadStarted);
     // the admin service answers "reloaded" for a project the import unloaded: the project itself says
     var loaded = false;
@@ -724,6 +748,9 @@ C8O.projectSourceSync = (function () {
     }
     out.status = "reloaded";
     out.reloaded = true;
+    if (imported) {
+      out.imported = true;
+    }
     out.message = (result.message ? result.message + " " : "") + "The files are the project in memory.";
     if (state) {
       state.put(name, { prints: prints, identity: C8O.dbo.getCachedProjectIdentity ? Number(C8O.dbo.getCachedProjectIdentity(name)) : 0 });
