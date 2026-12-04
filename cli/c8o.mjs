@@ -747,8 +747,22 @@ async function main(argv) {
     }
     default: {
       const t = await findTool(cfg, cmd);
-      if (!t) throw new Usage(`Unknown command or tool: ${cmd}. See c8o help and c8o tools.`);
       const args = Object.assign({}, flags.args || {}, kv);
+      if (!t) {
+        // Not a tool of the profile: the engine answers. The yaml profile does not list the tools that change a project,
+        // and refuses them itself (exit 1, with what to do instead); a name it does not know stays a usage error (exit 2).
+        // The refusal was "Unknown command or tool", exit 2 (c8o databaseobject-delete on 8.4.7, 04/12).
+        if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/.test(cmd)) throw new Usage(`Unknown command or tool: ${cmd}. See c8o help and c8o tools.`);
+        const data = await call(cfg, cmd, args);
+        const message = texts(data).join("\n");
+        if (failed(data) && /^Unknown tool /.test(message)) {
+          throw new Usage(`Unknown command or tool: ${cmd}.${/Close tools: ([^.]+)\./.test(message) ? " Close tools: " + /Close tools: ([^.]+)\./.exec(message)[1] + "." : ""} See c8o help and c8o tools.`);
+        }
+        if (flags.json) json(data);
+        else if (failed(data)) emit(process.stderr, bounded(message + (/yaml edit profile/.test(message) ? "\nWith c8o: edit the project files, then c8o check and c8o sync (it loads them)." : "")));
+        else emit(process.stdout, bounded(generic(data)));
+        return failed(data) ? 1 : 0;
+      }
       const properties = t.inputSchema?.properties;
       for (const key of plainKeys) args[key] = typedValue(key, args[key], properties?.[key]?.type);
       if (properties?.project && args.project === undefined) {

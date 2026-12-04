@@ -40,7 +40,6 @@ function toolError(status, message, details) {
 const TOOL_LIST = [
   { name: "project-source-sync", description: "Check the edited files of a project, then reload it. More.", inputSchema: { type: "object", properties: { project: { type: "string" }, dryRun: { type: "string" }, force: { type: "string" } } } },
   { name: "databaseobject-tree-get", description: "Read a project tree. More.", inputSchema: { type: "object", properties: { project: { type: "string", description: "Project name" }, qname: { type: "string" }, depth: { type: "integer" }, verbose: { type: "boolean" } }, required: ["qname"] } },
-  { name: "databaseobject-delete", description: "Delete an object.", inputSchema: { type: "object", properties: { qname: { type: "string" } } } },
   { name: "requestable-execute", description: "Run a sequence or transaction.", inputSchema: { type: "object", properties: { requestable: { type: "string" }, variables: { type: "object" } } } },
   { name: "big-read", description: "A large answer.", inputSchema: { type: "object", properties: {} } },
 ];
@@ -423,10 +422,13 @@ test("view prints the viewer URL first, or why there is none", async () => {
   const errors = await run(["view"]);
   assert.equal(errors.code, 1);
   assert.equal(errors.stdout, "http://localhost:42060/home\nnot ready: compiling\ncompile errors:\n  src/app/pages/page/page.html:4: Unexpected closing tag\n  plain error\n");
-  state.tools["mobile-builder-open"] = () => ok({ status: "stopped", ready: false, message: "No running mobile builder viewer was detected. Studio mode is disabled; this tool is intended for Studio usage.", viewerHomeUrl: "" });
+  // a server engine answers at once that it has no viewer (it waited 45 s for nothing before, 04/12)
+  state.tools["mobile-builder-open"] = () => ok({ status: "stopped", ready: false, wait: false, studioMode: false, webStudio: false,
+    message: "This engine runs no Studio (a server): it has no development viewer to open or wait for. The viewer of an application runs in a Studio.", viewerHomeUrl: "", browserControlHint: "" });
   const stopped = await run(["view"]);
   assert.equal(stopped.code, 1);
-  assert.match(stopped.stderr, /Studio mode is disabled/);
+  assert.equal(stopped.stdout, "");
+  assert.equal(stopped.stderr, "This engine runs no Studio (a server): it has no development viewer to open or wait for. The viewer of an application runs in a Studio.\n");
 });
 
 test("build waits for a running build, and says why an engine cannot build", async () => {
@@ -522,15 +524,30 @@ test("tools are listed from a cache; a generic tool gets typed arguments and its
   assert.match(typed.stderr, /depth= expects a integer value/);
   const unknown = await run(["no-such-tool"]);
   assert.equal(unknown.code, 2);
-  assert.match(unknown.stderr, /Unknown command or tool: no-such-tool/);
+  assert.equal(unknown.stderr, "c8o: Unknown command or tool: no-such-tool. See c8o help and c8o tools.\n");
+  assert.equal(calls("no-such-tool").length, 1, "a tool name the profile does not list is asked to the engine");
+  state.tools["project-relaod"] = () => toolError(404, "Unknown tool project-relaod. Close tools: project-reload, project-source-sync. tools/list gives every tool.");
+  const close = await run(["project-relaod"]);
+  assert.equal(close.code, 2);
+  assert.equal(close.stderr, "c8o: Unknown command or tool: project-relaod. Close tools: project-reload, project-source-sync. See c8o help and c8o tools.\n");
+  const word = await run(["syncc"]);
+  assert.equal(word.code, 2);
+  assert.equal(calls("syncc").length, 0, "a word that is no tool name is a usage error at once");
 });
 
-test("a writer refused by the yaml profile (HTTP 403) exits 1 with the engine's reason", async () => {
+// The yaml profile does not list the tools that change a project (databaseobject-delete is not in TOOL_LIST): the call
+// still goes to the engine, which refuses it. It was "Unknown command or tool", exit 2, on 8.4.7 (04/12).
+test("a writer refused by the yaml profile (HTTP 403) exits 1 with the engine's reason and the c8o way", async () => {
   state.tools["databaseobject-delete"] = () => toolError(403, "databaseobject-delete is not available in the yaml edit profile of this conversation: change the project by editing its YAML files.");
   const r = await run(["databaseobject-delete", "qname=Bonjour.chercher"]);
   assert.equal(r.code, 1);
   assert.equal(r.stdout, "");
-  assert.equal(r.stderr, "databaseobject-delete is not available in the yaml edit profile of this conversation: change the project by editing its YAML files.\n");
+  assert.equal(r.stderr, "databaseobject-delete is not available in the yaml edit profile of this conversation: change the project by editing its YAML files.\n" +
+    "With c8o: edit the project files, then c8o check and c8o sync (it loads them).\n");
+  assert.deepEqual(calls("databaseobject-delete")[0], { qname: "Bonjour.chercher" });
+  const json = await run(["databaseobject-delete", "qname=Bonjour.chercher", "--json"]);
+  assert.equal(json.code, 1);
+  assert.equal(JSON.parse(json.stdout).isError, true);
 });
 
 test("an answer cut in pages is read whole; a printed text stays under 16,000 characters", async () => {
