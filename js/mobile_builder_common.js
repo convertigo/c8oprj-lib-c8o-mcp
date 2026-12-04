@@ -115,7 +115,9 @@ C8O.mobileBuilderCommon = C8O.mobileBuilderCommon || {};
     if (/\bts[0-9]{4}\b/.test(merged) || /\bng[0-9]{4}\b/.test(merged)) {
       return true;
     }
-    if (merged.indexOf("[error]") !== -1 || merged.indexOf("✘ [error]") !== -1) {
+    // the builder writes its progress on stderr, which the Studio log marks [Error] (« [Error] ❯ Building... », in the
+    // same entry as « Application bundle generation complete »): a progress line is not a compile error
+    if (merged.replace(/\[error\]\s*[❯✔›>]?\s*building\.*/g, "").indexOf("[error]") !== -1) {
       return true;
     }
     if (merged.indexOf("plugin angular-compiler") !== -1) {
