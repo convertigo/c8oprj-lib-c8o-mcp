@@ -55,13 +55,14 @@ function toolName(sequence) {
   return parts.shift() + '-' + parts.join('-');
 }
 
-test('without the header, or with any other value, the profile is the default and lists and runs every tool', () => {
+test('without the header, or with any other value, the profile is the default and lists and runs every tool but project-source-sync, run only', () => {
   for (const headers of [{}, { 'X-Convertigo-Edit-Profile': '' }, { 'X-Convertigo-Edit-Profile': 'mcp' },
     { 'X-Convertigo-Edit-Profile': 'nocode' }, { 'X-Convertigo-Edit-Profile': 'files' }]) {
     const policy = loadPolicy(headers);
     assert.equal(policy.current(), '');
     for (const sequence of toolSequences) {
-      assert.equal(policy.lists(sequence), true, sequence);
+      // project-source-sync is listed in the yaml profile only (04/12), and callable in any
+      assert.equal(policy.lists(sequence), sequence !== 'tools_project_source_sync', sequence);
       assert.equal(policy.refused(sequence, {}), '', sequence);
     }
   }
@@ -391,7 +392,7 @@ test('html is the default on an 8.4 engine, or an 8.5 engine without the method'
     assert.equal(policy.requested(), 'html', label);
     assert.equal(policy.current(), '', label);
     for (const sequence of toolSequences) {
-      assert.equal(policy.lists(sequence), true, label + sequence);
+      assert.equal(policy.lists(sequence), sequence !== 'tools_project_source_sync', label + sequence);
       assert.equal(policy.refused(sequence, {}), '', label + sequence);
     }
     // the guides listed: the ones of no header

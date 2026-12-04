@@ -139,10 +139,17 @@ C8O.editProfile = (function () {
     return value === "html" && !api.htmlAvailable() ? "" : value;
   };
 
+  // The tools of the yaml profile only: listed with its header, callable in any (as its guides are read by uri in any).
+  // project-source-sync reloads files an agent edits; without the profile the agent edits through the MCP tools.
+  api.YAML_ONLY = { tools_project_source_sync: "project-source-sync" };
+
   // Whether tools/list shows this tool sequence.
   api.lists = function (sequence, profile) {
     profile = profile === undefined ? api.current() : profile;
-    return profile !== "yaml" || api.YAML_REFUSED[String(sequence)] === undefined;
+    if (profile !== "yaml") {
+      return api.YAML_ONLY[String(sequence)] === undefined;
+    }
+    return api.YAML_REFUSED[String(sequence)] === undefined;
   };
 
   // The tool a call of this sequence with these arguments would run that the profile refuses, "" when none.
