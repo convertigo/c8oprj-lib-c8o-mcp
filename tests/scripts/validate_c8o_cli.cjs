@@ -42,6 +42,9 @@ const TOOL_LIST = [
   { name: "databaseobject-tree-get", description: "Read a project tree. More.", inputSchema: { type: "object", properties: { project: { type: "string", description: "Project name" }, qname: { type: "string" }, depth: { type: "integer" }, verbose: { type: "boolean" } }, required: ["qname"] } },
   { name: "requestable-execute", description: "Run a sequence or transaction.", inputSchema: { type: "object", properties: { requestable: { type: "string" }, variables: { type: "object" } } } },
   { name: "big-read", description: "A large answer.", inputSchema: { type: "object", properties: {} } },
+  // listed by the yaml profile, never by c8o (sub-agents run outside the conversation and its c8o)
+  { name: "subagent-run", description: "Run a sub-agent.", inputSchema: { type: "object", properties: { task: { type: "string" } } } },
+  { name: "browser-verify", description: "Prove pages with a verifier sub-agent.", inputSchema: { type: "object", properties: { paths: { type: "string" } } } },
 ];
 
 function startServer() {
@@ -601,4 +604,49 @@ test("the configuration file gives the endpoint, the token file, the project and
   assert.equal(q.headers.authorization, "Bearer " + TOKEN);
   assert.equal(q.headers["x-conversation"], "c1");
   assert.deepEqual(q.rpc.params.arguments, { project: "Autre" });
+});
+
+test("skill prints the skill the engine renders, or installs it in a skills folder", async () => {
+  const SKILL_TEXT = "---\nname: convertigo-legacy-cli\ndescription: Edit a legacy project as files with c8o.\n---\n\n# Convertigo legacy projects with c8o\n";
+  state.rpc["resources/read"] = params => params.uri === "convertigo://skills/convertigo-legacy-cli"
+    ? { result: { contents: [{ uri: params.uri, mimeType: "text/markdown", text: SKILL_TEXT }] } }
+    : { error: { code: -32002, message: "Resource not found: " + params.uri } };
+  const printed = await run(["skill"]);
+  assert.equal(printed.code, 0);
+  assert.equal(printed.stdout, SKILL_TEXT);
+  const dir = tmp("skills");
+  const installed = await run(["skill", "--install", dir]);
+  assert.equal(installed.code, 0);
+  assert.equal(installed.stdout.trim(), path.join(dir, "convertigo-legacy-cli", "SKILL.md"));
+  assert.equal(fs.readFileSync(path.join(dir, "convertigo-legacy-cli", "SKILL.md"), "utf8"), SKILL_TEXT);
+  const usage = await run(["help", "skill"]);
+  assert.equal(usage.code, 0);
+  assert.match(usage.stdout, /c8o skill \[--install <dir>\]/);
+  // an engine that serves another text there: nothing written, a protocol error
+  state.rpc["resources/read"] = () => ({ result: { contents: [{ uri: "x", text: "# Something else\n" }] } });
+  const other = tmp("skills");
+  const wrong = await run(["skill", "--install", other]);
+  assert.equal(wrong.code, 2);
+  assert.match(wrong.stderr, /serves no convertigo-legacy-cli skill/);
+  assert.ok(!fs.existsSync(path.join(other, "convertigo-legacy-cli")));
+  // an MCP without the skill (before 04/12): its refusal, exit 1
+  state.rpc["resources/read"] = params => ({ error: { code: -32002, message: "Resource not found: " + params.uri } });
+  const missing = await run(["skill"]);
+  assert.equal(missing.code, 1);
+  assert.match(missing.stderr, /Resource not found: convertigo:\/\/skills\/convertigo-legacy-cli/);
+});
+
+test("sub-agents are neither listed nor called", async () => {
+  const listed = await run(["tools"]);
+  assert.equal(listed.code, 0);
+  assert.match(listed.stdout, /requestable-execute/);
+  assert.doesNotMatch(listed.stdout, /subagent-run|browser-verify/);
+  for (const name of ["subagent-run", "browser-verify"]) {
+    const refused = await run([name, "task=prove the page"]);
+    assert.equal(refused.code, 1, name);
+    assert.match(refused.stderr, new RegExp("^" + name + ": no sub-agent with c8o\\. Build and prove the project yourself"));
+    assert.deepEqual(calls(name), []);
+    const help = await run(["help", name]);
+    assert.equal(help.code, 2, name);
+  }
 });

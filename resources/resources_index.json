@@ -3730,6 +3730,16 @@
     "parentUri": "convertigo://guides/yaml-editing"
   },
   {
+    "uri": "convertigo://skills/convertigo-legacy-cli",
+    "name": "Convertigo legacy CLI skill",
+    "title": "Convertigo legacy CLI skill (SKILL.md)",
+    "description": "The convertigo-legacy-cli skill of the c8o command: edit a legacy-format project as files, then check, sync, run and view it. c8o skill prints it or installs it.",
+    "mimeType": "text/markdown",
+    "file": "convertigo_legacy_cli_skill.md",
+    "profile": "yaml",
+    "legacyCliSkill": true
+  },
+  {
     "uri": "convertigo://guides/html-roundtrip",
     "name": "Convertigo NGX HTML Round-Trip",
     "description": "The html edit profile of a Tigo conversation, on a Convertigo 8.5 engine with the Ionic round-trip import: edit the generated html, scss and ts of NGX pages and shared components, then import them with project-reload(fromIonic). Summary with its drawers.",

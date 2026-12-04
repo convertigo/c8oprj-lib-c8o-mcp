@@ -160,6 +160,13 @@ function c8oReadResourceFile(entry) {
   if (!entry.file) {
     throw new Error("Resource entry has no file property");
   }
+  // the skill of the c8o command: its file with the yaml-editing guide put in (js/setup_common.js)
+  if (entry.legacyCliSkill === true) {
+    if (typeof C8O.setupCommon === "undefined" || typeof C8O.setupCommon.legacyCliSkillMarkdown !== "function") {
+      include("js/setup_common.js");
+    }
+    return C8O.setupCommon.legacyCliSkillMarkdown();
+  }
   var text = String(c8oReadCatalogFile("resources", entry.file));
   if (entry.expandGuidance === true) {
     text = text.replace(/\{\{GUIDANCE_VERSION\}\}/g, String(C8O.MCP_GUIDANCE_VERSION))

@@ -1,0 +1,64 @@
+---
+name: convertigo-legacy-cli
+description: Build or change a Convertigo project in the legacy YAML format (c8oProject.yaml, _c8oProject/**, js/**) as files on disk with the c8o command, without an MCP client. Use when the working directory is such a project and c8o is on the PATH, to check, sync, run and view it, read its guides and call the engine's reading and testing tools.
+---
+
+# Convertigo legacy projects with c8o
+
+The project files are authoritative: edit them with your file tools, and `c8o` checks them, loads them in the engine,
+runs and shows the project. No engine tool changes a project in this mode. `c8o help` lists the commands.
+
+## The loop
+
+1. Read (`rg`, `cat`) the file you change and the closest object of the same kind, then edit the files (the rules are
+   below).
+2. `c8o check` checks the changed files and loads nothing. `c8o sync` checks them, then loads the project in the
+   engine only if they pass.
+3. Read every line of the answer:
+   - `<file>: loaded`, then `<project>: reloaded.`: done.
+   - `<file>: REFUSED`, then `<file>:<line>: error <RULE>: <cause>` and `| <the line>`: nothing was loaded, and the
+     engine keeps the project of the last sync. Fix each line, then sync again.
+   - `failed`: the check passed but the engine did not load the project: fix what the answer says, then sync again.
+   - `unsaved`: the project has changes in memory that its files do not have; `c8o sync --force` lets the files win,
+     and those changes are lost.
+   - `unchanged`: no file changed since the last sync.
+   A `js/*.js` file alone needs no sync: a sequence includes it at each run.
+4. `c8o run <sequence> key=value key:=<json>` runs a sequence in the engine without a session: the payload as JSON on
+   stdout, notes on stderr. `c8o call <sequence> k=v` calls it over HTTP as the app does, in a session kept between
+   calls: sign in with the app's own sign-in sequence first, `--as <name>` for separate sessions, `--anonymous` for a
+   public sequence, and `c8o session end --as <name>` frees a licence session. Never guess passwords or create
+   accounts that were not asked for; if access fails, stop and report it.
+5. `c8o lint` lists the known build and run pitfalls of the project, each with its fix. `c8o view` prints the app's
+   viewer URL on its first line, then its compile errors: they point to generated files, so fix the YAML that
+   generates them, never the generated file. Check the page in the browser; `c8o session cookie --as <name>` gives
+   the cookies of a session for `addCookies`.
+
+Exit code: 0 ok, 1 refused or failed, 2 usage or connection error. Chain with `&&`; in a pipe, `set -o pipefail`.
+`--json` gives the whole answer.
+
+## Guides and tools
+
+- The guides name engine tools. With c8o:
+
+  | A guide says | Run |
+  | --- | --- |
+  | `project-reload` (its `status` and `errors[]`), `c8o_yaml_lint.py` | `c8o check`, then `c8o sync`: read their answer as above |
+  | `requestable-execute` | `c8o run` |
+  | `project-lint` | `c8o lint` |
+  | `mobile-builder-open`, `mobile-builder-build` | `c8o view`, `c8o build` |
+  | `palette-list`, `palette-describe` | `c8o palette [word] --target <qname>`, `c8o describe <class>` |
+
+- Another tool a guide names that reads (`databaseobject-tree-get`, `databaseobject-search`, `log-view`) runs as
+  `c8o <tool> key=value`; the project is added. `c8o tools [word]` lists them, `c8o help <tool>` gives their
+  arguments.
+- A tool that changes a project (`databaseobject-tree-apply`, a generator, `project-js-set`, `project-save`) does not
+  exist here: edit the files, then `c8o sync`. A specification that says "through the MCP" means through `c8o`.
+- No sub-agent in this mode (`subagent-run`, `browser-verify`): build and prove the project yourself.
+- `c8o guide` is the guide below with its drawers; `convertigo://guides/<path>` is `c8o guide <path>`
+  (`c8o guide yaml-editing/sequence`). `c8o guides [word]` lists the guides.
+
+## The rules of the files (guide yaml-editing)
+
+{{YAML_EDITING}}
+
+- Skill guidance version: `{{GUIDANCE_VERSION}}`.

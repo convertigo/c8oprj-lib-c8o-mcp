@@ -43,6 +43,8 @@ const COMMAND_USAGE = `  c8o check [path...]          check the project files (l
   c8o guide [name|uri]         a guide (default: yaml-editing, the rules of the files)
   c8o guides [word]            the guides; with a word, their sections (drawers) too, filtered
   c8o tools [word]             list the engine tools of this profile
+  c8o skill [--install <dir>]  the skill of this mode for an agent (convertigo-legacy-cli), printed, or written as
+                               <dir>/convertigo-legacy-cli/SKILL.md
   c8o version                  print the CLI version, then the engine's when one is configured (--version: the CLI)
   c8o help <command or tool>   usage of a local command or arguments of an engine tool
   c8o <tool> [k=v | k:=json]   call any tool of c8o tools; the project is added when the tool takes one`;
@@ -70,10 +72,15 @@ const COMMANDS = {
   guide: { pos: 1, kv: false },
   guides: { pos: 1, kv: false },
   tools: { pos: 1, kv: false },
+  skill: { pos: 0, flags: ["install"], kv: false },
   version: { pos: 0, kv: false },
   help: { pos: 1, kv: false },
 };
 const GENERIC = { pos: 0, flags: ["args"], kv: true };
+// No sub-agent with c8o for now (decision D6 of the study): they run outside the conversation and its c8o, so c8o
+// neither lists nor calls them.
+const NO_SUBAGENTS = new Set(["subagent-run", "browser-verify"]);
+const SKILL = "convertigo-legacy-cli";
 
 class Usage extends Error {}
 class Protocol extends Error {}
@@ -231,7 +238,8 @@ async function tools(cfg, fresh) {
   }
   const data = await rpc(cfg, "tools/list", {});
   if (data.error || !Array.isArray(data.result?.tools)) throw new Protocol("tools/list failed: " + (data.error?.message || "no list"));
-  const list = data.result.tools.map(t => ({ name: t.name, description: t.description || "", inputSchema: t.inputSchema }));
+  const list = data.result.tools.filter(t => !NO_SUBAGENTS.has(t.name))
+    .map(t => ({ name: t.name, description: t.description || "", inputSchema: t.inputSchema }));
   try {
     const file = join(privateDir(), name);
     const tmp = file + "." + process.pid;
@@ -745,7 +753,25 @@ async function main(argv) {
       else emit(process.stdout, bounded(schemaLines(t, t.inputSchema)));
       return 0;
     }
+    case "skill": {
+      // rendered by the engine (js/setup_common.js): the loop of c8o, then the rules of the guide yaml-editing
+      const data = await rpc(cfg, "resources/read", { uri: "convertigo://skills/" + SKILL });
+      if (failed(data)) { emit(process.stderr, texts(data).join("\n")); return 1; }
+      let text = (data.result?.contents || []).map(c => c.text || "").join("\n\n");
+      if (!new RegExp("^---\\r?\\nname: " + SKILL + "\\r?\\n").test(text)) throw new Protocol("The engine serves no " + SKILL + " skill.");
+      if (!text.endsWith("\n")) text += "\n";
+      if (!flags.install) { emit(process.stdout, text); return 0; }
+      const dir = join(flags.install, SKILL);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "SKILL.md"), text);
+      emit(process.stdout, join(dir, "SKILL.md"));
+      return 0;
+    }
     default: {
+      if (NO_SUBAGENTS.has(cmd)) {
+        emit(process.stderr, `${cmd}: no sub-agent with c8o. Build and prove the project yourself: c8o run, c8o call, c8o view, then the browser.`);
+        return 1;
+      }
       const t = await findTool(cfg, cmd);
       const args = Object.assign({}, flags.args || {}, kv);
       if (!t) {

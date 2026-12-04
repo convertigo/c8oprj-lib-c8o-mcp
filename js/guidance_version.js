@@ -47,7 +47,9 @@ C8O.guidance = C8O.guidance || {};
     ["js", "skill_package.js"],
     // The No Code skill and its drawers (named by its "> Drawer `x.md`" lines, read below): an installed copy of it
     // (_setupCodex, _setupClaude, the Agent Bridge) carries this version, so a change of it makes the copy stale.
-    ["resources", NOCODE_SKILL_FILE]
+    ["resources", NOCODE_SKILL_FILE],
+    // the skill of the c8o command (js/setup_common.js renders it): an installed copy carries this version
+    ["resources", "convertigo_legacy_cli_skill.md"]
   ];
 
   function mul32(a, b) {

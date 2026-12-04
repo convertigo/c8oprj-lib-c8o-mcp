@@ -24,6 +24,8 @@ C8O.setupCommon = C8O.setupCommon || {};
 (function () {
   var COMMON_SKILL_FILE = "convertigo_common_skill.md";
   var TASK_ROUTES_FILE = "convertigo_task_routes.json";
+  var LEGACY_CLI_SKILL_FILE = "convertigo_legacy_cli_skill.md";
+  var YAML_EDITING_GUIDE = "convertigo://guides/yaml-editing";
 
   function trim(value) {
     return value == null ? "" : String(value).replace(/^\s+|\s+$/g, "");
@@ -226,6 +228,29 @@ C8O.setupCommon = C8O.setupCommon || {};
       }
     }
     return files;
+  };
+
+  // The skill of the c8o command for a legacy-format project edited as files (cli/c8o.mjs, the yaml edit profile): the
+  // loop and the commands of resources/convertigo_legacy_cli_skill.md, then the summary of the yaml-editing guide (the
+  // rules of the files) put in here, so that the skill and the guide never say two things. Served as the MCP resource
+  // convertigo://skills/convertigo-legacy-cli, listed in the yaml profile only (c8o skill reads it).
+  C8O.setupCommon.legacyCliSkillMarkdown = function () {
+    var index = JSON.parse(C8O.setupCommon.readProjectFile("resources", "resources_index.json"));
+    var guide = null;
+    for (var i = 0; i < index.length && !guide; i++) {
+      if (index[i] && index[i].uri === YAML_EDITING_GUIDE && trim(index[i].file).length) {
+        guide = index[i];
+      }
+    }
+    if (!guide) {
+      throw new Error("No " + YAML_EDITING_GUIDE + " guide in resources_index.json.");
+    }
+    // its title is the section's; its own sections go one level down
+    var rules = trim(C8O.setupCommon.readProjectFile("resources", guide.file).replace(/^# [^\n]*\n/, "")).replace(/^## /gm, "### ");
+    var text = C8O.setupCommon.readProjectFile("resources", LEGACY_CLI_SKILL_FILE).replace(/\{\{([A-Z_]+)\}\}/g, function (match, key) {
+      return key === "YAML_EDITING" ? rules : key === "GUIDANCE_VERSION" ? String(C8O.MCP_GUIDANCE_VERSION) : match;
+    });
+    return text.replace(/\s+$/, "") + "\n";
   };
 
   C8O.setupCommon.copyResourceSkills = function (skillsDir, harnessId, dryRun, writeManagedFile) {

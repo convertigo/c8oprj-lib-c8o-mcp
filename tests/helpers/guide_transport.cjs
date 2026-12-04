@@ -28,7 +28,10 @@ function resources(readProjectFile = read) {
   const sandbox = {
     C8O: { util: { toTrimmedString: v => String(v || '').trim() }, project: {},
       MCP_GUIDANCE_VERSION: '2026-09-18.skill-layers.0123456789abcdef' },
-    include() {},
+    // js/setup_common.js renders the skill of the c8o command (resources.js includes it for that resource only)
+    include(file) {
+      if (file === 'js/setup_common.js') vm.runInContext(readProjectFile(file).replace(/^include\([^\n]+\);\s*$/gm, ''), sandbox);
+    },
     c8oReadCatalogFile: (folder, file) => readProjectFile(folder + '/' + file),
     c8oLoadCatalogIndex: (folder, file, opts) => JSON.parse(readProjectFile(folder + '/' + file)).map(opts.normalize),
     c8oFindCatalogEntry: (entries, key, value) => entries.find(e => String(e[key]).toLowerCase() === String(value).toLowerCase())
