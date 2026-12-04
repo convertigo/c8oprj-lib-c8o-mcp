@@ -84,13 +84,13 @@ test('the header is read case-insensitively, trimmed, and only yaml and html are
   assert.equal(sandbox.C8O.editProfile.current(), '');
 });
 
-test('yaml takes away every writer of the constructor lock but project-reload and mobile-builder-build, and project-delete', () => {
+test('yaml takes away every writer of the constructor lock but project-reload, project-source-sync and mobile-builder-build, and project-delete', () => {
   const source = read('js/subagents.js');
   const list = source.slice(source.indexOf('api.WRITE_SEQUENCES'));
   const writers = list.slice(list.indexOf('{'), list.indexOf('}') + 1).match(/tools_[a-z_]+/g);
   assert.ok(writers.length > 10);
   const policy = loadPolicy({ 'X-Convertigo-Edit-Profile': 'yaml' });
-  const kept = ['tools_project_reload', 'tools_mobile_builder_build', 'tools_batch_call'];
+  const kept = ['tools_project_reload', 'tools_project_source_sync', 'tools_mobile_builder_build', 'tools_batch_call'];
   for (const sequence of writers) {
     if (kept.indexOf(sequence) >= 0) {
       assert.equal(policy.lists(sequence), true, sequence);

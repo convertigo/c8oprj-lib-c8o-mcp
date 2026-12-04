@@ -1,0 +1,51 @@
+accessibility: Private
+comment: |
+  Check the edited files of a project, then reload it
+  The sources mode of a legacy-format project (the yaml edit profile): after editing c8oProject.yaml, _c8oProject/** or js/** with your file tools, one call checks every file and reloads the project only if they pass. Each error names its file:line: a line the engine cannot read, a missing 🗏 file, a class or a parent the engine refuses, a name or a priority used twice, a broken reference or step source, a value of the wrong type. Those faults otherwise unload the project or reload it different from the files without an error. Nothing is reloaded while one remains, nor when the project has changes in memory not saved (force=true lets the files win). dryRun=true checks only.
+↓IncludeHelpers [steps.SimpleStep-1825000000001]: 
+  comment: Load shared database helpers
+  expression: |
+    'include("js/databaseobject.js");
+    include("js/yaml_line_check.js");
+    include("js/project_source_sync.js");'
+↓Run [steps.SimpleStep-1825000000002]: 
+  comment: Check the files, reload if they pass
+  expression: |
+    'var sourceSyncName = C8O.util.toTrimmedString(project);
+    var sourceSyncResult;
+    var sourceSyncDryRun = typeof dryRun !== "undefined" && C8O.util.toBoolean(dryRun, false) === true;
+    /* a check of the MCP project itself changes nothing: only its reload is forbidden */
+    if (!sourceSyncDryRun && context && context.project && sourceSyncName === String(context.project.getName())) {
+      sourceSyncResult = { project: sourceSyncName, status: "forbidden", reloaded: false, errors: [], warnings: [], message: "Reloading the active MCP server project is forbidden because it unloads the running endpoint." };
+    } else {
+      sourceSyncResult = C8O.projectSourceSync.run(sourceSyncName, {
+        dryRun: sourceSyncDryRun,
+        force: typeof force !== "undefined" && C8O.util.toBoolean(force, false) === true,
+        state: C8O.projectSourceSync.servletState(context)
+      });
+    }'
+↓result [steps.JsonToXmlStep-1825000000003]: 
+  jsonObject: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: JS
+        - →→: sourceSyncResult
+  key: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: PLAIN
+        - →→: result
+↓project [variables.RequestableVariable-1825000000004]: 
+  comment: Project technical name (project-list gives them).
+  description: Project technical name (project-list gives them).
+  value: ''
+↓dryRun [variables.RequestableVariable-1825000000005]: 
+  comment: true checks the files and reloads nothing.
+  description: true checks the files and reloads nothing.
+  value: false
+↓force [variables.RequestableVariable-1825000000006]: 
+  comment: true reloads even when the project has changes in memory not saved to its files (they are lost), and checks even when no file changed.
+  description: true reloads even when the project has changes in memory not saved to its files (they are lost), and checks even when no file changed.
+  value: false

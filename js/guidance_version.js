@@ -234,6 +234,7 @@ C8O.guidance = C8O.guidance || {};
       "project-delete": true,
       "project-js-set": true,
       "project-reload": true,
+      "project-source-sync": true,
       "project-save": true,
       "requestable-stub-set": true,
       "scheduler-apply": true,

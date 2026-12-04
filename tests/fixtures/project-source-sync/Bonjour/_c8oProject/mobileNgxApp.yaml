@@ -1,0 +1,87 @@
+componentScriptContent: 
+  - xmlizable: 
+    - ↑classname: com.twinsoft.convertigo.beans.common.FormatedContent
+    - com.twinsoft.convertigo.beans.common.FormatedContent: 
+      →: |
+        '/*Begin_c8o_AppImport*/
+        /*End_c8o_AppImport*/
+        /*Begin_c8o_AppDeclaration*/
+        	/*End_c8o_AppDeclaration*/
+        /*Begin_c8o_AppSettings*/
+                /*End_c8o_AppSettings*/
+        /*Begin_c8o_AppConstructor*/
+        		/*End_c8o_AppConstructor*/
+        /*Begin_c8o_AppInitialization*/
+                        
+                        /* Uncomment the following lines to enable the custom status bar color. */
+                        // statusBar.overlaysWebView(false);
+                        // statusBar.backgroundColorByHexString("#000000");
+                        // statusBar.styleBlackOpaque();
+                        
+        				/* Uncomment the following lines to enable the Service Worker Update. */
+        				/*let updates = this.getInstance(SwUpdate);
+        				let alertCtrl = this.getInstance(AlertController);
+        				let fu = ()=>{
+        				   this.c8o.log._debug("[SW] checking for updates each 60000 ms")
+        				   updates.checkForUpdate()
+        				  .then((res)=>{
+        					  this.c8o.log._debug("[SW] updates checked")
+        				  })
+        				  .catch((e)=>{
+        					  this.c8o.log._error("[SW] updates error")
+        					  console.log(JSON.stringify(e));
+        				  });
+        				}
+        				fu()
+        				setInterval(fu, 60000)
+        				
+        				updates.available.subscribe(event => {
+        				   this.c8o.log._debug("[SW] update available");
+        				   this.c8o.log._debug("new version is "+ event.current);
+        				   const prompt = alertCtrl.create({
+        					  title: "Convertigo Update Service",
+        					  message: "A new version is available for for your app.",
+        					  buttons: [
+        					  {
+        						 text: "Restart app",
+        						 handler: data => {
+        							 this.c8o.log._debug("update available we will reload app");
+        							 updates.activateUpdate().then(() => document.location.reload());
+        						 }
+        					  }
+        					 ]
+        				   });
+        				   prompt.present();
+        				});*/
+        			/*End_c8o_AppInitialization*/
+        /*Begin_c8o_AppFunction*/
+        	/*End_c8o_AppFunction*/
+        '
+tplProjectName: mobilebuilder_tpl_8_4_0_ngx
+↓Menu [ngx.components.UIDynamicMenu-1500890597895]: 🗏 mobileMenus/Menu.yaml
+↓Page [ngx.components.PageComponent-1500538678074]: 🗏 mobilePages/Page.yaml
+↓AppEvent [ngx.components.UIAppEvent-1770984391407]: 
+  appEvent: onAppInit
+  comment: Initializes global app state when the application starts
+  ↓GetTheme [ngx.components.UIDynamicAction-1770984391410]: 
+    beanData: |
+      '{
+       "ionBean": "GetThemeAction",
+       "applyTheme": "plain:true",
+       "emitResizeWhenApply": "plain:true"
+      }'
+    comment: Restores and applies the persisted theme preference
+  ↓SetLanguage [ngx.components.UIDynamicAction-1770984391413]: 
+    beanData: |
+      '{
+       "ionBean": "SetLanguageAction",
+       "language": "script:null",
+       "storageKey": "plain:c8o-lang",
+       "globalProperty": "plain:currentLanguage"
+      }'
+    comment: Restores and applies the persisted language preference
+↓AppGuard [ngx.components.UIAppGuard-1770993550818]: 
+  comment: Central guard used to validate page navigation
+  ↓AuthorizePages [ngx.components.UIDynamicAction-1770993550817]: 
+    beanData: '{"ionBean":"AuthorizePagesAction"}'
+    comment: Applies page authorization rules before route access

@@ -717,6 +717,7 @@ if (typeof C8O === "undefined") {
     // a save or a reload changes no object, the production build writes generated files only
     tools_project_save: nothing,
     tools_project_reload: nothing,
+    tools_project_source_sync: nothing,
     tools_mobile_builder_build: nothing,
     // a verifier report is a proof; the writes of a constructor go through this MCP under the conversation of the caller
     tools_subagent_run: subagentRun,

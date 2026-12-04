@@ -19,8 +19,8 @@ C8O.editProfile = (function () {
   api.YAML_GUIDE = "convertigo://guides/yaml-editing";
   api.HTML_GUIDE = "convertigo://guides/html-roundtrip";
 
-  // What the yaml profile takes away: the writers of js/subagents.js WRITE_SEQUENCES but project-reload and
-  // mobile-builder-build, and project-delete. batch-call, requestable-execute and subagent-run are refused for what
+  // What the yaml profile takes away: the writers of js/subagents.js WRITE_SEQUENCES but project-reload,
+  // project-source-sync and mobile-builder-build, and project-delete. batch-call, requestable-execute and subagent-run are refused for what
   // they would change (refused below).
   api.YAML_REFUSED = {
     tools_databaseobject_tree_apply: "databaseobject-tree-apply",

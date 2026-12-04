@@ -54,6 +54,8 @@ C8O.studioWriteConfirm = C8O.studioWriteConfirm || {};
     tools_project_delete: "project-delete",
     // discards the changes not saved yet, and loads what was written in the project's files
     tools_project_reload: "project-reload",
+    // checks the edited files of the project, then loads them like project-reload
+    tools_project_source_sync: "project-source-sync",
     // the production build: overwrites DisplayObjects/mobile, what a deployed project serves
     tools_mobile_builder_build: "mobile-builder-build",
     tools_marketplace_import: "marketplace-import",
@@ -343,6 +345,7 @@ C8O.studioWriteConfirm = C8O.studioWriteConfirm || {};
       case "tools_project_delete":
         return { action: "delete_project", project: project, detail: truthy(args.deleteCar) ? "car" : "" };
       case "tools_project_reload":
+      case "tools_project_source_sync":
         return { action: "reload", project: project };
       case "tools_mobile_builder_build":
         return { action: "build", project: project };

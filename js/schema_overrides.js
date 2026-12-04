@@ -3940,6 +3940,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     tools_project_save: true,
     tools_project_delete: true,
     tools_project_reload: true,
+    tools_project_source_sync: true,
     tools_mobile_builder_build: true,
     tools_marketplace_import: true,
     tools_scheduler_apply: true,

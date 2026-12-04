@@ -1,0 +1,238 @@
+'use strict';
+// js/project_source_sync.js: the check of project-source-sync on the files of a legacy-format project. The fixture is
+// the Bonjour exercise project (its NGX application trimmed of its themes); the faults are the twelve of the reload
+// survey of 04/12 (8.5.0 build 31124 and 8.4.7 build 30129), where the engine unloaded the project (1-4, 12) or
+// reloaded it different from its files without an error (5, 7, 8, 9, 11). The engine's knowledge (classes,
+// properties, parents) is a stand-in built from the fixture: the real one is proven on an engine.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const root = path.resolve(__dirname, '..', '..');
+const fixture = path.join(root, 'tests', 'fixtures', 'project-source-sync', 'Bonjour');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+
+function load() {
+  const sandbox = {};
+  vm.runInNewContext(read('js/yaml_line_check.js'), sandbox);
+  vm.runInNewContext(read('js/project_source_sync.js'), sandbox);
+  return sandbox.C8O;
+}
+
+// The fixture's files: {relativePath: text}, c8oProject.yaml under its real name.
+function baseFiles() {
+  const files = {};
+  const walk = (dir, relative) => {
+    for (const name of fs.readdirSync(dir).sort()) {
+      const full = path.join(dir, name);
+      if (fs.statSync(full).isDirectory()) {
+        walk(full, relative + name + '/');
+      } else {
+        files[(relative + name).replace(/\.fixture$/, '')] = fs.readFileSync(full, 'utf8');
+      }
+    }
+  };
+  walk(fixture, '');
+  return files;
+}
+
+const TYPES = { contextTimeout: 'java.lang.Integer', httpSessionTimeout: 'java.lang.Integer', port: 'java.lang.Integer', https: 'java.lang.Boolean' };
+
+// The engine stand-in: the classes and properties the base uses (plus steps.SimpleStep), a SimpleStep refused under
+// a transaction.
+function envFrom(C8O, files) {
+  const parsed = C8O.projectSourceSync.parseProject(rel => (rel in files ? files[rel] : null));
+  const classes = { 'steps.SimpleStep': { props: { comment: 'java.lang.String', expression: 'java.lang.String' } } };
+  const walk = bean => {
+    const info = classes[bean.cls] || (classes[bean.cls] = { props: {} });
+    for (const name of Object.keys(bean.props)) {
+      info.props[name] = TYPES[name] || 'java.lang.String';
+    }
+    bean.children.forEach(walk);
+  };
+  walk(parsed.project);
+  return current => ({
+    classInfo: cls => classes[cls] || null,
+    accepts: (parent, child) => (child === 'steps.SimpleStep' && /^transactions\./.test(parent) ? false : true),
+    requestableExists: () => null,
+    yamlFiles: () => Object.keys(current).filter(rel => rel.startsWith('_c8oProject/') && rel.endsWith('.yaml')).sort()
+  });
+}
+
+// The whole check of the tool on files: the line grammar, then the rules ({errors, warnings}).
+function checkFiles(C8O, files, env) {
+  const errors = [];
+  for (const rel of Object.keys(files).filter(r => r === 'c8oProject.yaml' || (r.startsWith('_c8oProject/') && r.endsWith('.yaml'))).sort()) {
+    const exists = relative => ('_c8oProject/' + relative) in files;
+    for (const e of C8O.yamlLineCheck.checkText(files[rel], exists)) {
+      errors.push({ rule: 'SRC-LINE', file: rel, line: e.line, message: e.message });
+    }
+  }
+  const warnings = [];
+  const parsed = C8O.projectSourceSync.parseProject(rel => (rel in files ? files[rel] : null));
+  for (const issue of C8O.projectSourceSync.check(parsed, env(files))) {
+    // as run() does: the line grammar already names a missing 🗏 file
+    if (issue.rule === 'SRC-MISSING-FILE' && errors.some(e => e.file === issue.file && e.line === issue.line)) {
+      continue;
+    }
+    (issue.severity === 'error' ? errors : warnings).push(issue);
+  }
+  return { errors, warnings };
+}
+
+const SEQ = '_c8oProject/sequences/chercher.yaml';
+const L_CALL = '↓CallGetUser [steps.TransactionStep-1796331493065]: ';
+const L_COMMENT = '  comment: Appelle la transaction getUser avec le numero saisi';
+
+function withChange(files, rel, before, after) {
+  assert.ok(files[rel].includes(before), `${rel} has ${before}`);
+  return { ...files, [rel]: files[rel].replace(before, after) };
+}
+
+const FAULTS = [
+  ['1 trailing space lost', f => withChange(f, SEQ, L_CALL + '\n', L_CALL.trimEnd() + '\n'), { rule: 'SRC-LINE', file: SEQ, line: 2 }],
+  ['2 tab', f => withChange(f, SEQ, L_COMMENT, '\t' + L_COMMENT.trimStart()), { rule: 'SRC-LINE', file: SEQ, line: 3 }],
+  ['3 blank line', f => withChange(f, SEQ, L_CALL + '\n', L_CALL + '\n\n'), { rule: 'SRC-LINE', file: SEQ, line: 3 }],
+  ['4 missing 🗏 file', f => { const g = { ...f }; delete g[SEQ]; return g; }, { rule: 'SRC-LINE', file: 'c8oProject.yaml', line: 10 }],
+  ['5 unknown class', f => withChange(f, SEQ, '[steps.TransactionStep-', '[steps.TransactionStepX-'), { rule: 'SRC-UNKNOWN-CLASS', file: SEQ, line: 2 }],
+  ['7 duplicate priority', f => withChange(f, SEQ, '[steps.XMLCopyStep-1796331518537]', '[steps.XMLCopyStep-1796331493065]'), { rule: 'SRC-DUPLICATE-PRIORITY', file: SEQ, line: 7 }],
+  ['8 duplicate name', f => withChange(f, SEQ, '↓ExtractUser [', '↓CallGetUser ['), { rule: 'SRC-DUPLICATE-NAME', file: SEQ, line: 7 }],
+  ['9 broken reference', f => withChange(f, SEQ, 'sourceTransaction: Bonjour.jsonplaceholder.getUser', 'sourceTransaction: Bonjour.jsonplaceholder.getUserX'), { rule: 'SRC-BROKEN-REFERENCE', file: SEQ, line: 4 }],
+  ['11 unreadable number', f => withChange(f, 'c8oProject.yaml', 'contextTimeout: 59', 'contextTimeout: abc'), { rule: 'SRC-BAD-NUMBER', file: 'c8oProject.yaml', line: 4 }],
+  ['12 child of the wrong type', f => withChange(f, '_c8oProject/connectors/jsonplaceholder.yaml', '↓numero [variables.RequestableHttpVariable-', '↓numero [steps.SimpleStep-'), { rule: 'SRC-WRONG-PARENT', file: '_c8oProject/connectors/jsonplaceholder.yaml', line: 9 }],
+  ['broken step source', f => withChange(f, SEQ, '- ↑value: 1796331493065', '- ↑value: 1796331493099'), { rule: 'SRC-BROKEN-SOURCE', file: SEQ, line: 14 }]
+];
+
+test('the base project passes, with every bean and its lines', () => {
+  const C8O = load();
+  const files = baseFiles();
+  const env = envFrom(C8O, files);
+  const parsed = C8O.projectSourceSync.parseProject(rel => (rel in files ? files[rel] : null));
+  assert.equal(parsed.project.name, 'Bonjour');
+  assert.equal(parsed.version, '8.4.0.m006');
+  const sequence = parsed.project.children.find(c => c.name === 'chercher');
+  assert.equal(sequence.file, 'c8oProject.yaml');
+  assert.equal(sequence.line, 10);
+  assert.deepEqual(JSON.parse(JSON.stringify(sequence.children.map(c => [c.name, c.cls, c.priority, c.file, c.line]))), [
+    ['CallGetUser', 'steps.TransactionStep', '1796331493065', SEQ, 2],
+    ['ExtractUser', 'steps.XMLCopyStep', '1796331518537', SEQ, 7],
+    ['numero', 'variables.RequestableVariable', '1796331452796', SEQ, 17]
+  ]);
+  assert.equal(parsed.project.props.contextTimeout.value, '59');
+  assert.equal(parsed.project.props.contextTimeout.line, 4);
+  const { errors, warnings } = checkFiles(C8O, files, env);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(warnings, []);
+});
+
+for (const [title, apply, expected] of FAULTS) {
+  test(`fault ${title}: refused with its file and line`, () => {
+    const C8O = load();
+    const base = baseFiles();
+    const env = envFrom(C8O, base);
+    const { errors } = checkFiles(C8O, apply(base), env);
+    assert.ok(errors.length > 0, 'an error');
+    assert.deepEqual({ rule: errors[0].rule, file: errors[0].file, line: errors[0].line }, expected, JSON.stringify(errors, null, 1));
+  });
+}
+
+test('fault 2 tab: the line error only, no property read from it', () => {
+  const C8O = load();
+  const base = baseFiles();
+  const env = envFrom(C8O, base);
+  const { errors, warnings } = checkFiles(C8O, withChange(base, SEQ, L_COMMENT, '\t' + L_COMMENT.trimStart()), env);
+  assert.deepEqual(errors.map(e => [e.rule, e.line]), [['SRC-LINE', 3]]);
+  assert.deepEqual(warnings, []);
+});
+
+test('fault 6 unknown property: a warning, nothing refused', () => {
+  const C8O = load();
+  const base = baseFiles();
+  const env = envFrom(C8O, base);
+  const { errors, warnings } = checkFiles(C8O, withChange(base, SEQ, L_CALL + '\n', L_CALL + '\n  fooBarBaz: 1\n'), env);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(warnings.map(w => [w.rule, w.file, w.line]), [['SRC-UNKNOWN-PROPERTY', SEQ, 3]]);
+});
+
+test('fault 10 quote not doubled in a | block: read as written, as the engine does', () => {
+  const C8O = load();
+  const base = baseFiles();
+  const env = envFrom(C8O, base);
+  const { errors, warnings } = checkFiles(C8O, withChange(base, '_c8oProject/mobilePages/Page.yaml', '"Justify": "plain:start"', '"Justify": "plain:l\'start"'), env);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(warnings, []);
+});
+
+test('fault 12 also warns on the property its new class does not have', () => {
+  const C8O = load();
+  const base = baseFiles();
+  const env = envFrom(C8O, base);
+  const { warnings } = checkFiles(C8O, withChange(base, '_c8oProject/connectors/jsonplaceholder.yaml', '↓numero [variables.RequestableHttpVariable-', '↓numero [steps.SimpleStep-'), env);
+  assert.deepEqual(warnings.map(w => [w.rule, w.line]), [['SRC-UNKNOWN-PROPERTY', 11]]);
+});
+
+test('a .yaml file nothing references is a warning', () => {
+  const C8O = load();
+  const base = baseFiles();
+  const env = envFrom(C8O, base);
+  const { errors, warnings } = checkFiles(C8O, { ...base, '_c8oProject/sequences/oublie.yaml': 'comment: forgotten\n' }, env);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(warnings.map(w => [w.rule, w.file]), [['SRC-ORPHAN-FILE', '_c8oProject/sequences/oublie.yaml']]);
+});
+
+test('a name is unique per kind: a step and a variable may share one', () => {
+  const C8O = load();
+  const base = baseFiles();
+  const env = envFrom(C8O, base);
+  const { errors } = checkFiles(C8O, withChange(base, SEQ, '↓ExtractUser [', '↓numero ['), env);
+  assert.deepEqual(errors, []);
+});
+
+test('a value with a ${symbol} or quotes is read as the engine reads it', () => {
+  const C8O = load();
+  const base = baseFiles();
+  const env = envFrom(C8O, base);
+  assert.deepEqual(checkFiles(C8O, withChange(base, 'c8oProject.yaml', 'contextTimeout: 59', 'contextTimeout: ${timeout=59}'), env).errors, []);
+  assert.deepEqual(checkFiles(C8O, withChange(base, 'c8oProject.yaml', 'contextTimeout: 59', "contextTimeout: '59'"), env).errors, []);
+  assert.equal(checkFiles(C8O, withChange(base, '_c8oProject/connectors/jsonplaceholder.yaml', 'https: true', 'https: yes'), env).errors[0].rule, 'SRC-BAD-BOOLEAN');
+});
+
+test('a broken reference the loaded project already has is a warning: a placeholder set at run time, an old call', () => {
+  const C8O = load();
+  const base = baseFiles();
+  const env = envFrom(C8O, base);
+  const changed = withChange(base, SEQ, 'sourceTransaction: Bonjour.jsonplaceholder.getUser', 'sourceTransaction: Bonjour.jsonplaceholder.getUserX');
+  const loadedWithIt = files => ({ ...env(files), memoryProperty: (qname, prop) => (qname === 'Bonjour.chercher.CallGetUser' && prop === 'sourceTransaction' ? 'Bonjour.jsonplaceholder.getUserX' : null) });
+  const { errors, warnings } = checkFiles(C8O, changed, loadedWithIt);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(warnings.map(w => [w.rule, w.line]), [['SRC-BROKEN-REFERENCE', 4]]);
+  const loadedWithout = files => ({ ...env(files), memoryProperty: () => 'Bonjour.jsonplaceholder.getUser' });
+  assert.equal(checkFiles(C8O, changed, loadedWithout).errors[0].rule, 'SRC-BROKEN-REFERENCE');
+});
+
+test('a priority used twice outside the steps is a warning: test cases copied with their priority are common', () => {
+  const C8O = load();
+  const base = baseFiles();
+  const env = envFrom(C8O, base);
+  const { errors, warnings } = checkFiles(C8O, withChange(base, SEQ, '[variables.RequestableVariable-1796331452796]', '[variables.RequestableVariable-1796331493065]'), env);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(warnings.map(w => [w.rule, w.line]), [['SRC-DUPLICATE-PRIORITY', 17]]);
+});
+
+test('compare names the changed, added and removed files', () => {
+  const C8O = load();
+  const out = C8O.projectSourceSync.compare({ a: '1', b: '2', c: '3' }, { a: '1', b: '9', d: '4' });
+  assert.deepEqual(JSON.parse(JSON.stringify(out)), { changed: ['b'], added: ['d'], removed: ['c'] });
+  assert.deepEqual(JSON.parse(JSON.stringify(C8O.projectSourceSync.compare(null, { a: '1' }))), { changed: [], added: ['a'], removed: [] });
+});
+
+test('the sequence runs the check, never on the MCP project itself, and is listed in the project', () => {
+  const sequence = read('_c8oProject/sequences/tools_project_source_sync.yaml');
+  assert.match(sequence, /include\("js\/yaml_line_check\.js"\);\n\s+include\("js\/project_source_sync\.js"\);/);
+  assert.match(sequence, /C8O\.projectSourceSync\.run\(sourceSyncName, \{/);
+  assert.match(sequence, /status: "forbidden"/);
+  assert.match(sequence, /if \(!sourceSyncDryRun && context && context\.project && sourceSyncName === String\(context\.project\.getName\(\)\)\) \{/);
+  assert.match(read('c8oProject.yaml'), /↓tools_project_source_sync \[sequences\.GenericSequence\]: 🗏 sequences\/tools_project_source_sync\.yaml\n/);
+});

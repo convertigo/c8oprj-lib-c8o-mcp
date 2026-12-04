@@ -1,0 +1,763 @@
+// project-source-sync: the sources mode of a legacy-format project. The agent edits c8oProject.yaml, _c8oProject/**
+// and js/** with its own file tools (the yaml edit profile, js/edit_profile.js), then one call checks the files and,
+// if they pass, reloads the project. The check does not instantiate any bean (Project.add(UrlMapper) would replace
+// the live REST mapper, DatabaseObject.read leaves data on the HTTP thread, some setParent write in the project
+// folder): it reads the files with their line numbers and compares them with what the engine knows.
+//
+// Why a check before the reload (measured on 8.5.0 build 31124 and 8.4.7 build 30129, Bonjour, 12 faults, 04/12):
+// - a line the engine cannot read, a missing 🗏 file or a child of the wrong type unloads the project, and the admin
+//   service still answers "reloaded" on 8.4.7 (on both versions for the wrong child): the cause is in the log only,
+//   never with its file and line;
+// - an unknown class (the bean and its children left out), a priority used twice, a name used twice (the second one
+//   renamed with a 1), a broken reference and an unreadable number (read as 0) reload without any error, the project
+//   in memory then differs from the files;
+// - an unknown property is skipped (a warning here).
+// The line grammar is js/yaml_line_check.js (project-reload in the yaml profile checks it too); the rules below are
+// what the engine accepts in silence.
+if (typeof C8O === "undefined") { var C8O = {}; }
+C8O.projectSourceSync = (function () {
+  var api = {};
+  var LINE = /^( *)(- )?(↑)?(→)?(↓)?(.*?): (🗏 )?(.*)$/;
+  // the engine's BeansDefaultValues.patternBeanName
+  var BEAN = /^(.*) \[(.*?)(?:-(.*))?\]$/;
+  var VALUE_LINE = /^( *)- ↑value: (.*)$/;
+  var STEP_PRIORITY = /^\d{10,}$/;
+  var INTEGER_TYPES = { "java.lang.Integer": [-2147483648, 2147483647], "java.lang.Long": null, "java.lang.Short": [-32768, 32767], "java.lang.Byte": [-128, 127] };
+  var DECIMAL_TYPES = { "java.lang.Double": true, "java.lang.Float": true };
+  api.MAX_ISSUES = 40;
+  api.STATE_ATTRIBUTE = "c8o.mcp.projectSourceSync.";
+
+  function lines(text) {
+    var all = String(text == null ? "" : text).split(/\r\n|\r|\n/);
+    if (all.length && all[all.length - 1] === "") {
+      all.pop();
+    }
+    return all;
+  }
+
+  function indentOf(line) {
+    var n = 0;
+    while (n < line.length && line.charAt(n) === " ") {
+      n++;
+    }
+    return n;
+  }
+
+  // The lines after line i that belong to it (indented deeper), up to `to`.
+  function entryEnd(all, i, to, indent) {
+    var j = i + 1;
+    while (j < to && all[j].length && indentOf(all[j]) > indent) {
+      j++;
+    }
+    return j;
+  }
+
+  function unquote(value) {
+    var v = String(value);
+    if (v.length >= 2 && v.charAt(0) === "'" && v.charAt(v.length - 1) === "'") {
+      return v.substring(1, v.length - 1).replace(/''/g, "'");
+    }
+    return v;
+  }
+
+  function clip(text) {
+    var t = String(text == null ? "" : text);
+    return t.length > 160 ? t.substring(0, 160) + "..." : t;
+  }
+
+  // The project as its files say it: {project, version, files, referenced, missing}. readFile(relativePath) gives the
+  // text of a file of the project folder, or null. Each bean: {name, cls, priority, file, line, text, props, children,
+  // parent, ref}; each property: {name, value, file, line, text, block, sub (the lines of a complex value)}.
+  api.parseProject = function (readFile) {
+    var parsed = { project: null, version: "", files: {}, referenced: {}, missing: [] };
+    var rootText = readFile("c8oProject.yaml");
+    if (rootText == null) {
+      return parsed;
+    }
+    var root = { name: "", cls: "", children: [], props: {}, file: "c8oProject.yaml", line: 0 };
+    var rootLines = lines(rootText);
+    parsed.files["c8oProject.yaml"] = rootLines;
+
+    var parseBody = function (all, file, from, to, indent, bean) {
+      var i = from;
+      while (i < to) {
+        var line = all[i];
+        var match = LINE.exec(line);
+        // a line the engine cannot read is js/yaml_line_check.js's (a tab before the key is not a property)
+        if (match === null || match[1].length !== indent || /^\s/.test(match[6])) {
+          i++;
+          continue;
+        }
+        var end = entryEnd(all, i, to, indent);
+        var key = match[6];
+        var value = match[8];
+        var beanKey = match[5] ? BEAN.exec(key) : null;
+        if (beanKey !== null) {
+          var child = {
+            name: beanKey[1], cls: beanKey[2], priority: beanKey[3] == null ? null : String(beanKey[3]),
+            file: file, line: i + 1, text: line, props: {}, children: [], parent: bean, ref: null
+          };
+          bean.children.push(child);
+          if (match[7]) {
+            var relative = "_c8oProject/" + String(value).trim();
+            child.ref = relative;
+            parsed.referenced[relative] = true;
+            var refText = parsed.files[relative] ? null : readFile(relative);
+            if (refText == null && !parsed.files[relative]) {
+              parsed.missing.push({ file: file, line: i + 1, path: relative, text: line });
+            } else {
+              var refLines = parsed.files[relative] || lines(refText);
+              parsed.files[relative] = refLines;
+              parseBody(refLines, relative, 0, refLines.length, 0, child);
+            }
+          } else {
+            parseBody(all, file, i + 1, end, indent + 2, child);
+          }
+        } else if (!match[2] && !match[3] && !match[4] && !match[5]) {
+          var prop = { name: key, value: value, file: file, line: i + 1, text: line, block: value === "|", sub: all.slice(i + 1, end) };
+          if (prop.block) {
+            var prefix = new Array(indent + 3).join(" ");
+            prop.value = prop.sub.map(function (l) { return l.indexOf(prefix) === 0 ? l.substring(prefix.length) : l; }).join("\n");
+          }
+          if (!Object.prototype.hasOwnProperty.call(bean.props, key)) {
+            bean.props[key] = prop;
+          }
+        } else if (match[3] && bean === root && key === "convertigo") {
+          parsed.version = String(value).trim();
+        }
+        i = end;
+      }
+    };
+    parseBody(rootLines, "c8oProject.yaml", 0, rootLines.length, 0, root);
+    parsed.project = root.children.length ? root.children[0] : null;
+    if (parsed.project) {
+      parsed.project.parent = null;
+    }
+    return parsed;
+  };
+
+  function packageOf(cls) {
+    var c = String(cls || "");
+    if (/^(ngx|mobile)\.components\./.test(c)) {
+      return c.substring(0, c.indexOf(".components.") + 11);
+    }
+    return c.indexOf(".") > 0 ? c.substring(0, c.indexOf(".")) : c;
+  }
+
+  function where(bean) {
+    var names = [];
+    for (var b = bean; b != null; b = b.parent) {
+      names.unshift(b.name);
+    }
+    return names.join(".");
+  }
+
+  function isSequence(bean) {
+    return /^sequences\./.test(String(bean.cls));
+  }
+
+  // The rules on the project's files: [{severity, rule, file, line, message, text}]. env (engine knowledge, null in a
+  // file-only check): classInfo(cls) -> {props: {name: type}} or null for a class the engine does not know;
+  // accepts(parentCls, childCls) -> true, false, or null when it cannot tell; requestableExists(qname) -> true, false
+  // or null; yamlFiles() -> the relative paths of the .yaml files under _c8oProject.
+  api.check = function (parsed, env) {
+    var issues = [];
+    var add = function (severity, rule, at, message) {
+      issues.push({ severity: severity, rule: rule, file: at.file, line: at.line, message: message, text: clip(at.text) });
+    };
+    var project = parsed.project;
+    if (!project) {
+      issues.push({ severity: "error", rule: "SRC-NO-PROJECT", file: "c8oProject.yaml", line: 1, message: "no '↓Name [core.Project]: ' bean in c8oProject.yaml", text: "" });
+      return issues;
+    }
+    var projectName = project.name;
+
+    // index of the beans, for the references
+    var connectors = {};
+    var sequences = {};
+    project.children.forEach(function (child) {
+      if (/^connectors\./.test(child.cls)) {
+        connectors[child.name] = child;
+      } else if (isSequence(child)) {
+        sequences[child.name] = child;
+      }
+    });
+    var hasTransaction = function (connectorName, transactionName) {
+      var connector = connectors[connectorName];
+      return !!connector && connector.children.some(function (t) { return /^transactions\./.test(t.cls) && t.name === transactionName; });
+    };
+    // a reference the loaded project already has (a placeholder whose target is set at run time, an old dead call):
+    // the reload keeps it as today, a warning; a new one is the edit's, an error
+    var referenceIssue = function (bean, prop, propName, message) {
+      var loaded = env && env.memoryProperty ? env.memoryProperty(where(bean), propName) : null;
+      if (loaded !== null && loaded === unquote(String(prop.value).trim())) {
+        add("warning", "SRC-BROKEN-REFERENCE", prop, message + " The loaded project already has it: left as it is.");
+      } else {
+        add("error", "SRC-BROKEN-REFERENCE", prop, message);
+      }
+    };
+    var resolve = function (qname, kind) {
+      var parts = String(qname).split(".");
+      if (parts[0] !== projectName) {
+        return env && env.requestableExists ? env.requestableExists(String(qname)) : null;
+      }
+      if (kind === "transaction") {
+        return parts.length === 3 && hasTransaction(parts[1], parts[2]);
+      }
+      return parts.length === 2 && !!sequences[parts[1]];
+    };
+
+    // the priorities: unique in a sequence (step sources name a step by its priority), among siblings elsewhere
+    var prioritySeen = [];
+    var priorityScope = function (scope) {
+      for (var s = 0; s < prioritySeen.length; s++) {
+        if (prioritySeen[s].scope === scope) {
+          return prioritySeen[s].seen;
+        }
+      }
+      var entry = { scope: scope, seen: {} };
+      prioritySeen.push(entry);
+      return entry.seen;
+    };
+
+    var stepPriorities = function (sequence) {
+      var found = {};
+      var walk = function (bean) {
+        bean.children.forEach(function (c) {
+          if (/^steps\./.test(c.cls) && c.priority != null) {
+            found[c.priority] = c;
+          }
+          walk(c);
+        });
+      };
+      walk(sequence);
+      return found;
+    };
+    var sequenceSteps = [];
+    var stepsOf = function (sequence) {
+      for (var s = 0; s < sequenceSteps.length; s++) {
+        if (sequenceSteps[s].sequence === sequence) {
+          return sequenceSteps[s].steps;
+        }
+      }
+      var entry = { sequence: sequence, steps: stepPriorities(sequence) };
+      sequenceSteps.push(entry);
+      return entry.steps;
+    };
+
+    var visit = function (bean, sequence) {
+      var info = null;
+      if (env && env.classInfo) {
+        info = env.classInfo(bean.cls);
+        if (info === null) {
+          add("error", "SRC-UNKNOWN-CLASS", bean, "unknown class com.twinsoft.convertigo.beans." + bean.cls + " for " + where(bean) +
+            ": the reload leaves this bean and its children out without an error. Use a class of palette-describe.");
+          return;
+        }
+        if (bean.parent && env.accepts) {
+          var accepted = env.accepts(bean.parent.cls, bean.cls);
+          if (accepted === false) {
+            add("error", "SRC-WRONG-PARENT", bean, bean.cls + " cannot be a child of " + bean.parent.cls + " (" + where(bean.parent) +
+              "): the reload fails and unloads the project. palette-describe names the parents of a class.");
+          }
+        }
+      }
+      Object.keys(bean.props).forEach(function (name) {
+        var prop = bean.props[name];
+        if (info) {
+          if (!Object.prototype.hasOwnProperty.call(info.props, name)) {
+            add("warning", "SRC-UNKNOWN-PROPERTY", prop, "unknown property '" + name + "' of " + bean.cls + " (" + where(bean) + "): the reload skips it.");
+            return;
+          }
+          var type = info.props[name];
+          var raw = String(prop.value).trim();
+          if (!prop.block && !prop.sub.length && raw.length && raw.indexOf("${") === -1) {
+            var value = unquote(raw);
+            if (Object.prototype.hasOwnProperty.call(INTEGER_TYPES, type)) {
+              var range = INTEGER_TYPES[type];
+              if (!/^-?\d+$/.test(value) || (range && (Number(value) < range[0] || Number(value) > range[1]))) {
+                add("error", "SRC-BAD-NUMBER", prop, "'" + name + "' of " + where(bean) + " is a whole number (" + type + "), not '" + clip(value) + "': the reload reads it as 0 without an error.");
+              }
+            } else if (DECIMAL_TYPES[type]) {
+              if (!/^-?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(value)) {
+                add("error", "SRC-BAD-NUMBER", prop, "'" + name + "' of " + where(bean) + " is a number (" + type + "), not '" + clip(value) + "': the reload reads it as 0 without an error.");
+              }
+            } else if (type === "java.lang.Boolean" && value !== "true" && value !== "false") {
+              add("error", "SRC-BAD-BOOLEAN", prop, "'" + name + "' of " + where(bean) + " is true or false, not '" + clip(value) + "'.");
+            }
+          }
+        }
+      });
+
+      // references
+      var sourceTransaction = bean.props.sourceTransaction;
+      if (sourceTransaction && /^steps\./.test(bean.cls)) {
+        var transaction = unquote(String(sourceTransaction.value).trim());
+        if (transaction.length && resolve(transaction, "transaction") === false) {
+          referenceIssue(bean, sourceTransaction, "sourceTransaction", where(bean) + " calls the transaction " + transaction + ", which does not exist: the reload keeps the step, which fails at run time.");
+        }
+      }
+      var sourceSequence = bean.props.sourceSequence;
+      if (sourceSequence && /^steps\./.test(bean.cls)) {
+        var called = unquote(String(sourceSequence.value).trim());
+        if (called.length && resolve(called, "sequence") === false) {
+          referenceIssue(bean, sourceSequence, "sourceSequence", where(bean) + " calls the sequence " + called + ", which does not exist: the reload keeps the step, which fails at run time.");
+        }
+      }
+      if (sequence && /^steps\./.test(bean.cls)) {
+        Object.keys(bean.props).forEach(function (name) {
+          var prop = bean.props[name];
+          for (var s = 0; s < prop.sub.length; s++) {
+            var first = VALUE_LINE.exec(prop.sub[s]);
+            if (first === null || !STEP_PRIORITY.test(unquote(first[2].trim()))) {
+              continue;
+            }
+            // the xpath: the next ↑value of the same XMLVector (its java.lang.String line between them)
+            var next = null;
+            for (var t = s + 1; t < prop.sub.length && t <= s + 3 && next === null; t++) {
+              var candidate = VALUE_LINE.exec(prop.sub[t]);
+              if (candidate !== null && candidate[1] === first[1]) {
+                next = candidate;
+              }
+            }
+            if (next === null) {
+              continue;
+            }
+            var xpath = unquote(next[2].trim());
+            if (!/^[./]/.test(xpath)) {
+              continue;
+            }
+            var priority = unquote(first[2].trim());
+            if (!stepsOf(sequence)[priority]) {
+              add("error", "SRC-BROKEN-SOURCE", { file: prop.file, line: prop.line + 1 + s, text: prop.sub[s] },
+                "'" + name + "' of " + where(bean) + " reads the step of priority " + priority + ", which is not a step of the sequence " + sequence.name +
+                ": the source is broken after the reload. A source names a step by its priority (the number after the class of its key).");
+            }
+          }
+        });
+      }
+
+      // the children: names unique per kind among siblings, priorities unique in a sequence or among siblings
+      var names = {};
+      var childSequence = sequence || (isSequence(bean) ? bean : null);
+      bean.children.forEach(function (child) {
+        var group = packageOf(child.cls) + "\u0000" + child.name;
+        if (Object.prototype.hasOwnProperty.call(names, group)) {
+          var first = names[group];
+          add("error", "SRC-DUPLICATE-NAME", child, "the name " + child.name + " is used twice under " + where(bean) + " (first at " + first.file + ":" + first.line +
+            "): the reload renames the second one " + child.name + "1 without an error.");
+        } else {
+          names[group] = child;
+        }
+        if (child.priority != null) {
+          // the steps of a sequence: a step source names its step by priority; other objects: among their siblings,
+          // a warning (the engine orders them, test cases copied with their priority are common)
+          var isStep = /^steps\./.test(child.cls) && childSequence !== null;
+          var seen = priorityScope(isStep ? childSequence : bean);
+          if (Object.prototype.hasOwnProperty.call(seen, child.priority)) {
+            var before = seen[child.priority];
+            add(isStep ? "error" : "warning", "SRC-DUPLICATE-PRIORITY", child, "the priority " + child.priority + " of " + where(child) + " is already the one of " + where(before) +
+              " (" + before.file + ":" + before.line + ")" + (isStep ? ": a step source naming this priority is ambiguous. Give it another number." : ": their order is ambiguous."));
+          } else {
+            seen[child.priority] = child;
+          }
+        }
+        visit(child, childSequence);
+      });
+    };
+    visit(project, null);
+
+    // the files: a 🗏 reference to a missing file (js/yaml_line_check.js names it too), a .yaml file nothing references
+    parsed.missing.forEach(function (m) {
+      add("error", "SRC-MISSING-FILE", m, "the file " + m.path + " does not exist: the reload fails and unloads the project.");
+    });
+    if (env && env.yamlFiles) {
+      env.yamlFiles().forEach(function (relative) {
+        if (!parsed.referenced[relative]) {
+          issues.push({ severity: "warning", rule: "SRC-ORPHAN-FILE", file: relative, line: 1,
+            message: "no 🗏 reference to " + relative + ": the reload ignores this file. Reference it from its parent bean, or remove it.", text: "" });
+        }
+      });
+    }
+    return issues;
+  };
+
+  // SHA-256 of each source file of the project (c8oProject.yaml, _c8oProject/**, js/**): {relativePath: hex}.
+  api.fingerprints = function (projectDir) {
+    var File = Packages.java.io.File;
+    var Files = Packages.java.nio.file.Files;
+    var MessageDigest = Packages.java.security.MessageDigest;
+    var dir = new File(String(projectDir));
+    var result = {};
+    var hash = function (file, relative) {
+      var digest = MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file.toPath()));
+      var hex = "";
+      for (var b = 0; b < digest.length; b++) {
+        hex += (((digest[b] & 0xff) | 0x100).toString(16)).substring(1);
+      }
+      result[relative] = hex;
+    };
+    var walk = function (folder, relative) {
+      var children = folder.listFiles();
+      for (var c = 0; children != null && c < children.length; c++) {
+        var child = children[c];
+        var name = String(child.getName());
+        if (Files.isSymbolicLink(child.toPath())) {
+          continue;
+        }
+        if (child.isDirectory()) {
+          walk(child, relative + name + "/");
+        } else if (child.isFile()) {
+          hash(child, relative + name);
+        }
+      }
+    };
+    var root = new File(dir, "c8oProject.yaml");
+    if (root.isFile()) {
+      hash(root, "c8oProject.yaml");
+    }
+    ["_c8oProject", "js"].forEach(function (sub) {
+      var folder = new File(dir, sub);
+      if (folder.isDirectory() && !Files.isSymbolicLink(folder.toPath())) {
+        walk(folder, sub + "/");
+      }
+    });
+    return result;
+  };
+
+  // The files that differ between two fingerprints: {changed, added, removed}, each sorted.
+  api.compare = function (before, after) {
+    var out = { changed: [], added: [], removed: [] };
+    before = before || {};
+    Object.keys(after).forEach(function (k) {
+      if (!Object.prototype.hasOwnProperty.call(before, k)) {
+        out.added.push(k);
+      } else if (before[k] !== after[k]) {
+        out.changed.push(k);
+      }
+    });
+    Object.keys(before).forEach(function (k) {
+      if (!Object.prototype.hasOwnProperty.call(after, k)) {
+        out.removed.push(k);
+      }
+    });
+    out.changed.sort();
+    out.added.sort();
+    out.removed.sort();
+    return out;
+  };
+
+  // The engine's knowledge, for check(): the default values of the beans (the classes and properties the reload
+  // knows, BeansDefaultValues) and the parents of the palette (dbo_explorer, DatabaseObjectsManager.checkParent).
+  // The UI components of NGX and mobile pages are not judged here (their rules need the instances).
+  api.engineEnv = function (projectDir) {
+    var Class = Packages.java.lang.Class;
+    var Engine = Packages.com.twinsoft.convertigo.engine.Engine;
+    var XMLUtils = Packages.com.twinsoft.convertigo.engine.util.XMLUtils;
+    var File = Packages.java.io.File;
+    var classes = null;
+    var loadDefaults = function () {
+      classes = {};
+      var stream = Class.forName("com.twinsoft.convertigo.beans.BeansDefaultValues").getResourceAsStream("/com/twinsoft/convertigo/beans/database_objects_default.xml");
+      try {
+        var document = XMLUtils.getDefaultDocumentBuilder().parse(stream);
+        var beans = document.getDocumentElement().getChildNodes();
+        for (var i = 0; i < beans.getLength(); i++) {
+          var bean = beans.item(i);
+          if (bean.getNodeType() !== 1 || !bean.hasAttribute("classname")) {
+            continue;
+          }
+          var cls = String(bean.getAttribute("classname")).replace(/^com\.twinsoft\.convertigo\.beans\./, "");
+          var info = classes[cls] || (classes[cls] = { props: {} });
+          var parts = bean.getChildNodes();
+          for (var p = 0; p < parts.getLength(); p++) {
+            var part = parts.item(p);
+            if (part.getNodeType() !== 1) {
+              continue;
+            }
+            if (String(part.getTagName()) === "property") {
+              var valueElement = null;
+              var values = part.getChildNodes();
+              for (var v = 0; v < values.getLength() && valueElement === null; v++) {
+                if (values.item(v).getNodeType() === 1) {
+                  valueElement = values.item(v);
+                }
+              }
+              info.props[String(part.getAttribute("name"))] = valueElement === null ? "" : String(valueElement.getTagName());
+            } else {
+              info.props[String(part.getTagName())] = "element";
+            }
+          }
+        }
+      } finally {
+        stream.close();
+      }
+    };
+    var palette = null;
+    var loadPalette = function () {
+      palette = [];
+      var manager = Engine.theApp.getDboExplorerManager();
+      var groups = manager.getGroups();
+      for (var g = 0; g < groups.size(); g++) {
+        var categories = groups.get(g).getCategories();
+        for (var c = 0; c < categories.size(); c++) {
+          var beansCategories = categories.get(c).getBeans();
+          for (var b = 0; b < beansCategories.size(); b++) {
+            var beans = beansCategories.get(b).getBeans();
+            for (var k = 0; k < beans.size(); k++) {
+              try {
+                palette.push({ bean: beans.get(k), cls: Class.forName(beans.get(k).getClassName()) });
+              } catch (_unknownPaletteClass) {
+                // a palette entry of a class this engine does not ship
+              }
+            }
+          }
+        }
+      }
+    };
+    var classOf = function (cls) {
+      try {
+        return Class.forName("com.twinsoft.convertigo.beans." + cls);
+      } catch (_unknown) {
+        return null;
+      }
+    };
+    return {
+      classInfo: function (cls) {
+        if (classes === null) {
+          loadDefaults();
+        }
+        return Object.prototype.hasOwnProperty.call(classes, cls) ? classes[cls] : null;
+      },
+      accepts: function (parentCls, childCls) {
+        if (/^(ngx|mobile)\.components\./.test(String(childCls)) || /^(ngx|mobile)\.components\./.test(String(parentCls))) {
+          return null;
+        }
+        var parentClass = classOf(parentCls);
+        var childClass = classOf(childCls);
+        if (parentClass === null || childClass === null) {
+          return null;
+        }
+        if (palette === null) {
+          try {
+            loadPalette();
+          } catch (_noPalette) {
+            palette = [];
+          }
+        }
+        var candidates = 0;
+        for (var i = 0; i < palette.length; i++) {
+          if (!childClass.isAssignableFrom(palette[i].cls)) {
+            continue;
+          }
+          candidates++;
+          if (Packages.com.twinsoft.convertigo.engine.DatabaseObjectsManager.checkParent(parentClass, palette[i].bean)) {
+            return true;
+          }
+        }
+        return candidates ? false : null;
+      },
+      // a property of an object of a loaded project, by its QName (null when the project is not loaded or has no
+      // such object): never loads a project
+      memoryProperty: function (qname, propName) {
+        try {
+          var parts = String(qname).split(".");
+          var dbo = C8O.dbo && C8O.dbo.getCachedProject ? C8O.dbo.getCachedProject(parts[0]) : null;
+          for (var i = 1; i < parts.length && dbo != null; i++) {
+            dbo = dbo.getDatabaseObjectChild(parts[i]);
+          }
+          if (dbo == null) {
+            return null;
+          }
+          var getter = "get" + propName.charAt(0).toUpperCase() + propName.substring(1);
+          var value = typeof dbo[getter] === "function" ? dbo[getter]() : null;
+          return value == null ? null : String(value);
+        } catch (_noObject) {
+          return null;
+        }
+      },
+      requestableExists: function (qname) {
+        var parts = String(qname).split(".");
+        try {
+          var other = Engine.theApp.databaseObjectsManager.getOriginalProjectByName(parts[0]);
+          if (other == null) {
+            return null;
+          }
+          if (parts.length === 2) {
+            return other.getSequenceByName(parts[1]) != null;
+          }
+          if (parts.length === 3) {
+            var connector = other.getConnectorByName(parts[1]);
+            return connector != null && connector.getTransactionByName(parts[2]) != null;
+          }
+        } catch (_notFound) {
+          return false;
+        }
+        return null;
+      },
+      yamlFiles: function () {
+        var out = [];
+        var walk = function (folder, relative) {
+          var children = folder.listFiles();
+          for (var c = 0; children != null && c < children.length; c++) {
+            var name = String(children[c].getName());
+            if (children[c].isDirectory()) {
+              walk(children[c], relative + name + "/");
+            } else if (/\.yaml$/.test(name)) {
+              out.push(relative + name);
+            }
+          }
+        };
+        var sources = new File(new File(String(projectDir)), "_c8oProject");
+        if (sources.isDirectory()) {
+          walk(sources, "_c8oProject/");
+        }
+        out.sort();
+        return out;
+      }
+    };
+  };
+
+  api.readFileFrom = function (projectDir) {
+    var File = Packages.java.io.File;
+    var Files = Packages.java.nio.file.Files;
+    var dir = new File(String(projectDir));
+    var canonicalDir = String(dir.getCanonicalPath());
+    return function (relative) {
+      var file = new File(dir, String(relative));
+      // confined to the project folder, no symbolic link
+      if (String(file.getCanonicalPath()).indexOf(canonicalDir + File.separator) !== 0 || !file.isFile() || Files.isSymbolicLink(file.toPath())) {
+        return null;
+      }
+      return String(new java.lang.String(Files.readAllBytes(file.toPath()), "UTF-8"));
+    };
+  };
+
+  // The whole tool: {project, status, reloaded, changed, errors, warnings, message, checkMs, reloadMs}.
+  // status: unsupported (standard YAML format), unchanged (nothing to do), checked (dryRun, no error), invalid (errors, nothing reloaded), unsaved (the
+  // project has changes in memory not saved, nothing reloaded, force drops them), reloaded, failed (the reload failed:
+  // the project may be unloaded, the errors say what the engine answered), missing (no such project folder).
+  api.run = function (projectName, options) {
+    options = options || {};
+    var Engine = Packages.com.twinsoft.convertigo.engine.Engine;
+    var System = Packages.java.lang.System;
+    var started = System.currentTimeMillis();
+    var name = String(projectName == null ? "" : projectName).trim();
+    var out = { project: name, status: "", reloaded: false, changed: { changed: [], added: [], removed: [] }, errors: [], warnings: [], message: "", checkMs: 0, reloadMs: 0 };
+    var projectDir = new Packages.java.io.File(String(Engine.projectDir(name)));
+    if (!name.length || !new Packages.java.io.File(projectDir, "c8oProject.yaml").isFile()) {
+      out.status = "missing";
+      out.message = "No project folder with a c8oProject.yaml for '" + name + "' (project-list gives the names).";
+      return out;
+    }
+    var firstLine = String(api.readFileFrom(projectDir)("c8oProject.yaml") || "").split(/\r\n|\r|\n/)[0];
+    if (firstLine.charAt(0) !== "↑" && firstLine.charAt(0) !== "↓") {
+      out.status = "unsupported";
+      out.message = "'" + name + "' is in the standard YAML format of Convertigo 8.5, which project-source-sync does not read yet: use project-reload.";
+      return out;
+    }
+    var state = options.state || null;
+    var previous = state ? state.get(name) : null;
+    var prints = api.fingerprints(projectDir);
+    out.changed = api.compare(previous ? previous.prints : null, prints);
+    var identity = C8O.dbo && C8O.dbo.getCachedProjectIdentity ? Number(C8O.dbo.getCachedProjectIdentity(name)) : 0;
+    var cached = C8O.dbo && C8O.dbo.getCachedProject ? C8O.dbo.getCachedProject(name) : null;
+    var unsaved = cached != null && cached.hasChanged === true;
+    var nothingChanged = previous && !out.changed.changed.length && !out.changed.added.length && !out.changed.removed.length;
+    if (nothingChanged && !unsaved && identity !== 0 && identity === previous.identity && options.force !== true) {
+      out.status = "unchanged";
+      out.message = "No file changed since the last project-source-sync, and the project in memory is the one it loaded: nothing to do.";
+      out.checkMs = Number(System.currentTimeMillis() - started);
+      return out;
+    }
+    var errors = [];
+    if (C8O.yamlLineCheck) {
+      C8O.yamlLineCheck.checkProject(String(projectDir)).forEach(function (e) {
+        errors.push({ severity: "error", rule: "SRC-LINE", file: e.file, line: e.line, message: e.message, text: e.text });
+      });
+    }
+    var parsed = api.parseProject(api.readFileFrom(projectDir));
+    var issues = api.check(parsed, options.env || api.engineEnv(projectDir));
+    issues.forEach(function (issue) {
+      // the line grammar already names a missing 🗏 file
+      if (issue.rule === "SRC-MISSING-FILE" && errors.some(function (e) { return e.file === issue.file && e.line === issue.line; })) {
+        return;
+      }
+      (issue.severity === "error" ? errors : out.warnings).push(issue);
+    });
+    out.errors = errors.slice(0, api.MAX_ISSUES);
+    out.warnings = out.warnings.slice(0, api.MAX_ISSUES);
+    out.errorCount = errors.length;
+    out.checkMs = Number(System.currentTimeMillis() - started);
+    if (errors.length) {
+      out.status = "invalid";
+      out.message = errors.length + " error(s) in the files (each with its file:line): fix them, then call project-source-sync again. Nothing was reloaded: the project stays as it was.";
+      return out;
+    }
+    if (options.dryRun === true) {
+      out.status = "checked";
+      out.message = "The files pass the check" + (out.warnings.length ? " (" + out.warnings.length + " warning(s))" : "") + "; dryRun: nothing reloaded.";
+      return out;
+    }
+    if (unsaved && options.force !== true) {
+      out.status = "unsaved";
+      out.message = "The project has changes in memory not saved to its files (made by a tool or in the Studio): a reload would drop them. Save them first (project-save), or call again with force=true to let the files win.";
+      return out;
+    }
+    var reloadStarted = System.currentTimeMillis();
+    var reloadErrors = [];
+    var result = C8O.dbo.reloadProject(name, reloadErrors);
+    out.reloadMs = Number(System.currentTimeMillis() - reloadStarted);
+    // the admin service answers "reloaded" for a project the import unloaded: the project itself says
+    var loaded = false;
+    try {
+      loaded = C8O.dbo.getCachedProject(name) != null;
+    } catch (_notLoaded) {
+      loaded = false;
+    }
+    if (result.reloaded !== true || !loaded) {
+      out.status = "failed";
+      out.errors = reloadErrors.map(function (e) { return { severity: "error", rule: "SRC-RELOAD", file: "", line: 0, message: String(e.message), text: "" }; });
+      out.message = "The check passed but the reload failed" + (loaded ? "" : " and the project is not loaded") + ": " + (result.message || "see errors") +
+        ". Report it: the check missed a fault the engine refuses (log-view gives the engine's cause).";
+      return out;
+    }
+    out.status = "reloaded";
+    out.reloaded = true;
+    out.message = (result.message ? result.message + " " : "") + "The files are the project in memory.";
+    if (state) {
+      state.put(name, { prints: prints, identity: C8O.dbo.getCachedProjectIdentity ? Number(C8O.dbo.getCachedProjectIdentity(name)) : 0 });
+    }
+    return out;
+  };
+
+  // The state of the last sync of each project, kept in the servlet context (lost at an engine restart: the next sync
+  // then checks everything, which is the same answer).
+  api.servletState = function (context) {
+    var servletContext = null;
+    try {
+      servletContext = context.httpServletRequest.getServletContext();
+    } catch (_noRequest) {
+      servletContext = null;
+    }
+    var memory = {};
+    return {
+      get: function (name) {
+        if (servletContext == null) {
+          return memory[name] || null;
+        }
+        var stored = servletContext.getAttribute(api.STATE_ATTRIBUTE + name);
+        return stored == null ? null : JSON.parse(String(stored));
+      },
+      put: function (name, value) {
+        if (servletContext == null) {
+          memory[name] = value;
+        } else {
+          servletContext.setAttribute(api.STATE_ATTRIBUTE + name, JSON.stringify(value));
+        }
+      }
+    };
+  };
+
+  return api;
+})();
