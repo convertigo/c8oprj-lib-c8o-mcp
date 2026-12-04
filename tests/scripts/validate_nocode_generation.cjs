@@ -1413,7 +1413,7 @@ test('the skill and the quick reference say what a tool answers in code mode', (
   // then looked for the options of a select in config.children.
   const skill = nocodeSkillText();
   // since the long answers joined in the script (19/11): read through whole(), then these keys
-  assert.match(skill, /Then read `status`, `saved`, `id`, `rev` and `validation` after a create or an edit, not `result`, which does not exist/);
+  assert.match(skill, /Then read `status`, `saved`, `id`, `rev`, `validation` and `next` after a create or an edit, not `result`, which does not exist/);
   assert.match(skill, /the options of a choice are its `children`/);
   const answers = api().contract({}).quickReference.answers;
   assert.match(answers, /no r\.result/);

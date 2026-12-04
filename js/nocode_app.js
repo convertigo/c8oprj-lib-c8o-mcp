@@ -931,7 +931,9 @@ C8O.nocodeApp = C8O.nocodeApp || {};
       if (saved && saved.repairs) { result.repairs = saved.repairs; }
       if (saved && saved.error) { result.error = saved.error; }
       if (result.saved && result.status === "ok") {
-        result.next = "The application is saved, read back and validated (validation above): report this outline to the user without reading the form again. Change it with nocode-form-edit on id " + result.id + "; never call nocode-app-create again for this application.";
+        result.next = "The application is saved, read back and validated (validation above): tell the user what it made without reading the form again, " +
+          "with the names No Code Studio shows them (the application, its pages, tables, fields and buttons), never the form id, its rev or a " +
+          "technical name, not even in parentheses, unless they ask for it. Change it with nocode-form-edit on id " + result.id + "; never call nocode-app-create again for this application.";
       } else if (result.saved) {
         result.next = "The form is saved but not finished: follow bindings.recovery on id " + result.id + "; never call nocode-app-create again for this application.";
       } else {

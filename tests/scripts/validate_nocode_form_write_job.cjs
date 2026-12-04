@@ -508,3 +508,49 @@ test('the tool sequences write through the job, wait up to 300 s and take the id
     assert.ok(guide.includes(call), call);
   }
 });
+
+// A live Tigo run on test-nocode (MCP 0.3.0-beta.69, 04/12) ended a form creation with the form id, its revision,
+// btn_verifier, flow_verifier and if_else: a write made says in its next how to speak of it to the user.
+test('a write made tells the agent to speak of it with the names the user sees, never the form id, its rev, a technical name or a type', () => {
+  const api = job();
+  assert.equal(api.FORM_TELL, 'Tell the user what changed as No Code Studio shows it: app name, page titles, labels, flow names, what steps do. ' +
+    'Never the form id, rev, technical names or types (if_else, reset_fields) unless asked.');
+  assert.equal(api.PUBLISH_TELL, 'Tell the user the version, who may answer and the link, naming the application by its name; never the form id, publishedId or rev unless asked.');
+  // a paged answer repeats its short fields beside partialAnswer: next must be one of them
+  const pages = load(['js/mcp_answer_pages.js']).C8O.mcpAnswerPages;
+  for (const tell of [api.FORM_TELL, api.PUBLISH_TELL]) {
+    assert.ok(tell.length <= pages.HEAD_MAX_STRING, tell.length);
+    assert.equal(pages.head({ status: 'ok', saved: true, id: 'f1', rev: '2-x', form: { big: 'x'.repeat(20000) }, next: tell }).next, tell);
+  }
+  const f = fakeHost({ durationMs: 1000 });
+  const created = plain(api.run({ kind: 'create', input: reduced, owner: 'owner-a' }, f.host));
+  assert.equal(created.next, api.FORM_TELL);
+  for (const kind of ['edit', 'update']) {
+    const r = plain(api.run({ kind, id: 'f1', input: kind === 'edit' ? ops : { name: 'x' }, owner: 'owner-a' }, f.host));
+    assert.equal(r.next, api.FORM_TELL, kind);
+  }
+  const published = plain(api.run({ kind: 'publish', id: 'f1', input: { rev: '5-x', confirm: true }, owner: 'owner-a', options: { linkRoot: 'https://x' } }, f.host));
+  assert.equal(published.next, api.PUBLISH_TELL);
+  // the same creation sent again answers what it made, with the same words
+  f.state.held['form-1'] = '1-x';
+  const again = plain(api.run({ kind: 'create', input: reduced, owner: 'owner-a' }, f.host));
+  assert.equal(again.repeated !== undefined && again.next, api.FORM_TELL);
+  // nocode-app-create says it in its own next (js/nocode_app.js), a schema apply is no form
+  assert.equal(plain(api.run({ kind: 'app', input: { name: 'App' }, owner: 'owner-a' }, f.host)).next, undefined);
+  assert.equal(plain(api.run({ kind: 'schema', input: { tables: [] }, owner: 'owner-a' }, f.host)).next, undefined);
+  // a refused write made nothing to tell
+  const refused = plain(api.run({ kind: 'create', input: reduced, owner: 'owner-b' }, fakeHost({ refused: true }).host));
+  assert.equal(refused.next, undefined);
+  // a long write tells it with the answer the wait gives
+  const slow = fakeHost({ durationMs: 70000 });
+  const first = plain(api.run({ kind: 'edit', id: 'f1', input: ops, owner: 'owner-a' }, slow.host));
+  assert.equal(first.status, 'running');
+  const done = plain(api.run({ kind: 'edit', id: 'f1', jobId: first.editId, owner: 'owner-a' }, slow.host));
+  assert.deepEqual([done.status, done.saved, done.next], ['ok', true, api.FORM_TELL]);
+  // what the answer already says (a recovery to follow) comes first
+  const recovering = fakeHost();
+  const write = recovering.host.write;
+  recovering.host.write = (...args) => Object.assign(write(...args), { status: 'partial', next: 'Follow bindings.recovery on id form-1.' });
+  const partial = plain(api.run({ kind: 'create', input: reduced, owner: 'owner-c' }, recovering.host));
+  assert.equal(partial.next, 'Follow bindings.recovery on id form-1. ' + api.FORM_TELL);
+});

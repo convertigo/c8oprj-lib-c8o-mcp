@@ -59,7 +59,12 @@ const DRAWER_BUDGET = 12000;
 // Then the workflow, its forms, steps and actions named by their titles, never by a key or an id, and the next step that
 // depends on the request written as one action with cases, never two actions with opposite guards (live Tigo run on
 // test-nocode, MCP 0.3.0-beta.67, 04/12) (approval-workflows.md).
-const SKILL_TEXT_SHA256 = '1f7e114d0e704d687a65ca8a49fe3d62a0610567d90eaea8d1733fece79e25b5';
+// Then a write told with what the user sees (live Tigo run on test-nocode, MCP 0.3.0-beta.69, 04/12, a form creation
+// ended with its id, rev, btn_verifier, flow_verifier and if_else): never an id, a rev, a technical name or a type unless
+// the user asks (SKILL.md Speaking to the user, form-rules.md, workflow-new.md step 0); two redundant SKILL.md lines
+// removed to stay within its budget. The scripts return next with the fields they read (bench run 04/12: an edit
+// told « page_test » and « reset_fields »).
+const SKILL_TEXT_SHA256 = '0274b113e28d257ad7ca16a57da46cac069ad67d1dac481f696263256a6b20d3';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);
@@ -117,6 +122,29 @@ test('SKILL.md keeps the rules of every turn and says how to read a drawer befor
     /say exactly which no-code limitation blocks it/, /^## Refusal Pattern$/m, /Do not call the forbidden tool first\./]) {
     assert.match(summary, rule);
   }
+});
+
+test('a write is told with the names No Code Studio shows, never an id, a rev, a technical name or a type', () => {
+  const at = summary.indexOf('## Speaking to the user\n');
+  assert.ok(at > summary.indexOf('## Long answers') && at < summary.indexOf('## Publishing'), 'its own section of every turn');
+  assert.match(summary, /^After a write, tell the user what changed with the names No Code Studio shows them \(`form-rules\.md`\): never an id, a `rev`, a technical name or a type, not even in parentheses, unless they ask for it\.$/m);
+  const rules = readSkillFile('form-rules.md');
+  assert.match(rules, /^- Tell the user what you made or changed with what No Code Studio shows them, after `nocode-form-create`, `nocode-form-edit`, `nocode-form-update`, `nocode-app-create` or `nocode-form-publish`: /m);
+  for (const word of [/the application's name, its pages by the title they show, the labels of its fields and buttons/, /the names of its flows \(`name`, never their `id`\)/,
+    /a condition « Si… Sinon si… Sinon »/, /« vide les champs Pays et Montant »/, /not even in parentheses or quotes/,
+    /the id of the form or of its publication, its revision \(`rev`\)/, /a technical name \(`btn_verifier`, `flow_verifier`, `page_test`\)/,
+    /a type of component or step \(`if_else`, `for_loop`, `refresh_grid`, `reset_fields`, `toast`\)/, /Give one only when the user asks for it\./]) {
+    assert.match(rules, word);
+  }
+  assert.match(readSkillFile('workflow-new.md'), /tell the user what it made with the names they will see \(`form-rules\.md`\), keep the id for your calls/);
+  // a script returns next with the fields it reads, so the words of the answer reach the agent (bench run 04/12: an edit
+  // told « page_test » and « reset_fields » while its script returned { status, saved, id, rev, validation })
+  assert.match(summary, /return `\{ status, saved, id, rev, validation, next \}` and what you check/);
+  assert.match(readSkillFile('workflow-new.md'), /Then read `status`, `saved`, `id`, `rev`, `validation` and `next` after a create or an edit/);
+  assert.doesNotMatch(readSkillFile('workflow-new.md'), /bindings\): report it,/);
+  const app = fs.readFileSync(path.join(root, 'js/nocode_app.js'), 'utf8');
+  assert.match(app, /tell the user what it made without reading the form again, " \+\s+"with the names No Code Studio shows them \(the application, its pages, tables, fields and buttons\), never the form id, its rev or a " \+\s+"technical name, not even in parentheses, unless they ask for it\./);
+  assert.doesNotMatch(app, /report this outline to the user/);
 });
 
 // java.io.File, java.nio.file.Files and java.lang.String over the real disk, for the setup scripts.

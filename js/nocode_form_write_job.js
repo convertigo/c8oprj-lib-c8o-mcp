@@ -40,16 +40,25 @@ C8O.nocodeFormWriteJob = C8O.nocodeFormWriteJob || {};
   var LIST_CHECK = "list your forms with nocode-form-list";
   var APP_CHECK = "list your forms with nocode-form-list and the bases with nocode-baserow-catalog-list";
   var BASE_CHECK = "read the base with nocode-baserow-catalog-list, and its rows with nocode-baserow-rows-list";
+  // How the agent speaks of a write that was made (tell): with what No Code Studio shows the user, never its ids.
+  // A live Tigo run on test-nocode (MCP 0.3.0-beta.69, 04/12) ended a form creation with the form id, its rev,
+  // btn_verifier, flow_verifier and if_else. Under 200 characters: a paged answer repeats it beside partialAnswer
+  // (js/mcp_answer_pages.js HEAD_MAX_STRING), where a script that reads its short fields finds it.
+  var FORM_TELL = "Tell the user what changed as No Code Studio shows it: app name, page titles, labels, flow names, what steps do. " +
+    "Never the form id, rev, technical names or types (if_else, reset_fields) unless asked.";
+  var PUBLISH_TELL = "Tell the user the version, who may answer and the link, naming the application by its name; never the form id, " +
+    "publishedId or rev unless asked.";
   // Per tool: the id of a write (idName), whether it writes an existing form (form), what it writes (noun), what the
   // agent must not send again (input), the code of an exception in the thread (failCode), what a write that failed or
-  // cannot be found may have done (maybe) and how to check it (check), what a retry did not do (once).
+  // cannot be found may have done (maybe) and how to check it (check), what a retry did not do (once), how to tell the
+  // user of a write made (tell).
   var KINDS = {
     edit: { tool: "nocode-form-edit", idName: "editId", form: true, noun: "edit", input: "operations", failCode: "edit_failed",
-      maybe: "The change may have been saved", check: GET_CHECK, once: "it was not applied again." },
+      maybe: "The change may have been saved", check: GET_CHECK, once: "it was not applied again.", tell: FORM_TELL },
     update: { tool: "nocode-form-update", idName: "updateId", form: true, noun: "update", input: "patch", failCode: "update_failed",
-      maybe: "The change may have been saved", check: GET_CHECK, once: "it was not applied again." },
+      maybe: "The change may have been saved", check: GET_CHECK, once: "it was not applied again.", tell: FORM_TELL },
     create: { tool: "nocode-form-create", idName: "createId", form: false, noun: "creation", input: "reduced form", failCode: "create_failed",
-      maybe: "The form may have been created", check: LIST_CHECK, once: "no second form was created.",
+      maybe: "The form may have been created", check: LIST_CHECK, once: "no second form was created.", tell: FORM_TELL,
       repeat: "To make another form with the same content on purpose, give it another name." },
     app: { tool: "nocode-app-create", idName: "createId", form: false, noun: "creation of the application", input: "spec", failCode: "app_create_failed",
       maybe: "The application or its tables may have been created", check: APP_CHECK, once: "no second application was created.",
@@ -60,7 +69,8 @@ C8O.nocodeFormWriteJob = C8O.nocodeFormWriteJob || {};
       // its input schema asks for rev and confirm: the call that waits gives them back, with the publishId it never publishes
       waitArgs: function (input) { return { rev: input && input.rev != null ? String(input.rev) : "", confirm: true }; },
       waitNote: ": with the publishId it waits and never publishes again",
-      maybe: "The form may have been published", check: "read the form with nocode-form-get", once: "it was not published again." },
+      maybe: "The form may have been published", check: "read the form with nocode-form-get", once: "it was not published again.",
+      tell: PUBLISH_TELL },
     // a read: its retry joins it instead of reading every table again, and a read that cannot be found is simply made again
     describe: { tool: "nocode-baserow-schema-get", idName: "describeId", form: false, read: true, noun: "read of the schema", input: "tables",
       again: "a call with the same arguments waits for it too", failCode: "baserow_schema_get_failed",
@@ -72,6 +82,8 @@ C8O.nocodeFormWriteJob = C8O.nocodeFormWriteJob || {};
   api.KEEP_MS = KEEP_MS;
   api.REPEAT_MS = REPEAT_MS;
   api.KINDS = KINDS;
+  api.FORM_TELL = FORM_TELL;
+  api.PUBLISH_TELL = PUBLISH_TELL;
 
   function str(value) {
     return value == null ? "" : String(value).replace(/^\s+|\s+$/g, "");
@@ -181,6 +193,17 @@ C8O.nocodeFormWriteJob = C8O.nocodeFormWriteJob || {};
     return answer;
   }
 
+  // A write made: its answer says how to tell the user, after what it already says (a recovery to follow first).
+  function told(kind, answer) {
+    var spec = KINDS[kind];
+    var made = answer && typeof answer === "object" && answer.status !== "error" &&
+      (kind === "publish" ? answer.published === true : answer.saved === true);
+    if (spec.tell && made) {
+      answer.next = answer.next ? String(answer.next) + " " + spec.tell : spec.tell;
+    }
+    return answer;
+  }
+
   function start(writes, host, kind, owner, formId, fingerprint, input, options) {
     var startedAt = host.now();
     var entry = {
@@ -210,6 +233,7 @@ C8O.nocodeFormWriteJob = C8O.nocodeFormWriteJob || {};
       if (kind === "edit" && answer && answer.status === "error" && answer.error && answer.error.code === "edit_failed" && answer.next == null) {
         unknownOutcome(kind, answer);
       }
+      told(kind, answer);
       var ended = read(writes, entry.jobId) || entry;
       ended.status = "done";
       ended.endedAt = host.now();

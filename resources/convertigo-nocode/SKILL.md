@@ -5,8 +5,6 @@ description: Use for Convertigo No Code Studio / C8Oforms work that must stay in
 
 # Convertigo No-Code Only
 
-Use this skill for Convertigo No Code Studio / C8Oforms tasks where the user wants MCP work restricted to no-code tooling.
-
 The core rule is simple: stay on the no-code form rail. Do not use Convertigo low-code tools to compensate for missing no-code capability.
 
 ## Drawers
@@ -37,7 +35,6 @@ No-code form reads, create, edit/update, and Baserow catalog operations require 
 ## Convertigo MCP entry
 
 - Expected MCP endpoint: `http://localhost:18082/convertigo/api/mcp`.
-- Prefer the no-code MCP tools listed below over filesystem edits or low-code project mutations.
 
 ## Optional UI reveal mode
 
@@ -79,7 +76,11 @@ A file the user attached to the message (a spreadsheet, CSV, PDF, Word or text f
 
 ## Long answers
 
-A tool answer stays under 14,000 characters. From a script (`run_typescript`), return the answer itself or the part the task needs, never only its keys. You see about 2,000 tokens of a longer result: after a create or an edit, return `{ status, saved, id, rev, validation }` and what you check. An answer with `partialAnswer` is the first of its pages, with its short fields (`status`, `id`...): in the same script, read pages 2 to `pages` with `answer-page` `{answerId, page}` and join their `text` in order before `JSON.parse` (`whole()` in `workflow-new.md`). An answer listing `remaining` (contract sections) or a `next` page says what to ask in the next call.
+A tool answer stays under 14,000 characters. From a script (`run_typescript`), return the answer itself or the part the task needs, never only its keys. You see about 2,000 tokens of a longer result: after a create or an edit, return `{ status, saved, id, rev, validation, next }` and what you check. An answer with `partialAnswer` is the first of its pages, with its short fields (`status`, `id`...): in the same script, read pages 2 to `pages` with `answer-page` `{answerId, page}` and join their `text` in order before `JSON.parse` (`whole()` in `workflow-new.md`). An answer listing `remaining` (contract sections) or a `next` page says what to ask in the next call.
+
+## Speaking to the user
+
+After a write, tell the user what changed with the names No Code Studio shows them (`form-rules.md`): never an id, a `rev`, a technical name or a type, not even in parentheses, unless they ask for it.
 
 ## Publishing
 
