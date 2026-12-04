@@ -382,6 +382,23 @@ if (typeof include === "function") {
     return /^[A-Za-z_][\w-]*\.[A-Za-z_]\w*$/.test(String(value || "")) ? String(value) : "";
   };
 
+  // A CallSequence action whose plain requestable is the Studio QName of the sequence, "Bonjour.sq:Bonjour": the app asks
+  // for a sequence named "sq:Bonjour", which does not exist (passage A-legacy, 04/12: the button never answered, the
+  // agent did not see why). {written, runtime: "Bonjour.Bonjour", name: "sq:Bonjour"}, or null for any other value.
+  C8O.lint.callQNameOf = function (bean) {
+    var name = String((bean && (bean.ionBean || bean.name)) || "");
+    if (!/^CallSequence(Action)?$/.test(name)) {
+      return null;
+    }
+    var props = bean.properties && typeof bean.properties === "object" ? bean.properties : bean;
+    var target = props.requestable;
+    var value = target && typeof target === "object" ? (String(target.mode).toLowerCase() === "plain" ? target.value : "")
+      : (typeof target === "string" ? target.replace(/^plain:/, "") : "");
+    var written = String(value || "").trim();
+    var qname = /^([A-Za-z_][\w-]*)\.((?:sq|cn):.*)$/.exec(written);
+    return qname ? { written: written, runtime: written.replace(/(^|\.)(?:sq|cn|tr):/g, "$1"), name: qname[2] } : null;
+  };
+
   // Whether a CallSequence action sets noAutoLogin: {noAutoLogin: "plain:true"} in the YAML, {noAutoLogin: {mode, value}}
   // in memory.
   // The code of a CallSequenceAction's own actions (StoreData, IfOk, IfKo...): the scripts that read its answer as out.
@@ -1736,6 +1753,12 @@ if (typeof include === "function") {
             // A page that calls a Private sequence works in the Studio, which does not enforce Private, and is refused on
             // a server (PCA eval 30/10: the "run the reminder check" button of the admin dashboard called the Private job).
             var callTarget = className === "UIDynamicAction" ? C8O.lint.callTargetOf(bean) : "";
+            var callQName = className === "UIDynamicAction" ? C8O.lint.callQNameOf(bean) : null;
+            if (callQName) {
+              add("NGX-CALL-QNAME", "error", dbo, "The page calls " + callQName.written + ", the Studio QName of the sequence: the app asks " +
+                "for a sequence named " + callQName.name + ", which does not exist, and the call fails.",
+                "Write " + callQName.runtime + " (<project>.<sequence>) in requestable.");
+            }
             if (callTarget.length) {
               ngxCalls.push({ dbo: dbo, target: callTarget, noAutoLogin: C8O.lint.noAutoLoginOf(bean), texts: C8O.lint.callCode(dbo) });
               try {
