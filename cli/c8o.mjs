@@ -5,7 +5,7 @@
 // the yaml edit profile, where no tool changes a project: each command is a tools/call (or a resources/read for a
 // guide), printed as plain text. No dependency: Node 18+ (global fetch).
 import { createHash, randomBytes } from "node:crypto";
-import { readFileSync, writeFileSync, mkdirSync, renameSync, statSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, renameSync, statSync, existsSync, readdirSync } from "node:fs";
 import { tmpdir, homedir, userInfo } from "node:os";
 import { join, resolve, dirname, isAbsolute } from "node:path";
 
@@ -190,15 +190,22 @@ async function rpc(cfg, method, params, timeout = { ms: 900_000, hint: "" }) {
     "X-Convertigo-Edit-Profile": "yaml" };
   if (cfg.token) headers.Authorization = "Bearer " + cfg.token;
   const id = ++rpcId;
+  const late = () => new Protocol(`No answer from the engine in ${timeout.ms < 1000 ? timeout.ms + " ms" : Math.round(timeout.ms / 1000) + " s"}.` +
+    (timeout.hint ? " " + timeout.hint : ""));
   let res;
   try {
     res = await fetch(url, { method: "POST", headers, redirect: "error",
       body: JSON.stringify({ jsonrpc: "2.0", id, method, params }), signal: AbortSignal.timeout(timeout.ms) });
   } catch (e) {
-    if (e?.name === "TimeoutError") throw new Protocol(`No answer from the engine in ${Math.round(timeout.ms / 1000)} s.${timeout.hint ? " " + timeout.hint : ""}`);
+    if (e?.name === "TimeoutError") throw late();
     throw new Protocol("Cannot reach the engine (" + (e.cause?.code || e.name) + ").");
   }
-  const text = await res.text();
+  let text;
+  try { text = await res.text(); } catch (e) {
+    // the time limit also covers the body
+    if (e?.name === "TimeoutError") throw late();
+    throw new Protocol("The answer of the engine was cut (" + (e.cause?.code || e.name) + ").");
+  }
   let data = null;
   try { data = JSON.parse(text); } catch {
     for (const line of text.split(/\r?\n/)) if (line.startsWith("data:")) { try { data = JSON.parse(line.slice(5)); } catch { /* next */ } }
@@ -514,11 +521,40 @@ function projectOf(dir) {
   }
 }
 
-// The option, then the configuration (C8O_PROJECT), then the project the working directory is in.
-function project(cfg, flags) {
-  const p = flags.project || cfg.project || projectOf(process.cwd())?.name;
-  if (!p) throw new Usage("No project: add --project <name>, set C8O_PROJECT, or work in the project's directory.");
+// The Mobile Builder templates: folders of the workspace that look like projects, never one to work on.
+const TEMPLATE_PROJECT = /^mobilebuilder_tpl_/;
+
+// The only project folder right under dir (a workspace root), but the libraries (lib_*) and the templates; else null.
+function onlyChildProject(dir) {
+  let found = null;
+  let entries;
+  try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return null; }
+  for (const e of entries) {
+    if (!e.isDirectory() || /^lib_/.test(e.name) || TEMPLATE_PROJECT.test(e.name)) continue;
+    const file = join(dir, e.name, "c8oProject.yaml");
+    if (!existsSync(file)) continue;
+    const name = /^↓([^\s[]+) \[core\.Project\]/m.exec(readFileSync(file, "utf8").slice(0, 4096));
+    if (!name || TEMPLATE_PROJECT.test(name[1])) continue;
+    if (found) return null;
+    found = name[1];
+  }
+  return found;
+}
+
+function notTemplate(p) {
+  if (p && TEMPLATE_PROJECT.test(p)) {
+    throw new Usage(`${p} is a template of the Mobile Builder, not a project: c8o import template_ngxBuilderIonic --name <Project> starts one; then work in its folder.`);
+  }
   return p;
+}
+
+// The option, then the project the working directory is in, then the configuration (C8O_PROJECT, the project of the
+// conversation), then the only project folder under the working directory (a workspace root). Never a template.
+// optional: "" when there is none.
+function project(cfg, flags, optional) {
+  const p = notTemplate(flags.project || projectOf(process.cwd())?.name || cfg.project || onlyChildProject(process.cwd()));
+  if (!p && !optional) throw new Usage("No project: work in the project's folder (cd <Project>), or add --project <name>.");
+  return p || "";
 }
 
 // The project of the paths of a check or a sync: the c8oProject.yaml above each (one project per sync; a removed file
@@ -536,7 +572,7 @@ function sourceProject(cfg, flags, pos) {
     owner = found.name;
   }
   if (owner && flags.project && flags.project !== owner) throw new Usage(pos.join(" ") + " is in " + owner + ", not " + flags.project + ".");
-  return owner || project(cfg, flags);
+  return notTemplate(owner) || project(cfg, flags);
 }
 
 // A guide: a path of convertigo://guides as c8o guides prints it (yaml-editing, yaml-editing/sequence...), a path
@@ -614,9 +650,17 @@ async function main(argv) {
       if (cmd === "check") args.dryRun = true;
       if (flags.force) args.force = true;
       // under the 120 s a shell of the agent gives a command
-      const data = await call(cfg, "project-source-sync", args, { ms: Number(process.env.C8O_SYNC_TIMEOUT_MS) || 100_000,
-        hint: "The engine may still be loading the project, and it holds its writes meanwhile: do not start another sync at once. " +
-          `Wait a minute, then run c8o ${cmd} again; if it does not answer either, stop and report it with what c8o log-view level=ERROR gives.` });
+      let data;
+      try {
+        data = await call(cfg, "project-source-sync", args, { ms: Number(process.env.C8O_SYNC_TIMEOUT_MS) || 100_000,
+          hint: "The engine may still be loading the project, and it holds its writes meanwhile: do not start another sync at once. " +
+            `Wait a minute, then run c8o ${cmd} again; if it does not answer either, stop and report it with what c8o log-view level=ERROR gives.` });
+      } catch (e) {
+        // the engine may load the files after the client gave up, and the next sync then answers unchanged: sessions
+        // opened before take the next generation anyway
+        if (cmd === "sync" && e instanceof Protocol) newGeneration(cfg, projectName);
+        throw e;
+      }
       if (data?.result?.structuredContent?.status === "reloaded") newGeneration(cfg, projectName);
       const r = renderSync(data, cmd === "check");
       if (flags.json) json(data); else emit(process.stdout, r.text);
@@ -789,7 +833,7 @@ async function main(argv) {
         if (flags.into) throw new Usage("--name imports a template as a new project, --into references a library: give one of them.");
         args.importedProjectName = flags.name;
       } else {
-        into = flags.into || flags.project || cfg.project || projectOf(process.cwd())?.name || "";
+        into = notTemplate(flags.into) || project(cfg, flags, true);
       }
       if (into) {
         // the import saves the project that references the library, from memory: file edits not loaded yet would be lost
@@ -890,7 +934,7 @@ async function main(argv) {
       const properties = t.inputSchema?.properties;
       for (const key of plainKeys) args[key] = typedValue(key, args[key], properties?.[key]?.type);
       if (properties?.project && args.project === undefined) {
-        const p = flags.project || cfg.project || projectOf(process.cwd())?.name;
+        const p = project(cfg, flags, true);
         if (p) args.project = p;
       }
       const data = await call(cfg, cmd, args);

@@ -371,8 +371,46 @@ test("the paths of a sync name one project, wherever c8o runs", async () => {
   assert.match(outside.stderr, /is in no project/);
   const none = await run(["sync"], { cwd: root });
   assert.equal(none.code, 2);
-  assert.match(none.stderr, /No project: add --project <name>/);
+  assert.match(none.stderr, /No project: work in the project's folder \(cd <Project>\), or add --project <name>\./);
   assert.equal(calls("project-source-sync").length, 2);
+});
+
+test("from a workspace root, the only project folder is the project; a Mobile Builder template never is", async () => {
+  // 04/12: the agent works from the workspace root, next to the libraries and the templates of the Mobile Builder
+  const ws = path.join(root, "racine");
+  writeProject(path.join(ws, "lib_ConvertigoMCP"), "lib_ConvertigoMCP");
+  const tpl = writeProject(path.join(ws, "mobilebuilder_tpl_8_4_0_ngx_legacy"), "mobilebuilder_tpl_8_4_0_ngx_legacy");
+  state.tools["project-source-sync"] = args => ok({ ...RELOADED, project: args.project, warnings: [], changed: { changed: [], added: [], removed: [] } });
+  state.tools["project-lint"] = args => ok({ project: args.project, issues: [] });
+  const before = calls("project-source-sync").length;
+  // no project yet: the template is not one
+  const empty = await run(["sync"], { cwd: ws });
+  assert.equal(empty.code, 2);
+  assert.match(empty.stderr, /No project: work in the project's folder/);
+  writeProject(path.join(ws, "Bonjour"), "Bonjour");
+  const fromRoot = await run(["sync"], { cwd: ws });
+  assert.equal(fromRoot.code, 0, fromRoot.stderr);
+  assert.equal(calls("project-source-sync")[before].project, "Bonjour");
+  // in the template folder, or naming it: refused before any call, by every command
+  for (const args of [["sync"], ["check"], ["lint"], ["view"], ["run", "chercher"]]) {
+    const r = await run(args, { cwd: tpl });
+    assert.equal(r.code, 2, args.join(" "));
+    assert.match(r.stderr, /mobilebuilder_tpl_8_4_0_ngx_legacy is a template of the Mobile Builder, not a project: c8o import template_ngxBuilderIonic --name <Project> starts one; then work in its folder\./);
+  }
+  const named = await run(["sync", "--project", "mobilebuilder_tpl_8_4_0_ngx_legacy"], { cwd: ws });
+  assert.equal(named.code, 2);
+  const paths = await run(["check", path.join(tpl, "c8oProject.yaml")], { cwd: ws });
+  assert.equal(paths.code, 2);
+  assert.equal(calls("project-source-sync").length, before + 1, "nothing sent for the template");
+  // the folder the agent works in wins over the project of the configuration
+  const cwdWins = await run(["sync"], { cwd: autre, env: { C8O_PROJECT: "Bonjour" } });
+  assert.equal(cwdWins.code, 0, cwdWins.stderr);
+  assert.equal(calls("project-source-sync")[before + 1].project, "Autre");
+  // two project folders under the root: the agent names one
+  writeProject(path.join(ws, "Deux"), "Deux");
+  const two = await run(["sync"], { cwd: ws });
+  assert.equal(two.code, 2);
+  assert.match(two.stderr, /No project/);
 });
 
 test("run executes a sequence of the project and prints its payload whole", async () => {
@@ -555,7 +593,7 @@ test("a sync the engine does not answer in time stops before the agent's shell d
   const r = await run(["sync"], { env: { C8O_SYNC_TIMEOUT_MS: "400" } });
   assert.equal(r.code, 2);
   assert.ok(Date.now() - started < 2500, "the client gave up before the answer");
-  assert.match(r.stderr, /^c8o: No answer from the engine in 0 s\. The engine may still be loading the project, and it holds its writes meanwhile: do not start another sync at once\. Wait a minute, then run c8o sync again; if it does not answer either, stop and report it with what c8o log-view level=ERROR gives\.\n$/);
+  assert.match(r.stderr, /^c8o: No answer from the engine in 400 ms\. The engine may still be loading the project, and it holds its writes meanwhile: do not start another sync at once\. Wait a minute, then run c8o sync again; if it does not answer either, stop and report it with what c8o log-view level=ERROR gives\.\n$/);
   const check = await run(["check"], { env: { C8O_SYNC_TIMEOUT_MS: "400" } });
   assert.equal(check.code, 2);
   assert.match(check.stderr, /then run c8o check again;/);
