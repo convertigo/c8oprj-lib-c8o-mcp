@@ -61,6 +61,17 @@ function startServer() {
           try { msg = JSON.parse(body); } catch { msg = {}; }
           entry.rpc = msg;
           const reply = answerRpc(msg);
+          // a slow engine: the answer after delayMs (a client that gave up closes the socket: nothing to write)
+          if (reply.delayMs) {
+            const later = { ...reply };
+            delete later.delayMs;
+            setTimeout(() => { if (!res.destroyed && !res.writableEnded) send(later, msg); }, reply.delayMs);
+            return;
+          }
+          send(reply, msg);
+          return;
+        }
+        function send(reply, msg) {
           if (reply.raw) {
             res.writeHead(reply.status, { "Content-Type": reply.type || "text/html" });
             res.end(reply.raw);
@@ -71,7 +82,6 @@ function startServer() {
           if (reply.meta && out.result) out.result._meta = reply.meta;
           res.writeHead(reply.status || 200, { "Content-Type": "application/json" });
           res.end(JSON.stringify(out));
-          return;
         }
         const m = /^\/convertigo\/projects\/([^/]+)\/\.json$/.exec(url.pathname);
         if (m) {
@@ -537,6 +547,18 @@ test("a sync of a folder the Studio does not know says how to start the project"
   const r = await run(["sync"]);
   assert.equal(r.code, 1);
   assert.match(r.stdout, /Bonjour: notInStudio\. 'Bonjour' is not a project of this Studio: nothing was loaded\.\nWith c8o: c8o marketplace --topic starter, then c8o import <template> --name Bonjour\.\n$/);
+});
+
+test("a sync the engine does not answer in time stops before the agent's shell does, and says what to do", async () => {
+  state.tools["project-source-sync"] = args => ({ delayMs: 3000, result: { structuredContent: { project: args.project, status: "reloaded" }, content: [] } });
+  const started = Date.now();
+  const r = await run(["sync"], { env: { C8O_SYNC_TIMEOUT_MS: "400" } });
+  assert.equal(r.code, 2);
+  assert.ok(Date.now() - started < 2500, "the client gave up before the answer");
+  assert.match(r.stderr, /^c8o: No answer from the engine in 0 s\. The engine may still be loading the project, and it holds its writes meanwhile: do not start another sync at once\. Wait a minute, then run c8o sync again; if it does not answer either, stop and report it with what c8o log-view level=ERROR gives\.\n$/);
+  const check = await run(["check"], { env: { C8O_SYNC_TIMEOUT_MS: "400" } });
+  assert.equal(check.code, 2);
+  assert.match(check.stderr, /then run c8o check again;/);
 });
 
 test("a sync of a Mobile Builder template folder says it is not a project and how to start one", async () => {

@@ -180,7 +180,9 @@ function parseArgs(argv, spec) {
 // --- protocol --------------------------------------------------------------------------------------------------------
 
 let rpcId = 0;
-async function rpc(cfg, method, params) {
+// timeout: {ms, hint}, the hint said when the engine does not answer in time (a sync, 04/12: a reload that never ends
+// outlived the 120 s of the agent's shell, and the agent spent 10 minutes on the write it left held in the engine)
+async function rpc(cfg, method, params, timeout = { ms: 900_000, hint: "" }) {
   const url = new URL(cfg.url);
   // the structured answer only (no text copy of it)
   url.searchParams.set("jsonOnly", "true");
@@ -191,8 +193,9 @@ async function rpc(cfg, method, params) {
   let res;
   try {
     res = await fetch(url, { method: "POST", headers, redirect: "error",
-      body: JSON.stringify({ jsonrpc: "2.0", id, method, params }), signal: AbortSignal.timeout(900_000) });
+      body: JSON.stringify({ jsonrpc: "2.0", id, method, params }), signal: AbortSignal.timeout(timeout.ms) });
   } catch (e) {
+    if (e?.name === "TimeoutError") throw new Protocol(`No answer from the engine in ${Math.round(timeout.ms / 1000)} s.${timeout.hint ? " " + timeout.hint : ""}`);
     throw new Protocol("Cannot reach the engine (" + (e.cause?.code || e.name) + ").");
   }
   const text = await res.text();
@@ -208,8 +211,8 @@ async function rpc(cfg, method, params) {
 
 // A tool answer the endpoint cut in pages (js/mcp_answer_pages.js: {partialAnswer: {answerId, page, pages, text}}) is
 // read whole: the texts of pages 1 to pages joined are the JSON of the answer.
-async function call(cfg, name, args) {
-  const data = await rpc(cfg, "tools/call", { name, arguments: args });
+async function call(cfg, name, args, timeout) {
+  const data = await rpc(cfg, "tools/call", { name, arguments: args }, timeout);
   const partial = data?.result?.structuredContent?.partialAnswer;
   if (!partial || typeof partial.text !== "string" || name === "answer-page") return data;
   if (partial.kept === false || !partial.answerId) {
@@ -610,7 +613,10 @@ async function main(argv) {
       const args = { project: projectName };
       if (cmd === "check") args.dryRun = true;
       if (flags.force) args.force = true;
-      const data = await call(cfg, "project-source-sync", args);
+      // under the 120 s a shell of the agent gives a command
+      const data = await call(cfg, "project-source-sync", args, { ms: Number(process.env.C8O_SYNC_TIMEOUT_MS) || 100_000,
+        hint: "The engine may still be loading the project, and it holds its writes meanwhile: do not start another sync at once. " +
+          `Wait a minute, then run c8o ${cmd} again; if it does not answer either, stop and report it with what c8o log-view level=ERROR gives.` });
       if (data?.result?.structuredContent?.status === "reloaded") newGeneration(cfg, projectName);
       const r = renderSync(data, cmd === "check");
       if (flags.json) json(data); else emit(process.stdout, r.text);
