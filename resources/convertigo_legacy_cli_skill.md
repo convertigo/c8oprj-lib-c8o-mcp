@@ -55,7 +55,8 @@ macOS: `sed -i ''`, `cat -vet` (no `cat -A`), `python3 -c` only.
 
 - Act on the references of the last snapshot; name a control by role and label, never a bare `ion-*` tag.
 - After an action that calls the engine, wait for a text only the answer brings (not the title), then read.
-- Read a browser tool's parameters before its first call; prove a case in one script, returning only what you check.
+- Prove a case in one script, returning only what you check. The snapshot joins texts that share a line: to prove
+  a text is on its own line, read its element (`browser_evaluate`).
 
 ## Guides and tools
 

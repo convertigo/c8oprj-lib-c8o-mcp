@@ -1879,7 +1879,7 @@
         "when": "Add a business sequence",
         "sha256": "32271142feacb3446e97e461ab45bb26ea0a3b51c87deb7575ec3816ed1852db",
         "bodyOffset": 222,
-        "servedSha256": "32e51ecf6203b8baaef3238bcbacab610d1f277664c1ab1cd3a65105dccadf91",
+        "servedSha256": "277f8ee4c53e063e629cd0e16f7fcebcb2cefe43a82e7b69ed47d7b5af479856",
         "trailingSourceNewlines": 1
       },
       {
@@ -1888,7 +1888,7 @@
         "when": "Add an NGX page and its menu entry",
         "sha256": "5daca91ec79f502229e59658634e92e51c917fbf16834dde591ffd5d1e87a0f9",
         "bodyOffset": 242,
-        "servedSha256": "39d91c9143e6f02f7d029f84e5535268b2e066f402979a0008a60c107a2ebf8f",
+        "servedSha256": "77e6da2769de4659b91cf5a73230f536ddc28350608014ec7c4657a7dd697e3b",
         "trailingSourceNewlines": 1
       },
       {

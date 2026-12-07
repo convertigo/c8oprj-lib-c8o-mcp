@@ -284,6 +284,22 @@ C8O.projectSourceSync = (function () {
       }
       return parts.length === 2 && !!sequences[parts[1]];
     };
+    // a project the engine has not loaded (a failed reload unloads it): every object would look new
+    var loadedProject = env && env.memoryProperty ? env.memoryProperty(projectName, "name") !== null : false;
+
+    // the variable names of an HTTP transaction of this project; null for another project, a missing transaction or
+    // another kind of transaction
+    var httpTransactionVariables = function (qname) {
+      var parts = String(qname).split(".");
+      var connector = parts.length === 3 && parts[0] === projectName ? connectors[parts[1]] : null;
+      var found = null;
+      (connector ? connector.children : []).forEach(function (t) {
+        if (/^transactions\.\w*HttpTransaction$/.test(t.cls) && t.name === parts[2]) {
+          found = t.children.filter(function (v) { return /^variables\./.test(v.cls); }).map(function (v) { return v.name; });
+        }
+      });
+      return found;
+    };
 
     // the priorities: unique in a sequence (step sources name a step by its priority), among siblings elsewhere
     var prioritySeen = [];
@@ -466,6 +482,29 @@ C8O.projectSourceSync = (function () {
           referenceIssue(bean, sourceSequence, "sourceSequence", where(bean) + " calls the sequence " + called + ", which does not exist: the reload keeps the step, which fails at run time.");
         }
       }
+      // a variable of a call that its HTTP transaction does not have: the transaction builds its URL and its request from
+      // its own variables only, so the value of the call fills none of them (e8-8, 07/12: step variable numero,
+      // transaction variable id, the subDir /{id} left unresolved, a NullPointerException in the log and an empty
+      // answer). An HTTP transaction of this project only: a SqlTransaction reads any {x} of its query from the values
+      // it receives, a sequence puts them all in its scope, where its steps find them; an engine parameter (__header_...,
+      // __GET_...) is not a variable either. Only what the edit brings: the loaded step calling the same transaction with
+      // this variable, and the loaded transaction without it, is an old mismatch, not reported (245 in 83 local
+      // projects, some read from the scope by a transaction handler)
+      if (sourceTransaction && /^steps\./.test(bean.cls) && loadedProject) {
+        var callee = unquote(String(sourceTransaction.value).trim());
+        var expected = httpTransactionVariables(callee);
+        if (expected) {
+          bean.children.forEach(function (child) {
+            if (/^variables\.Step/.test(child.cls) && child.name.indexOf("__") !== 0 && expected.indexOf(child.name) === -1 &&
+                !(env.memoryProperty(where(bean), "sourceTransaction") === callee && env.memoryProperty(where(child), "name") !== null &&
+                  env.memoryProperty(callee + "." + child.name, "name") === null)) {
+              add("warning", "SRC-UNKNOWN-STEP-VARIABLE", child, where(bean) + " passes " + child.name + " to the transaction " + callee + ", which has no variable of that name: " +
+                "the transaction builds its URL and request from its own variables (" + (expected.length ? expected.join(", ") : "none") + "), and this value fills none of them. " +
+                "Name the step variable after the variable it fills.");
+            }
+          });
+        }
+      }
       // the sequence a page action calls: beanData {"ionBean":"CallSequenceAction","requestable":"plain:<project>.<sequence>"}
       var beanData = bean.props.beanData;
       if (beanData && /\.UIDynamicAction$/.test(bean.cls)) {
@@ -574,8 +613,6 @@ C8O.projectSourceSync = (function () {
       });
       return out;
     };
-    // a project the engine has not loaded (a failed reload unloads it): every sequence would look new
-    var loadedProject = env && env.memoryProperty ? env.memoryProperty(projectName, "name") !== null : false;
     descendants(project, isSequence, []).forEach(function (sequence) {
       if (!loadedProject || env.memoryProperty(where(sequence), "name") !== null) {
         return;

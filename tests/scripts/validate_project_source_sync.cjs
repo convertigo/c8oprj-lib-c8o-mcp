@@ -373,6 +373,79 @@ test('a new sequence that answers nothing is a warning, from the output of its s
   assert.deepEqual(silent(checkFiles(C8O, under(quiet), engine(null))), []);
 });
 
+// a call variable its HTTP transaction does not have: the transaction builds its URL and request from its own
+// variables, the value fills none of them (e8-8-A-cli, 07/12: step variable numero, transaction variable id, an
+// unresolved subDir, an empty answer). Only what the edit brings: an old mismatch of the loaded project is not reported
+test('a step variable its HTTP transaction does not have is a warning when the edit brings it', () => {
+  const C8O = load();
+  const base = baseFiles();
+  const env = envFrom(C8O, base);
+  const CONN = '_c8oProject/connectors/jsonplaceholder.yaml';
+  // the loaded project: a version of the files, its objects by QName (name) and their properties
+  const beansOf = files => {
+    const out = new Map();
+    const walk = (bean, prefix) => { const q = prefix ? prefix + '.' + bean.name : bean.name; out.set(q, bean); bean.children.forEach(c => walk(c, q)); };
+    walk(C8O.projectSourceSync.parseProject(rel => (rel in files ? files[rel] : null)).project, '');
+    return out;
+  };
+  const engine = (loaded, envOf = env) => current => ({ ...envOf(current), memoryProperty: (q, prop) => {
+    const bean = loaded ? beansOf(loaded).get(q) : null;
+    return !bean ? null : prop === 'name' ? bean.name : bean.props[prop] ? String(bean.props[prop].value).trim() : null;
+  } });
+  const unknown = r => r.warnings.filter(w => w.rule === 'SRC-UNKNOWN-STEP-VARIABLE');
+  const lineOf = (files, rel, text) => [rel, files[rel].split('\n').findIndex(l => l.includes(text)) + 1];
+  const passes = r => unknown(r).map(w => w.message.match(/^([\w.]+) passes (\w+) to the transaction ([\w.]+), .*own variables \(([\w, ]+)\)/).slice(1));
+  assert.deepEqual(unknown(checkFiles(C8O, base, engine(base))), []);
+  // the edit names the step variable id, the transaction has numero
+  const renamed = withChange(base, SEQ, '↓numero [variables.StepVariable-', '↓id [variables.StepVariable-');
+  let r = checkFiles(C8O, renamed, engine(base));
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(unknown(r).map(w => [w.file, w.line]), [lineOf(renamed, SEQ, '↓id [variables.StepVariable-')]);
+  assert.equal(unknown(r)[0].message, 'Bonjour.chercher.CallGetUser passes id to the transaction Bonjour.jsonplaceholder.getUser, which has no variable of that name: ' +
+    'the transaction builds its URL and request from its own variables (numero), and this value fills none of them. Name the step variable after the variable it fills.');
+  // the e8-8 shape: sequence and transaction written in the same edit (the project loaded without them)
+  const target = withChange(withChange(base, CONN, '↓numero [variables.RequestableHttpVariable-', '↓id [variables.RequestableHttpVariable-'), CONN, 'subDir: /users/{numero}', 'subDir: /users/{id}');
+  const empty = { 'c8oProject.yaml': base['c8oProject.yaml'].split('\n').filter(l => !/^  ↓/.test(l) && !/^    /.test(l)).join('\n') };
+  assert.deepEqual(passes(checkFiles(C8O, target, engine(empty))), [['Bonjour.chercher.CallGetUser', 'numero', 'Bonjour.jsonplaceholder.getUser', 'id']]);
+  // the edit renames the variable of the transaction: the old step variable now fills nothing
+  assert.equal(unknown(checkFiles(C8O, target, engine(base))).length, 1);
+  // the edit points the old step to another transaction, which has another variable
+  const two = withChange(base, CONN, '↓getUser [transactions.JsonHttpTransaction]: ', '↓getById [transactions.JsonHttpTransaction]: \n  subDir: /users/{id}\n  ↓id [variables.RequestableHttpVariable-1796331599995]: \n↓ping [transactions.JsonHttpTransaction]: \n  subDir: /ping\n↓getUser [transactions.JsonHttpTransaction]: ');
+  const redirected = withChange(two, SEQ, 'Bonjour.jsonplaceholder.getUser', 'Bonjour.jsonplaceholder.getById');
+  assert.deepEqual(passes(checkFiles(C8O, redirected, engine(two, envFrom(C8O, two)))), [['Bonjour.chercher.CallGetUser', 'numero', 'Bonjour.jsonplaceholder.getById', 'id']]);
+  // a transaction without variables
+  const ping = withChange(two, SEQ, 'Bonjour.jsonplaceholder.getUser', 'Bonjour.jsonplaceholder.ping');
+  assert.deepEqual(passes(checkFiles(C8O, ping, engine(two, envFrom(C8O, two)))), [['Bonjour.chercher.CallGetUser', 'numero', 'Bonjour.jsonplaceholder.ping', 'none']]);
+  // a call under another step: found, and an old mismatch there is not reported either
+  const nest = files => {
+    const t = files[SEQ], i = t.indexOf('↓CallGetUser ['), j = t.indexOf('↓ExtractUser [');
+    const block = t.slice(i, j).split('\n').map(l => (l ? '  ' + l : l)).join('\n');
+    return { ...files, [SEQ]: t.slice(0, i) + '↓Block [steps.BlockStep-1796331599996]: \n' + block + t.slice(j) };
+  };
+  const nested = nest(renamed);
+  assert.deepEqual(passes(checkFiles(C8O, nested, engine(nest(base), envFrom(C8O, nested)))), [['Bonjour.chercher.Block.CallGetUser', 'id', 'Bonjour.jsonplaceholder.getUser', 'numero']]);
+  assert.deepEqual(unknown(checkFiles(C8O, nested, engine(nested, envFrom(C8O, nested)))), []);
+  // an old mismatch the loaded project already has: not reported
+  assert.deepEqual(unknown(checkFiles(C8O, renamed, engine(renamed))), []);
+  assert.deepEqual(unknown(checkFiles(C8O, target, engine(target))), []);
+  // no loaded project (a failed reload unloads it) or a check on the files only: nothing
+  assert.deepEqual(unknown(checkFiles(C8O, renamed, engine(null))), []);
+  assert.deepEqual(unknown(checkFiles(C8O, renamed, env)), []);
+  // an engine parameter (__header_...) is not a variable of the transaction
+  const header = withChange(base, SEQ, '    comment: Reprend la variable publique numero\n', '    comment: Reprend la variable publique numero\n  ↓__header_Accept [variables.StepVariable-1796331599994]: \n');
+  assert.deepEqual(unknown(checkFiles(C8O, header, engine(base, envFrom(C8O, header)))), []);
+  // a SqlTransaction reads any {x} of its query from the values it receives
+  assert.deepEqual(unknown(checkFiles(C8O, withChange(base, SEQ, 'Bonjour.jsonplaceholder.getUser', 'Bonjour.void.void'), engine(base))), []);
+  // a sequence call: the called sequence puts every value it receives in its scope, where its steps find it
+  const call = withChange(base, SEQ, '↓ExtractUser [', '↓Again [steps.SequenceStep-1796331599991]: \n  sourceSequence: Bonjour.chercher\n  ↓ville [variables.StepVariable-1796331599993]: \n↓ExtractUser [');
+  assert.deepEqual(unknown(checkFiles(C8O, call, engine(base, envFrom(C8O, call)))), []);
+  // a transaction of another project, or a missing one (already a broken reference): nothing more
+  assert.deepEqual(unknown(checkFiles(C8O, withChange(renamed, SEQ, 'Bonjour.jsonplaceholder.getUser', 'Other.jsonplaceholder.getUser'), engine(base))), []);
+  r = checkFiles(C8O, withChange(renamed, SEQ, 'Bonjour.jsonplaceholder.getUser', 'Bonjour.jsonplaceholder.getUsers'), engine(base));
+  assert.deepEqual(unknown(r), []);
+  assert.ok(r.errors.concat(r.warnings).some(i => i.rule === 'SRC-BROKEN-REFERENCE'));
+});
+
 // an old broken binding the loaded project already has (a library page shipped with one, 07/12): the reload keeps it
 // as today, a warning; the same fault written by the edit is an error
 test('a broken source: binding the loaded project already has is a warning, a new one an error', () => {
