@@ -6,7 +6,7 @@ Previous: `convertigo://guides/yaml-editing/ngx-page`. Next: `convertigo://guide
 ---
 
 ## Call an HTTP API from a page
-A template has no HTTP connector or sequence to copy: use these shapes, with your names, host and fields. Each `<p>` is a new priority, unique in the project: the time in ms plus a counter (`python3 -c "import time; b=int(time.time()*1000); print(*range(b, b+30))"`).
+A template has no HTTP connector or sequence: use these shapes with your names, host and fields. Each `<p>` is a new priority, unique in the project: the time in ms plus a counter (`python3 -c "import time; b=int(time.time()*1000); print(*range(b, b+30))"`).
 
 1. The connector `_c8oProject/connectors/<cnApi>.yaml`, and its line in `c8oProject.yaml` among the connectors: `  ↓<cnApi> [connectors.HttpConnector]: 🗏 connectors/<cnApi>.yaml`.
    ```yaml
@@ -19,7 +19,7 @@ A template has no HTTP connector or sequence to copy: use these shapes, with you
      ↓id [variables.RequestableHttpVariable-<p>]: 
        httpName: id
    ```
-   `server` is the host alone; the path is `baseDir` then `subDir`. `{id}` in `subDir` puts the variable in the path; another variable goes in the query string as `<httpName>=<value>`. The answer of a JSON transaction is the element `object` (a JSON object) under `document`: the copy below keeps `./document/object`.
+   `server` is the host; the path is `baseDir` then `subDir`. `{id}` in `subDir` puts the variable in the path; another variable goes in the query string as `<httpName>=<value>`. A JSON transaction answers the element `object` under `document`: the copy below keeps `./document/object`.
 2. The sequence `_c8oProject/sequences/<seqName>.yaml`, its line after the connectors' (`  ↓<seqName> [sequences.GenericSequence]: 🗏 sequences/<seqName>.yaml`), calls the transaction and copies its answer:
    ```yaml
    ↓callApi [steps.TransactionStep-<p1>]: 
@@ -36,8 +36,8 @@ A template has no HTTP connector or sequence to copy: use these shapes, with you
              - ↑value: ./document/object
    ↓id [variables.RequestableVariable-<p>]: 
    ```
-   The step variable passes the same-name sequence variable; the page reads `out.object`. Prove it with `requestable-execute` first.
-3. A one-page app edits the template's `_c8oProject/mobilePages/Page.yaml` under `↓Content` (indent 2): an input bound to a page local, a button that calls the sequence, the answer once there:
+   The step variable passes the same-name sequence variable; the page reads `out.object`. Prove it with `requestable-execute`.
+3. A one-page app edits the template's `_c8oProject/mobilePages/Page.yaml` under `↓Content` (indent 2): an input bound to a page local, a button calling the sequence, the answer:
    ```yaml
    ↓QueryInput [ngx.components.UIDynamicElement-<p>]: 
      beanData: |
@@ -82,5 +82,5 @@ A template has no HTTP connector or sequence to copy: use these shapes, with you
    ```
    - The `UIControlVariable` is named as the sequence variable. An action reading `out` is a child of the `CallSequenceAction` (it runs after the answer), never its sibling.
    - Other Input properties sit beside `Label`: `"Type": "plain:number"`, `"Placeholder": "plain:<hint>"`.
-   - In `beanData`, a JavaScript `'` is written `''` (`''''` is the empty string); a `source:` JSON inside a JSON string escapes its quotes, as above.
+   - In `beanData`, a JavaScript `'` is written `''` (`''''` is the empty string). A `source:` JSON escapes its quotes (`\"`) only inside a `beanData` string: a `MobileSmartSourceType` line keeps them as is.
    - To check the input first: an `IfAction` (`"condition":"script:<test of this.local>"`) holding the call; `"negate":"plain:true"` for the other case.

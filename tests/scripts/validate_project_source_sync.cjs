@@ -245,6 +245,30 @@ test('a page action whose missing sequence the loaded project already calls is a
   assert.equal(checkFiles(C8O, changed, loaded('Bonjour.chercher')).errors[0].rule, 'SRC-BROKEN-REFERENCE');
 });
 
+// e4r-A-cli (07/12): quotes escaped on a MobileSmartSourceType line were accepted by the sync and the lint, and the page
+// compiled an empty {{}}; 19 requests went into finding it. A source: binding must be JSON where it is written.
+test('a source: binding that is not JSON is refused at its line, on a MobileSmartSourceType line or in a beanData', () => {
+  const C8O = load();
+  const base = baseFiles();
+  const env = envFrom(C8O, base);
+  const page = base[PAGE].split('\n');
+  const line = page.find(l => l.includes('MobileSmartSourceType: source:') && l.includes('?.numero'));
+  const at = page.indexOf(line) + 1;
+  // the form an agent copied from a beanData: \" on a line where the engine reads the JSON as written
+  const escaped = line.replace(/source:(.*)$/, (m, json) => 'source:' + json.replace(/"/g, '\\"'));
+  let r = checkFiles(C8O, withChange(base, PAGE, line, escaped), env);
+  assert.deepEqual(r.errors.map(e => [e.rule, e.file, e.line]), [['SRC-BAD-SOURCE', PAGE, at]]);
+  assert.match(r.errors[0].message, /is not JSON .*an empty \{\{\}\}.*only inside the JSON string of a beanData/);
+  // in a beanData, the escaped form is the right one; a broken JSON there is refused at the line of its key
+  const binding = page.find(l => l.includes('"DoubleBinding": "source:'));
+  r = checkFiles(C8O, withChange(base, PAGE, binding, binding.replace('\\"filter\\":', '\\"filter:')), env);
+  assert.deepEqual(r.errors.map(e => [e.rule, e.line]), [['SRC-BAD-SOURCE', page.indexOf(binding) + 1]]);
+  assert.match(r.errors[0].message, /^'DoubleBinding' of the beanData: /);
+  // plain: and script: values are not JSON, and the base page (both forms, right) passes
+  assert.deepEqual(checkFiles(C8O, withChange(base, PAGE, line, line.replace(/source:.*$/, 'script:local?.numero')), env).errors, []);
+  assert.deepEqual(checkFiles(C8O, base, env).errors, []);
+});
+
 test('a priority used twice outside the steps is a warning: test cases copied with their priority are common', () => {
   const C8O = load();
   const base = baseFiles();

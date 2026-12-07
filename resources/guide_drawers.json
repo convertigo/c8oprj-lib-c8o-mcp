@@ -1897,7 +1897,7 @@
         "when": "Call an HTTP API from a page: connector, sequence, input and button",
         "sha256": "97bca1e6e7099a772186a4908a55e73262df9c5aecfb58e601ce627870f8c390",
         "bodyOffset": 228,
-        "servedSha256": "23122f56d3008f5153c6702f7508d329a7536e2c1fbac282a479d663bd9a498e",
+        "servedSha256": "120c6560d747a29a9dc536a8abac968a18d67799fe0509fab68bd3840fe39a8c",
         "trailingSourceNewlines": 1
       },
       {

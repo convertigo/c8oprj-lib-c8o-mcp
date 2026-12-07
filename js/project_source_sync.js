@@ -22,6 +22,8 @@ C8O.projectSourceSync = (function () {
   var BEAN = /^(.*) \[(.*?)(?:-(.*))?\]$/;
   var VALUE_LINE = /^( *)- ↑value: (.*)$/;
   var STEP_PRIORITY = /^\d{10,}$/;
+  // a page binding line: "- MobileSmartSourceType: source:{...}" (also plain: and script:, never checked)
+  var SMART_SOURCE = /^\s*(?:- )?MobileSmartSourceType: (.*)$/;
   var INTEGER_TYPES = { "java.lang.Integer": [-2147483648, 2147483647], "java.lang.Long": null, "java.lang.Short": [-32768, 32767], "java.lang.Byte": [-128, 127] };
   var DECIMAL_TYPES = { "java.lang.Double": true, "java.lang.Float": true };
   api.MAX_ISSUES = 40;
@@ -85,6 +87,22 @@ C8O.projectSourceSync = (function () {
       : (typeof target === "string" && /^plain:/.test(target) ? target.substring(6) : "");
     value = String(value || "").trim();
     return /^[A-Za-z_][\w-]*\.[^.\s]+$/.test(value) ? value : null;
+  }
+
+  // Why a source: binding cannot be read, or null: its JSON is written as is in a MobileSmartSourceType line, escaped
+  // (\") only inside the JSON string of a beanData. One the engine cannot parse builds an empty {{}}, and the app does
+  // not compile (e4r-A-cli, 07/12: quotes escaped on MobileSmartSourceType lines, accepted by the sync and the lint).
+  function badSource(value) {
+    var v = String(value == null ? "" : value);
+    if (v.indexOf("source:") !== 0) {
+      return null;
+    }
+    try {
+      var data = JSON.parse(v.substring(7));
+      return data && typeof data === "object" && !(data instanceof Array) ? null : "not a JSON object";
+    } catch (e) {
+      return String(e && e.message || e);
+    }
   }
 
   function clip(text) {
@@ -316,6 +334,46 @@ C8O.projectSourceSync = (function () {
           }
         }
       });
+
+      // the source: bindings of a page: a MobileSmartSourceType line, or a beanData string (its JSON parsed first)
+      var sourceMessage = function (bad) {
+        return "a source: binding of " + where(bean) + " is not JSON (" + bad + "): the page compiles an empty {{}} and the app does not build. " +
+          "Write its quotes as is, source:{\"filter\":...}; they are escaped (\\\") only inside the JSON string of a beanData.";
+      };
+      Object.keys(bean.props).forEach(function (name) {
+        var prop = bean.props[name];
+        var all = [prop.text].concat(prop.sub);
+        for (var s = 0; s < all.length; s++) {
+          var m = SMART_SOURCE.exec(all[s]);
+          var bad = m === null ? null : badSource(unquote(m[1].trim()));
+          if (bad !== null) {
+            add("error", "SRC-BAD-SOURCE", { file: prop.file, line: prop.line + s, text: all[s] }, sourceMessage(bad));
+          }
+        }
+      });
+      if (bean.props.beanData) {
+        var data = null;
+        try {
+          data = JSON.parse(flowScalar(bean.props.beanData));
+        } catch (_notJson) {
+          data = null;
+        }
+        if (data && typeof data === "object") {
+          Object.keys(data).forEach(function (key) {
+            var bad = typeof data[key] === "string" ? badSource(data[key]) : null;
+            if (bad !== null) {
+              var prop = bean.props.beanData, at = -1;
+              for (var s = 0; s < prop.sub.length && at < 0; s++) {
+                if (prop.sub[s].indexOf("\"" + key + "\"") !== -1) {
+                  at = s;
+                }
+              }
+              add("error", "SRC-BAD-SOURCE", at < 0 ? prop : { file: prop.file, line: prop.line + 1 + at, text: prop.sub[at] },
+                "'" + key + "' of the beanData: " + sourceMessage(bad));
+            }
+          });
+        }
+      }
 
       // references
       var sourceTransaction = bean.props.sourceTransaction;
