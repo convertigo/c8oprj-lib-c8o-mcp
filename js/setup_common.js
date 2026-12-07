@@ -245,8 +245,18 @@ C8O.setupCommon = C8O.setupCommon || {};
     if (!guide) {
       throw new Error("No " + YAML_EDITING_GUIDE + " guide in resources_index.json.");
     }
-    // its title is the section's; its own sections go one level down
-    var rules = trim(C8O.setupCommon.readProjectFile("resources", guide.file).replace(/^# [^\n]*\n/, "")).replace(/^## /gm, "### ");
+    // its title is the section's; its own sections go one level down. The summary speaks to an MCP client (it reloads
+    // with project-reload and proves with the MCP tools): here the loop of the skill says how c8o checks and loads, so
+    // only the rules of the files stay, and a drawer is read with c8o guide <path>
+    var summary = trim(C8O.setupCommon.readProjectFile("resources", guide.file).replace(/^# [^\n]*\n/, "")).replace(/^## /gm, "### ");
+    var paragraphs = summary.split(/\n\n+/);
+    if (paragraphs.length < 3 || !/^Read this before changing a project/.test(paragraphs[0]) || !/^Write only /.test(paragraphs[1]) ||
+        !/ After the reload, [^\n]*$/.test(paragraphs[1])) {
+      throw new Error("The summary of " + YAML_EDITING_GUIDE + " changed: adapt legacyCliSkillMarkdown to it.");
+    }
+    paragraphs.shift();
+    paragraphs[0] = paragraphs[0].replace(/ After the reload, [^\n]*$/, "");
+    var rules = paragraphs.join("\n\n").replace(/`convertigo:\/\/guides\/([^`]+)`/g, "`c8o guide $1`");
     var text = C8O.setupCommon.readProjectFile("resources", LEGACY_CLI_SKILL_FILE).replace(/\{\{([A-Z_]+)\}\}/g, function (match, key) {
       return key === "YAML_EDITING" ? rules : key === "GUIDANCE_VERSION" ? String(C8O.MCP_GUIDANCE_VERSION) : match;
     });

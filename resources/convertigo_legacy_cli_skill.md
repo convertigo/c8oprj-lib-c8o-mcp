@@ -23,8 +23,8 @@ lists the commands.
 
 1. Read (`rg`, `cat`) the file you change and the closest object of the same kind, then edit the files (the rules are
    below).
-2. `c8o check` checks the changed files and loads nothing. `c8o sync` checks them, then loads the project in the
-   engine only if they pass.
+2. `c8o sync` in the project folder: it checks the changed files, then loads the project in the engine only if they
+   pass (`c8o check` checks and loads nothing).
 3. Read every line of the answer:
    - `<file>: loaded`, then `<project>: reloaded.`: done.
    - `<file>: REFUSED`, then `<file>:<line>: error <RULE>: <cause>` and `| <the line>`: nothing was loaded, and the
@@ -53,7 +53,7 @@ Exit code: 0 ok, 1 refused or failed, 2 usage or connection error. Chain with `&
 
   | A guide says | Run |
   | --- | --- |
-  | `project-reload` (its `status` and `errors[]`), `c8o_yaml_lint.py` | `c8o check`, then `c8o sync`: read their answer as above |
+  | `project-reload` (its `status` and `errors[]`), `c8o_yaml_lint.py` | `c8o sync`: read its answer as above |
   | `requestable-execute` | `c8o run` |
   | `project-lint` | `c8o lint` |
   | `mobile-builder-open`, `mobile-builder-build` | `c8o view`, `c8o build` |
@@ -67,8 +67,8 @@ Exit code: 0 ok, 1 refused or failed, 2 usage or connection error. Chain with `&
 - A tool that changes a project (`databaseobject-tree-apply`, a generator, `project-js-set`, `project-save`) does not
   exist here: edit the files, then `c8o sync`. A specification that says "through the MCP" means through `c8o`.
 - No sub-agent in this mode (`subagent-run`, `browser-verify`): build and prove the project yourself.
-- `c8o guide` is the guide below with its drawers; `convertigo://guides/<path>` is `c8o guide <path>`
-  (`c8o guide yaml-editing/sequence`). `c8o guides [word]` lists the guides.
+- `convertigo://guides/<path>` is `c8o guide <path>` (`c8o guide yaml-editing/sequence`); `c8o guides [word]` lists
+  the guides.
 
 ## The rules of the files (guide yaml-editing)
 

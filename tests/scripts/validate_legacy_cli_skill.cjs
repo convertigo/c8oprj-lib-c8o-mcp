@@ -33,13 +33,18 @@ test('the skill is the loop of c8o, then the summary of the yaml-editing guide, 
   assert.match(skill, /^---\nname: convertigo-legacy-cli\ndescription: [^\n]{40,}\n---\n/);
   assert.doesNotMatch(skill, /\{\{[A-Z_]+\}\}/);
   assert.ok(skill.includes('- Skill guidance version: `' + VERSION + '`.'));
-  // the rules of the files are the guide's own words, its drawers included, under the skill's section
-  const guide = read('resources/guides/yaml-editing.md');
-  for (const paragraph of guide.replace(/^# [^\n]*\n/, '').split('\n\n').map(p => p.trim()).filter(p => !/^## /.test(p))) {
-    assert.ok(skill.includes(paragraph), 'missing from the skill: ' + paragraph.slice(0, 80));
+  // the rules of the files are the guide's own words, under the skill's section; what the summary says to an MCP client
+  // (project-reload, the MCP tools that prove) is the loop of the skill, and a drawer is read with c8o guide
+  const guide = read('resources/guides/yaml-editing.md').replace(/^# [^\n]*\n/, '').split('\n\n').map(p => p.trim());
+  const rules = guide.find(p => /^Write only /.test(p));
+  assert.ok(skill.includes(rules.replace(/ After the reload, .*$/, '') + '\n'), 'the rules of the files are in the skill');
+  const section = skill.split('\n## The rules of the files (guide yaml-editing)\n\n')[1];
+  assert.match(section, /^Write only /);
+  assert.doesNotMatch(section, /Read this before|project-reload|After the reload|convertigo:\/\//);
+  assert.match(section, /\n### Drawers\n- `c8o guide yaml-editing\/files` — /);
+  for (const drawer of fs.readdirSync(path.join(root, 'resources/guides/yaml-editing'))) {
+    assert.ok(section.includes('`c8o guide yaml-editing/' + drawer.replace(/\.md$/, '') + '`'), drawer);
   }
-  assert.match(skill, /\n## The rules of the files \(guide yaml-editing\)\n\nRead this before changing a project/);
-  assert.match(skill, /\n### Drawers\n- `convertigo:\/\/guides\/yaml-editing\/files`/);
   assert.equal((skill.match(/^# /gm) || []).length, 1, 'one title');
   assert.ok(Buffer.byteLength(skill) < 8000, 'a short skill: ' + Buffer.byteLength(skill) + ' bytes');
 });
@@ -51,7 +56,7 @@ test('the skill says what every tool the yaml-editing guides name is with c8o', 
   // the part of the skill written for c8o, before the guide's text
   const own = skill.split('\n## The rules of the files')[0];
   for (const tool of cited) assert.ok(own.includes('`' + tool + '`'), tool + ' is not mapped to c8o');
-  assert.match(own, /\| `project-reload` \(its `status` and `errors\[\]`\), `c8o_yaml_lint\.py` \| `c8o check`, then `c8o sync`: read their answer as above \|/);
+  assert.match(own, /\| `project-reload` \(its `status` and `errors\[\]`\), `c8o_yaml_lint\.py` \| `c8o sync`: read its answer as above \|/);
   assert.match(own, /\| `requestable-execute` \| `c8o run` \|/);
   assert.match(own, /No sub-agent in this mode \(`subagent-run`, `browser-verify`\)/);
 });
@@ -84,7 +89,7 @@ test('the MCP serves the rendered skill at its URI, listed in the yaml profile o
   const api = resources();
   const served = String(api.c8oReadResourceFile(api.c8oFindResourceByUri(URI)));
   assert.match(served, /^---\nname: convertigo-legacy-cli\n/);
-  assert.ok(served.includes('Read this before changing a project in a conversation of the `yaml` edit profile.'));
+  assert.ok(served.includes('\n## The rules of the files (guide yaml-editing)\n\nWrite only `c8oProject.yaml`'));
   assert.doesNotMatch(served, /\{\{[A-Z_]+\}\}/);
   // an installed copy carries the guidance version: its template is a source of that version
   assert.match(read('js/guidance_version.js'), /\["resources", "convertigo_legacy_cli_skill\.md"\]/);
