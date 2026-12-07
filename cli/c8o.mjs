@@ -744,7 +744,10 @@ async function main(argv) {
     case "view": {
       const args = { project: project(cfg, flags), wait: true };
       if (flags.restart) args.forceRestart = true;
-      const data = await call(cfg, "mobile-builder-open", args);
+      // the engine waits 45 s at most for the builder (capAgentWait): one call stays under the 120 s of an agent's shell
+      args.timeoutSec = 45;
+      const data = await call(cfg, "mobile-builder-open", args,
+        { ms: 100_000, hint: "The builder may still be starting: run c8o view again in a moment." });
       if (flags.json) { json(data); return failed(data) || !data?.result?.structuredContent?.ready ? 1 : 0; }
       const sc = data?.result?.structuredContent || {};
       const url = sc.viewerHomeUrl || sc.viewerBaseUrl || sc.viewerUrl;
@@ -756,21 +759,34 @@ async function main(argv) {
         return 1;
       }
       const lines = [url];
-      if (sc.ready === false) lines.push(`not ready: ${sc.readyReason || sc.compileState || sc.status || "building"}`);
+      if (sc.ready === false) lines.push(`not ready: ${sc.readyReason || sc.compileState || sc.status || "building"} (c8o view again in a moment)`);
       if (errorLines.length) lines.push("compile errors:", ...errorLines.map(l => "  " + l));
       emit(process.stdout, bounded(lines.join("\n"), "--json prints every compile error"));
       return errors.length || sc.ready === false ? 1 : 0;
     }
     case "build": {
       const projectName = project(cfg, flags);
-      let data = await call(cfg, "mobile-builder-build", { project: projectName, waitSec: 40 });
-      for (let i = 0; i < 45 && !failed(data) && data?.result?.structuredContent?.status === "running"; i++) {
-        data = await call(cfg, "mobile-builder-build", { project: projectName, buildId: data.result.structuredContent.buildId, waitSec: 40 });
+      // a build goes on in the engine between calls, and a call without buildId waits for the running one: c8o waits
+      // under the 120 s of an agent's shell, then says to run it again
+      const deadline = Date.now() + (Number(process.env.C8O_BUILD_WAIT_MS) || 95_000);
+      const waitSec = () => Math.max(1, Math.min(40, Math.floor((deadline - Date.now()) / 1000) - 5));
+      const step = buildId => {
+        const sec = waitSec();
+        return call(cfg, "mobile-builder-build", { project: projectName, ...(buildId ? { buildId } : {}), waitSec: sec },
+          { ms: (sec + 20) * 1000, hint: "The build may go on in the engine: run c8o build again to wait for it." });
+      };
+      let data = await step();
+      while (!failed(data) && data?.result?.structuredContent?.status === "running" && deadline - Date.now() > 10_000) {
+        data = await step(data.result.structuredContent.buildId);
       }
       const sc = data?.result?.structuredContent || {};
       const ok = !failed(data) && sc.status === "success";
       if (flags.json) { json(data); return ok ? 0 : 1; }
       if (failed(data)) { emit(process.stderr, generic(data)); return 1; }
+      if (sc.status === "running") {
+        emit(process.stderr, `running${sc.buildId ? " (" + sc.buildId + ")" : ""}: the build goes on in the engine; c8o build again waits for it.`);
+        return 1;
+      }
       const errors = (Array.isArray(sc.errors) ? sc.errors : []).map(e => typeof e === "string" ? e : JSON.stringify(e));
       const lines = [`${sc.status}${sc.applicationPath ? ": " + sc.applicationPath : ""}${sc.durationMs ? " (" + Math.round(sc.durationMs / 1000) + " s)" : ""}`,
         ...(ok ? [] : [sc.message, sc.next].filter(Boolean)), ...errors.map(e => "  " + e)];

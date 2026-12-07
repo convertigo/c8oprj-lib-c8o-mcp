@@ -465,14 +465,14 @@ test("view prints the viewer URL first, or why there is none", async () => {
   const r = await run(["view"]);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.stdout, "http://localhost:42060/home\n");
-  assert.deepEqual(calls("mobile-builder-open")[0], { project: "Bonjour", wait: true });
+  assert.deepEqual(calls("mobile-builder-open")[0], { project: "Bonjour", wait: true, timeoutSec: 45 });
   await run(["view", "--restart"]);
-  assert.deepEqual(calls("mobile-builder-open")[1], { project: "Bonjour", wait: true, forceRestart: true });
+  assert.deepEqual(calls("mobile-builder-open")[1], { project: "Bonjour", wait: true, forceRestart: true, timeoutSec: 45 });
   state.tools["mobile-builder-open"] = () => ok({ status: "running", ready: false, readyReason: "compiling", viewerHomeUrl: "http://localhost:42060/home",
     compileErrors: [{ file: "src/app/pages/page/page.html", line: 4, message: "Unexpected closing tag" }, "plain error"] });
   const errors = await run(["view"]);
   assert.equal(errors.code, 1);
-  assert.equal(errors.stdout, "http://localhost:42060/home\nnot ready: compiling\ncompile errors:\n  src/app/pages/page/page.html:4: Unexpected closing tag\n  plain error\n");
+  assert.equal(errors.stdout, "http://localhost:42060/home\nnot ready: compiling (c8o view again in a moment)\ncompile errors:\n  src/app/pages/page/page.html:4: Unexpected closing tag\n  plain error\n");
   // a server engine answers at once that it has no viewer (it waited 45 s for nothing before, 04/12)
   state.tools["mobile-builder-open"] = () => ok({ status: "stopped", ready: false, wait: false, studioMode: false, webStudio: false,
     message: "This engine runs no Studio (a server): it has no development viewer to open or wait for. The viewer of an application runs in a Studio.", viewerHomeUrl: "", browserControlHint: "" });
@@ -490,6 +490,13 @@ test("build waits for a running build, and says why an engine cannot build", asy
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.stdout, "success: /convertigo/projects/Bonjour/DisplayObjects/mobile/ (61 s)\n");
   assert.deepEqual(calls("mobile-builder-build"), [{ project: "Bonjour", waitSec: 40 }, { project: "Bonjour", buildId: "b1", waitSec: 40 }]);
+  // a build longer than the wait goes on in the engine: c8o stops waiting under the 120 s of an agent's shell
+  state.tools["mobile-builder-build"] = () => ok({ status: "running", project: "Bonjour", buildId: "b2" });
+  const running = await run(["build"], { env: { C8O_BUILD_WAIT_MS: "10000" } });
+  assert.equal(running.code, 1);
+  assert.equal(running.stderr, "running (b2): the build goes on in the engine; c8o build again waits for it.\n");
+  const last = calls("mobile-builder-build").slice(-1)[0];
+  assert.ok(last.waitSec <= 5 && !last.buildId, JSON.stringify(last));
   state.tools["mobile-builder-build"] = () => ok({ status: "unsupported", project: "Bonjour", applicationPath: "/convertigo/projects/Bonjour/DisplayObjects/mobile/", errors: [],
     message: "This engine has no production build entry point for tools (WsBuilder.buildForServer, Convertigo 8.5).", next: "Before a deployment, ask the user to run the production build in the Studio." });
   const unsupported = await run(["build"]);
