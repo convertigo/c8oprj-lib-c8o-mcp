@@ -709,7 +709,7 @@ C8O.projectSourceSync = (function () {
     if (api.isBuilderTemplate(name)) {
       out.status = "template";
       out.message = "'" + name + "' is a template the Mobile Builder copies to build NGX apps, not a project to edit: nothing was checked or loaded. " +
-        "A new project starts from a marketplace template (marketplace-import with importedProjectName; an NGX app: template_ngxBuilderIonic), whose files you then edit.";
+        "If your project exists already, work in its own folder; a new project starts from a marketplace template (marketplace-import with importedProjectName; an NGX app: template_ngxBuilderIonic), whose files you then edit.";
       return out;
     }
     var firstLine = String(api.readFileFrom(projectDir)("c8oProject.yaml") || "").split(/\r\n|\r|\n/)[0];

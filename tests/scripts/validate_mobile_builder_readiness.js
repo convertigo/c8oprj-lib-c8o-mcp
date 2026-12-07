@@ -110,6 +110,7 @@ assert.strictEqual(isCompileErrorMessage(rebuilt, "", "error"), false, "a progre
 assert.strictEqual(isCompileErrorMessage("✘ [ERROR] TS2339: Property 'x' does not exist [plugin angular-compiler]", "", "error"), true);
 assert.strictEqual(isCompileErrorMessage("[Error] ❯ Building...\n✘ [ERROR] Could not resolve \"./x\"", "", "error"), true);
 assert.strictEqual(isCompileErrorMessage("[Error] Building module home failed", "", "error"), true, "only a bare progress line is ignored");
+assert.strictEqual(isCompileErrorMessage("[Error] ❯ Building...\r\n✔ Building...\r\n", "Application bundle generation complete.", "error"), false, "a Windows log, and an extra after the message");
 assert.strictEqual(isCompileErrorMessage("[Error] ❯ Building... src/app/home.ts:3:1 error", "", "error"), true, "a progress marker followed by text is still an error");
 
 assert.strictEqual(

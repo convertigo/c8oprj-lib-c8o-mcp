@@ -371,7 +371,7 @@ test("the paths of a sync name one project, wherever c8o runs", async () => {
   assert.match(outside.stderr, /is in no project/);
   const none = await run(["sync"], { cwd: root });
   assert.equal(none.code, 2);
-  assert.match(none.stderr, /No project: work in the project's folder \(cd <Project>\), or add --project <name>\./);
+  assert.match(none.stderr, /No project: work in the project's folder \(cd <Project>\), or add --project <name>; a new project starts with c8o import template_ngxBuilderIonic --name <Project>\./);
   assert.equal(calls("project-source-sync").length, 2);
 });
 
@@ -395,7 +395,7 @@ test("from a workspace root, the only project folder is the project; a Mobile Bu
   for (const args of [["sync"], ["check"], ["lint"], ["view"], ["run", "chercher"]]) {
     const r = await run(args, { cwd: tpl });
     assert.equal(r.code, 2, args.join(" "));
-    assert.match(r.stderr, /mobilebuilder_tpl_8_4_0_ngx_legacy is a template of the Mobile Builder, not a project: c8o import template_ngxBuilderIonic --name <Project> starts one; then work in its folder\./);
+    assert.match(r.stderr, /mobilebuilder_tpl_8_4_0_ngx_legacy is a template of the Mobile Builder, not a project: work in your project's folder \(cd <Project>\); a new one starts with c8o import template_ngxBuilderIonic --name <Project>\./);
   }
   const named = await run(["sync", "--project", "mobilebuilder_tpl_8_4_0_ngx_legacy"], { cwd: ws });
   assert.equal(named.code, 2);
@@ -473,6 +473,18 @@ test("view prints the viewer URL first, or why there is none", async () => {
   const errors = await run(["view"]);
   assert.equal(errors.code, 1);
   assert.equal(errors.stdout, "http://localhost:42060/home\nnot ready: compiling (c8o view again in a moment)\ncompile errors:\n  src/app/pages/page/page.html:4: Unexpected closing tag\n  plain error\n");
+  // a builder still compiling without errors: c8o calls again until ready, the restart asked once
+  let n = 0;
+  state.tools["mobile-builder-open"] = () => ++n < 3 ? ok({ status: "running", ready: false, readyReason: "compiling", viewerHomeUrl: "http://localhost:42060/home", compileErrors: [] })
+    : ok({ status: "running", ready: true, viewerHomeUrl: "http://localhost:42060/home", compileErrors: [] });
+  const before = calls("mobile-builder-open").length;
+  const waited = await run(["view", "--restart"]);
+  assert.equal(waited.code, 0, waited.stderr);
+  assert.equal(waited.stdout, "http://localhost:42060/home\n");
+  const made = calls("mobile-builder-open").slice(before);
+  assert.equal(made.length, 3);
+  assert.equal(made[0].forceRestart, true);
+  assert.ok(!made[1].forceRestart && !made[2].forceRestart);
   // a server engine answers at once that it has no viewer (it waited 45 s for nothing before, 04/12)
   state.tools["mobile-builder-open"] = () => ok({ status: "stopped", ready: false, wait: false, studioMode: false, webStudio: false,
     message: "This engine runs no Studio (a server): it has no development viewer to open or wait for. The viewer of an application runs in a Studio.", viewerHomeUrl: "", browserControlHint: "" });
@@ -556,7 +568,7 @@ test("import of a template makes a new project; --name and --into together are a
   const r = await run(["import", "template_ngxBuilderIonic", "--name", "Hello"]);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.stdout, "Hello: imported from the marketplace (template_ngxBuilderIonic), starter, in /ws/projects/Hello.\n" +
-    "Its files are the project: edit them in that folder (c8o finds the project there, or add --project Hello), then c8o check and c8o sync.\n");
+    "Its files are the project: edit them in that folder (c8o finds the project there, or add --project Hello), then c8o sync.\n");
   assert.deepEqual(calls("marketplace-import")[0], { project: "template_ngxBuilderIonic", importedProjectName: "Hello" });
   assert.deepEqual(calls("project-source-sync"), [], "a new project saves no other project: no check first");
   const both = await run(["import", "template_ngxBuilderIonic", "--name", "Hello", "--into", "Bonjour"]);
@@ -691,7 +703,7 @@ test("a writer refused by the yaml profile (HTTP 403) exits 1 with the engine's 
   assert.equal(r.code, 1);
   assert.equal(r.stdout, "");
   assert.equal(r.stderr, "databaseobject-delete is not available in the yaml edit profile of this conversation: change the project by editing its YAML files.\n" +
-    "With c8o: edit the project files, then c8o check and c8o sync (it loads them).\n");
+    "With c8o: edit the project files, then c8o sync (it checks and loads them).\n");
   assert.deepEqual(calls("databaseobject-delete")[0], { qname: "Bonjour.chercher" });
   const json = await run(["databaseobject-delete", "qname=Bonjour.chercher", "--json"]);
   assert.equal(json.code, 1);

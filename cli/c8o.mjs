@@ -397,7 +397,7 @@ function importLines(data, into) {
     out.push(sc.referenceAdded ? `${into}: references ${name} now (${sc.referenceName || "reference added"}); the import saved ${into}: read c8oProject.yaml again before editing it.`
       : sc.referenceAlready ? `${into}: already references ${name}.` : `${into}: no reference added.`);
   } else if (sc.importKind === "starter" || sc.importStatus === "imported") {
-    out.push(`Its files are the project: edit them in that folder (c8o finds the project there, or add --project ${name}), then c8o check and c8o sync.`);
+    out.push(`Its files are the project: edit them in that folder (c8o finds the project there, or add --project ${name}), then c8o sync.`);
   }
   out.push(...warn);
   return { text: out.join("\n"), bad: false };
@@ -543,7 +543,7 @@ function onlyChildProject(dir) {
 
 function notTemplate(p) {
   if (p && TEMPLATE_PROJECT.test(p)) {
-    throw new Usage(`${p} is a template of the Mobile Builder, not a project: c8o import template_ngxBuilderIonic --name <Project> starts one; then work in its folder.`);
+    throw new Usage(`${p} is a template of the Mobile Builder, not a project: work in your project's folder (cd <Project>); a new one starts with c8o import template_ngxBuilderIonic --name <Project>.`);
   }
   return p;
 }
@@ -553,7 +553,7 @@ function notTemplate(p) {
 // optional: "" when there is none.
 function project(cfg, flags, optional) {
   const p = notTemplate(flags.project || projectOf(process.cwd())?.name || cfg.project || onlyChildProject(process.cwd()));
-  if (!p && !optional) throw new Usage("No project: work in the project's folder (cd <Project>), or add --project <name>.");
+  if (!p && !optional) throw new Usage("No project: work in the project's folder (cd <Project>), or add --project <name>; a new project starts with c8o import template_ngxBuilderIonic --name <Project>.");
   return p || "";
 }
 
@@ -744,10 +744,19 @@ async function main(argv) {
     case "view": {
       const args = { project: project(cfg, flags), wait: true };
       if (flags.restart) args.forceRestart = true;
-      // the engine waits 45 s at most for the builder (capAgentWait): one call stays under the 120 s of an agent's shell
-      args.timeoutSec = 45;
-      const data = await call(cfg, "mobile-builder-open", args,
-        { ms: 100_000, hint: "The builder may still be starting: run c8o view again in a moment." });
+      // the engine waits 45 s at most per call (capAgentWait): while the builder compiles without errors, c8o calls
+      // again, under the 120 s of an agent's shell (a first build may take longer than one call)
+      const deadline = Date.now() + (Number(process.env.C8O_VIEW_WAIT_MS) || 95_000);
+      const once = () => {
+        const timeoutSec = Math.max(1, Math.min(45, Math.floor((deadline - Date.now()) / 1000) - 5));
+        return call(cfg, "mobile-builder-open", { ...args, timeoutSec },
+          { ms: (timeoutSec + 20) * 1000, hint: "The builder may still be starting: run c8o view again in a moment." });
+      };
+      let data = await once();
+      delete args.forceRestart;
+      const building = d => { const s = d?.result?.structuredContent || {};
+        return !failed(d) && s.ready === false && (s.viewerHomeUrl || s.viewerBaseUrl || s.viewerUrl) && !(Array.isArray(s.compileErrors) && s.compileErrors.length); };
+      while (building(data) && deadline - Date.now() > 15_000) data = await once();
       if (flags.json) { json(data); return failed(data) || !data?.result?.structuredContent?.ready ? 1 : 0; }
       const sc = data?.result?.structuredContent || {};
       const url = sc.viewerHomeUrl || sc.viewerBaseUrl || sc.viewerUrl;
@@ -862,7 +871,9 @@ async function main(argv) {
         }
         args.targetProject = into;
       }
-      const data = await call(cfg, "marketplace-import", args);
+      // under the 120 s of an agent's shell: an import cut by the shell would go on in the engine, and a second one fail
+      const data = await call(cfg, "marketplace-import", args, { ms: 100_000,
+        hint: "The import may go on in the engine: c8o project-list lists the projects; wait until it lists yours, never import it again." });
       if (flags.json) { json(data); return failed(data) || data?.result?.structuredContent?.status !== "ready" ? 1 : 0; }
       const r = importLines(data, into);
       emit(r.bad ? process.stderr : process.stdout, r.text);
@@ -943,7 +954,7 @@ async function main(argv) {
           throw new Usage(`Unknown command or tool: ${cmd}.${/Close tools: ([^.]+)\./.test(message) ? " Close tools: " + /Close tools: ([^.]+)\./.exec(message)[1] + "." : ""} See c8o help and c8o tools.`);
         }
         if (flags.json) json(data);
-        else if (failed(data)) emit(process.stderr, bounded(message + (/yaml edit profile/.test(message) ? "\nWith c8o: edit the project files, then c8o check and c8o sync (it loads them)." : "")));
+        else if (failed(data)) emit(process.stderr, bounded(message + (/yaml edit profile/.test(message) ? "\nWith c8o: edit the project files, then c8o sync (it checks and loads them)." : "")));
         else emit(process.stdout, bounded(generic(data)));
         return failed(data) ? 1 : 0;
       }

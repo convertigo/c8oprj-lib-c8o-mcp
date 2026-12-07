@@ -6,7 +6,7 @@ Previous: `convertigo://guides/yaml-editing/ngx-page`. Next: `convertigo://guide
 ---
 
 ## Call an HTTP API from a page
-A template has no HTTP connector or sequence to copy: use these shapes, with your names, host and fields; each `<p>` a new unique priority.
+A template has no HTTP connector or sequence to copy: use these shapes, with your names, host and fields. Each `<p>` is a new priority, unique in the project: the time in ms plus a counter (`python3 -c "import time; b=int(time.time()*1000); print(*range(b, b+30))"`).
 
 1. The connector `_c8oProject/connectors/<cnApi>.yaml`, and its line in `c8oProject.yaml` among the connectors: `  ↓<cnApi> [connectors.HttpConnector]: 🗏 connectors/<cnApi>.yaml`.
    ```yaml
@@ -19,10 +19,9 @@ A template has no HTTP connector or sequence to copy: use these shapes, with you
      ↓id [variables.RequestableHttpVariable-<p>]: 
        httpName: id
    ```
-   `server` is the host alone; the path is `baseDir` then `subDir`. `{id}` in `subDir` puts the variable in the path; another variable goes in the query string as `<httpName>=<value>`. `requestable-execute` of `<Project>.<cnApi>.getItem` shows the answer under `document` (`object` for a JSON object).
-2. The sequence `_c8oProject/sequences/<seqName>.yaml` (its line: `sequence` drawer) calls the transaction and copies its answer:
+   `server` is the host alone; the path is `baseDir` then `subDir`. `{id}` in `subDir` puts the variable in the path; another variable goes in the query string as `<httpName>=<value>`. The answer of a JSON transaction is the element `object` (a JSON object) under `document`: the copy below keeps `./document/object`.
+2. The sequence `_c8oProject/sequences/<seqName>.yaml`, its line after the connectors' (`  ↓<seqName> [sequences.GenericSequence]: 🗏 sequences/<seqName>.yaml`), calls the transaction and copies its answer:
    ```yaml
-   comment: <what it returns>
    ↓callApi [steps.TransactionStep-<p1>]: 
      sourceTransaction: <Project>.<cnApi>.getItem
      ↓id [variables.StepVariable-<p>]: 
@@ -81,8 +80,7 @@ A template has no HTTP connector or sequence to copy: use these shapes, with you
            - ↑classname: com.twinsoft.convertigo.beans.ngx.components.MobileSmartSourceType
            - MobileSmartSourceType: source:{"filter":"Local","project":"<Project>","input":"","model":{"data":[{"localObject":"local"}],"path":"?.answer","prefix":"","suffix":"","custom":"","useCustom":false}}
    ```
-   - The `UIControlVariable` is named as the sequence variable. An action reading `out` is a child of the `CallSequenceAction` (it runs after the answer), never its sibling (siblings run at once).
-   - `SetLocalAction` stores a `script:` expression in `local.<Property>`; the page shows it with `source:` bindings and an `If` directive.
+   - The `UIControlVariable` is named as the sequence variable. An action reading `out` is a child of the `CallSequenceAction` (it runs after the answer), never its sibling.
+   - Other Input properties sit beside `Label`: `"Type": "plain:number"`, `"Placeholder": "plain:<hint>"`.
    - In `beanData`, a JavaScript `'` is written `''` (`''''` is the empty string); a `source:` JSON inside a JSON string escapes its quotes, as above.
    - To check the input first: an `IfAction` (`"condition":"script:<test of this.local>"`) holding the call; `"negate":"plain:true"` for the other case.
-4. Reload, then `mobile-builder-open(project)`: fix the YAML its `compileErrors` point to, then prove the page in the viewer.
