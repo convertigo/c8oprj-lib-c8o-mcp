@@ -26,7 +26,7 @@ The engine reads each line with one pattern: `( *)(- )?(↑)?(→)?(↓)?(.*?): 
 - A property is `name: value`. A property whose value is a nested structure (SmartType, MobileSmartSourceType, XMLVector, FormatedContent) is `name: ` (again with its trailing space), then a list of `- xmlizable: ` items: copy that structure from an existing object, never invent it.
 - `↑name: value` is an XML attribute of the nested structure (`↑classname`, `↑mode`, `↑value`); `→→: text` and `→: text` are its text.
 - Indentation is two spaces, never a tab.
-- **Keep the trailing space** of every line ending with `: `. An editor or a tool that strips trailing spaces breaks the file: the reload fails with `no match` on that line and the project is not loaded. After an edit, `grep -n ':$' <file>` must print nothing.
+- **Keep the trailing space** of every line ending with `: `. An editor or a tool that strips trailing spaces breaks the file: the reload fails with `no match` on that line and the project is not loaded. The sync (dry run included) and the reload name such a line before loading anything; no need for a `grep -n ':$'`, which also lists the lines of `|` blocks, where a colon may end a line.
 - Values: a plain value is written as is (`comment: Read one company.`). Quote it with single quotes when it contains `: `, starts with a YAML character (`'`, `"`, `{`, `[`, `!`, `*`, `&`, `#`, `-`, `?`, `|`, `>`, `@`, `` ` ``, `%`) or is empty (`''`); double every single quote inside (`'It''s ready'`).
 - A multi-line value is a `|` block whose lines are one single-quoted string, single quotes doubled inside:
   ```

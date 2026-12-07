@@ -259,7 +259,8 @@ test("a refused sync gives each fault with its file:line and the line itself, th
     "_c8oProject/sequences/chercher.yaml: REFUSED (changed)",
     "  _c8oProject/sequences/chercher.yaml:7: error SRC-DUPLICATE-PRIORITY: " + INVALID.errors[0].message,
     "    | ↓ExtractUser [steps.XMLCopyStep-1796331493065]: ",
-    "Bonjour: invalid. " + INVALID.message + " (check 203 ms)",
+    // the engine names its call; c8o prints its command
+    "Bonjour: invalid. " + INVALID.message.replace("call project-source-sync again", "run c8o sync again") + " (check 203 ms)",
     "",
   ].join("\n"));
   assert.equal(r.stderr, "");
@@ -330,10 +331,12 @@ test("an unsaved project is refused until --force; unchanged, missing and unsupp
   state.tools["project-source-sync"] = args => ok(args.force
     ? { ...RELOADED, warnings: [] }
     : { project: "Bonjour", status: "unsaved", reloaded: false, changed: { changed: ["c8oProject.yaml"], added: [], removed: [] }, errors: [], warnings: [],
-      message: "The project has changes in memory not saved to its files: nothing was reloaded.", checkMs: 120, reloadMs: 0, errorCount: 0 });
+      message: "The project has changes in memory not saved to its files (made by a tool or in the Studio): a reload would drop them. Save them first (project-save), or call again with force=true to let the files win.", checkMs: 120, reloadMs: 0, errorCount: 0 });
   const refused = await run(["sync"]);
   assert.equal(refused.code, 1);
   assert.match(refused.stdout, /Bonjour: unsaved\. .*\nc8o sync --force lets the files win: the changes in memory are lost\.\n$/);
+  assert.match(refused.stdout, /a reload would drop them\. Save them in the Studio first\. \(check 120 ms\)\n/);
+  assert.doesNotMatch(refused.stdout, /force=true|project-save/);
   const forced = await run(["sync", "--force"]);
   assert.equal(forced.code, 0);
   assert.deepEqual(calls("project-source-sync")[1], { project: "Bonjour", force: true });
@@ -342,7 +345,7 @@ test("an unsaved project is refused until --force; unchanged, missing and unsupp
     errors: [], warnings: [], message: "No file changed since the last project-source-sync, and the project in memory is the one it loaded: nothing to do.", checkMs: 10, reloadMs: 0 });
   const same = await run(["sync"]);
   assert.equal(same.code, 0);
-  assert.equal(same.stdout, "Bonjour: unchanged. No file changed since the last project-source-sync, and the project in memory is the one it loaded: nothing to do. (check 10 ms)\n");
+  assert.equal(same.stdout, "Bonjour: unchanged. No file changed since the last c8o sync, and the project in memory is the one it loaded: nothing to do. (check 10 ms)\n");
 
   for (const status of ["missing", "unsupported", "failed", "forbidden"]) {
     state.tools["project-source-sync"] = () => ok({ project: "Bonjour", status, reloaded: false, changed: {}, errors: [], warnings: [], message: "said " + status });
@@ -516,6 +519,21 @@ test("build waits for a running build, and says why an engine cannot build", asy
   assert.match(unsupported.stderr, /^unsupported: .*\nThis engine has no production build entry point.*\nBefore a deployment/);
 });
 
+// c8o maps the engine's words to its commands (CLI_WORDS): each text it maps is still the engine's, or the mapping
+// silently stops (Fable, 07/12)
+test("each engine text c8o maps to a command is still in the engine's sources", () => {
+  const source = rel => fs.readFileSync(path.join(__dirname, "..", "..", rel), "utf8");
+  const mapped = [
+    ["js/project_source_sync.js", "then call project-source-sync again."],
+    ["js/project_source_sync.js", "No file changed since the last project-source-sync,"],
+    ["js/project_source_sync.js", "Save them first (project-save), or call again with force=true to let the files win."],
+    ["js/tools_project_lint.js", "list what this conversation changed with project-changes {project:\\\"\" +"]
+  ];
+  for (const [rel, text] of mapped) assert.ok(source(rel).includes(text), rel + " says " + text);
+  const block = /const CLI_WORDS = \[([\s\S]*?)\n\];/.exec(source("cli/c8o.mjs"))[1];
+  assert.equal((block.match(/^  \[\//gm) || []).length, mapped.length, "one engine text per mapping");
+});
+
 test("lint, palette and describe print what an agent reads", async () => {
   state.tools["project-lint"] = () => ok({ project: "Bonjour", scanned: 82, truncated: false, counts: { bySeverity: { error: 0, warning: 1, info: 0 } },
     textReview: { skipped: "No text review: checkTexts is false." },
@@ -525,6 +543,11 @@ test("lint, palette and describe print what an agent reads", async () => {
   assert.equal(lint.stdout, "warning NGX-I18N-KEY Bonjour.Application.NgxApp.mn:Menu.Header.ToolBar.BarTitle.Text: i18n is on, so \"Navigation\" is a translation key.\n" +
     "  fix: Add the i18n files.\n1 finding(s): 0 error(s), 1 warning(s), 0 info.\nNo text review: checkTexts is false.\n");
   assert.deepEqual(calls("project-lint")[0], { project: "Bonjour", checkTexts: false });
+  state.tools["project-lint"] = () => ok({ project: "Bonjour", counts: { bySeverity: { error: 0, warning: 0, info: 1 } },
+    findings: [{ rule: "NEXT-REPORT-CHANGES", severity: "info", qname: "Bonjour", message: "No error left. Before the final report, list what this conversation changed with project-changes {project:\"Bonjour\"}." }] });
+  const clean = await run(["lint"]);
+  assert.equal(clean.stdout, "info NEXT-REPORT-CHANGES Bonjour: No error left. Before the final report, list what this conversation changed with c8o project-changes --project Bonjour.\n" +
+    "1 finding(s): 0 error(s), 0 warning(s), 1 info.\n");
 
   state.tools["palette-list"] = () => ok({ categories: [{ name: "Javascript steps", items: [{ name: "JsonSource", className: "steps.JsonSourceStep", shortDescription: "Defines a step extracting a JSON typed XML structure." }] }], returned: 1, total: 1 });
   const palette = await run(["palette", "Json", "--target", "Bonjour.chercher"]);

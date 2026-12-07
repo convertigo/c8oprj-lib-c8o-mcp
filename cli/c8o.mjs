@@ -319,6 +319,19 @@ function bounded(text, more) {
   return text.slice(0, cut) + `\n[c8o: shortened to ${cut} of ${text.length} characters; ${more || "--json prints the whole answer (pipe it to node or jq)"}]`;
 }
 
+// The engine's messages name the MCP calls; with c8o they are commands (07/12: an agent read "call
+// project-source-sync again" and "project-changes {project:...}" in what c8o printed).
+const CLI_WORDS = [
+  [/call project-source-sync again/g, "run c8o sync again"],
+  [/since the last project-source-sync/g, "since the last c8o sync"],
+  // project-save is not a command of this mode (the yaml profile refuses it); the --force line follows
+  [/Save them first \(project-save\), or call again with force=true to let the files win\./g, "Save them in the Studio first."],
+  [/project-changes \{project:"([^"]*)"\}/g, "c8o project-changes --project $1"]
+];
+function cliWords(text) {
+  return CLI_WORDS.reduce((t, [from, to]) => t.replace(from, to), String(text));
+}
+
 const SYNC_EXIT = { reloaded: 0, checked: 0, unchanged: 0 };
 
 function issueLines(issue) {
@@ -351,7 +364,7 @@ function renderSync(data, dry) {
   if (more) out.push(`… and ${more} more error(s): fix these, then check again.`);
   for (const w of warnings) out.push(...issueLines({ severity: "warning", ...w }));
   const times = [sc.checkMs ? "check " + sc.checkMs + " ms" : "", sc.reloadMs ? "load " + sc.reloadMs + " ms" : ""].filter(Boolean).join(", ");
-  out.push(`${sc.project || ""}: ${sc.status}. ${sc.message || ""}${times ? " (" + times + ")" : ""}`.trim());
+  out.push(`${sc.project || ""}: ${sc.status}. ${cliWords(sc.message || "")}${times ? " (" + times + ")" : ""}`.trim());
   if (sc.status === "unsaved") out.push("c8o sync --force lets the files win: the changes in memory are lost.");
   if (sc.status === "notInStudio") out.push(`With c8o: c8o marketplace --topic starter, then c8o import <template> --name ${sc.project || "<Project>"}.`);
   if (sc.status === "template") out.push("With c8o: c8o import template_ngxBuilderIonic --name <Project>, then work in the folder it prints.");
@@ -813,7 +826,7 @@ async function main(argv) {
       const findings = Array.isArray(sc.findings) ? sc.findings : [];
       const lines = [];
       for (const f of findings) {
-        lines.push(`${f.severity || "info"} ${f.rule || ""} ${f.qname || ""}: ${f.message || ""}`.replace(/\s+:/, ":"));
+        lines.push(`${f.severity || "info"} ${f.rule || ""} ${f.qname || ""}: ${cliWords(f.message || "")}`.replace(/\s+:/, ":"));
         if (f.fix) lines.push("  fix: " + f.fix);
       }
       const by = sc.counts?.bySeverity || {};

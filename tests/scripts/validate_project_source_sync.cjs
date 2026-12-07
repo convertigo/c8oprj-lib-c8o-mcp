@@ -295,6 +295,84 @@ test('a source: binding that is not JSON is refused at its line, on a MobileSmar
   assert.deepEqual(checkFiles(C8O, base, env).errors, []);
 });
 
+// a beanData written with a backslash before each quote, as an agent that reads tool output JSON-encoded writes it
+// (e4r2-A-cli, 07/12): named for what it is, the first time in full, then in short
+test('a beanData whose quotes all have a backslash is named for it, at its first escaped line', () => {
+  const C8O = load();
+  const base = baseFiles();
+  const env = envFrom(C8O, base);
+  const page = base[PAGE].split('\n');
+  const escape = l => l.replace(/^(\s*)(.*)$/, (m, indent, body) => indent + JSON.stringify(body).slice(1, -1));
+  const start = page.findIndex(l => l.includes('"ionBean": "Input"'));
+  const end = page.findIndex((l, i) => i > start && l.trim() === "}'");
+  const block = page.slice(start, end).join('\n');
+  let files = withChange(base, PAGE, block, page.slice(start, end).map(escape).join('\n'));
+  files = withChange(files, PAGE, L_PAGE_CALL, "beanData: '" + JSON.stringify(L_PAGE_CALL.slice(11, -1)).slice(1, -1) + "'");
+  const r = checkFiles(C8O, files, env);
+  assert.deepEqual(r.errors.map(e => e.rule), ['SRC-BAD-BEANDATA', 'SRC-BAD-BEANDATA']);
+  const [first, second] = r.errors.slice().sort((a, b) => a.line - b.line);
+  const callLine = page.findIndex(l => l.includes(L_PAGE_CALL)) + 1;
+  const inputFirst = start + 1 < callLine;
+  const [input, call] = inputFirst ? [first, second] : [second, first];
+  assert.equal(input.line, start + 1);
+  assert.equal(call.line, callLine);
+  const full = inputFirst ? input : call, short = inputFirst ? call : input;
+  assert.match(full.message, /^The beanData of .* has a backslash before each of its quotes \(\d+ on this line\), so it is not JSON .*remove these backslashes\. Only a quote inside a source: value keeps one\.$/);
+  assert.match(input.message, /\(4 on this line\)/); // "ionBean": "Input",
+  assert.match(call.message, /\(8 on this line\)/);
+  assert.match(short.message, /^The beanData of .*: the same fault, a backslash before each of its quotes \(\d+ on this line\): remove them\.$/);
+  assert.doesNotMatch(full.message + short.message, /line break/);
+  // the whole block JSON-encoded on one line: its line breaks are \n escapes, named too
+  assert.equal(page[start - 2].trim(), 'beanData: |');
+  const text = page.slice(start - 1, end + 1).join('\n').replace(/^\s*'|'\s*$/g, '');
+  const oneLine = withChange(base, PAGE, page.slice(start - 2, end + 1).join('\n'), "    beanData: '" + JSON.stringify(text).slice(1, -1) + "'");
+  const nl = checkFiles(C8O, oneLine, env).errors;
+  assert.deepEqual(nl.map(e => e.rule), ['SRC-BAD-BEANDATA']);
+  assert.match(nl[0].message, /Each \\n on it stands for a line break: remove it too\.$/);
+  // a beanData that is broken in another way keeps its own message
+  const other = checkFiles(C8O, withChange(base, PAGE, L_PAGE_CALL, L_PAGE_CALL.replace('"ionBean":', '"ionBean":,')), env);
+  assert.match(other.errors[0].message, /is not a JSON object/);
+});
+
+// a new sequence whose steps write nothing to the answer runs and answers empty (e5-2-A-mcp, 07/12): a warning, for a
+// sequence the loaded project does not have yet only (a redirect or a sub-sequence is silent on purpose)
+test('a new sequence that answers nothing is a warning, from the output of its steps and their class defaults', () => {
+  const C8O = load();
+  const base = baseFiles();
+  const env = envFrom(C8O, base);
+  const DEFAULTS = { 'steps.TransactionStep': { output: 'false' }, 'steps.XMLCopyStep': { output: 'true' }, 'steps.JsonToXmlStep': { output: 'true' } };
+  // the loaded project has the project bean, and the sequence when loaded is set; projectLoaded false: nothing loaded
+  const engine = (loaded, defaults = DEFAULTS, projectLoaded = true) => current => {
+    const e = env(current);
+    return { ...e, memoryProperty: qname => (qname === 'Bonjour' ? (projectLoaded ? 'Bonjour' : null) : loaded),
+      classInfo: cls => (e.classInfo(cls) || defaults[cls] ? { props: {}, ...e.classInfo(cls), defaults: defaults[cls] || {} } : null) };
+  };
+  const silent = r => r.warnings.filter(w => w.rule === 'SRC-SILENT-SEQUENCE').map(w => [w.file, w.line]);
+  const at = ['c8oProject.yaml', base['c8oProject.yaml'].split('\n').findIndex(l => l.includes('↓chercher [')) + 1];
+  const quiet = withChange(base, SEQ, "  comment: Expose l'objet", "  output: false\n  comment: Expose l'objet");
+  const disabled = withChange(base, SEQ, "  comment: Expose l'objet", "  isEnabled: false\n  comment: Expose l'objet");
+  // the XMLCopyStep writes by its class default; with output: false or disabled, nothing does
+  assert.deepEqual(silent(checkFiles(C8O, base, engine(null))), []);
+  assert.deepEqual(silent(checkFiles(C8O, quiet, engine(null))), [at]);
+  const r = checkFiles(C8O, disabled, engine(null));
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(silent(r), [at]);
+  assert.match(r.warnings.find(w => w.rule === 'SRC-SILENT-SEQUENCE').message, /^The sequence Bonjour\.chercher answers nothing: none of its steps writes to the response/);
+  // the call whose answer it returns, set to output: true
+  assert.deepEqual(silent(checkFiles(C8O, withChange(quiet, SEQ, '  sourceTransaction:', '  output: true\n  sourceTransaction:'), engine(null))), []);
+  // a sequence the loaded project has, a step whose default is unknown, a file-only check: no warning
+  assert.deepEqual(silent(checkFiles(C8O, quiet, engine('chercher'))), []);
+  assert.deepEqual(silent(checkFiles(C8O, quiet, engine(null, { 'steps.XMLCopyStep': { output: 'true' } }))), []);
+  assert.deepEqual(silent(checkFiles(C8O, quiet, env)), []);
+  // a project the engine has not loaded (a failed reload unloads it): every sequence would look new, no warning
+  assert.deepEqual(silent(checkFiles(C8O, quiet, engine(null, DEFAULTS, false))), []);
+  // an output step under a disabled step runs no more than its parent; under an enabled one it writes
+  const child = "  ↓Out [steps.JsonToXmlStep-1796331599999]: \n    comment: the answer\n↓numero [variables.RequestableVariable-";
+  const under = f => withChange(f, SEQ, '↓numero [variables.RequestableVariable-', child);
+  assert.deepEqual(silent(checkFiles(C8O, under(disabled), engine(null))), [at]);
+  assert.deepEqual(silent(checkFiles(C8O, under(quiet), engine(null))), []);
+});
+
 // an old broken binding the loaded project already has (a library page shipped with one, 07/12): the reload keeps it
 // as today, a warning; the same fault written by the edit is an error
 test('a broken source: binding the loaded project already has is a warning, a new one an error', () => {

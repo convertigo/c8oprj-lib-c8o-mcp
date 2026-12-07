@@ -1861,7 +1861,7 @@
         "when": "What you may write, the two formats and the line grammar",
         "sha256": "44c456533c4922c81df19dbeba913d816f1f56213ade4165a131c91113b5bf71",
         "bodyOffset": 233,
-        "servedSha256": "2d816fc56870c8b77b831e3cb7bbc3e200276dc14096a6174a538a83d4258f54",
+        "servedSha256": "32c7894a8c1a12b25737a12a55f9b0467f90d00c0940d53828a53f9f84461266",
         "trailingSourceNewlines": 1
       },
       {
@@ -1879,7 +1879,7 @@
         "when": "Add a business sequence",
         "sha256": "32271142feacb3446e97e461ab45bb26ea0a3b51c87deb7575ec3816ed1852db",
         "bodyOffset": 222,
-        "servedSha256": "73b4894f9240dfee2e8ee83b1ce69a60aa5854c80ebf2fe38b5cd74f148d4ad7",
+        "servedSha256": "164a1feac02fa0e5a56aba11a7c9c2b72011f83dcf1259773f22d8cb2b7520c6",
         "trailingSourceNewlines": 1
       },
       {
@@ -1909,7 +1909,7 @@
         "servedSha256": "230b131f57f54ac117cc9289911685381cb34a79c3e04254d89921810fe7008d"
       }
     ],
-    "summarySha256": "b56bba6d11b4c96c2ee7ea36b2305484e242f1a6f3cffdec7f7192555fd035b2"
+    "summarySha256": "40e71ac6e2d12fb965ed8ed3a7c6e2291f9cc7bb7f5df96ed9be230a5fd78bac"
   },
   {
     "oldUri": "convertigo://resources/convertigo-ngx-html-roundtrip",

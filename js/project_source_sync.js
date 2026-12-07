@@ -239,6 +239,7 @@ C8O.projectSourceSync = (function () {
     var add = function (severity, rule, at, message) {
       issues.push({ severity: severity, rule: rule, file: at.file, line: at.line, message: message, text: clip(at.text) });
     };
+    var escapedSeen = 0;
     var project = parsed.project;
     if (!project) {
       issues.push({ severity: "error", rule: "SRC-NO-PROJECT", file: "c8oProject.yaml", line: 1, message: "no '↓Name [core.Project]: ' bean in c8oProject.yaml", text: "" });
@@ -403,13 +404,35 @@ C8O.projectSourceSync = (function () {
           return null;
         };
         if (why !== null) {
-          // 1,260 beanData of the libraries all parse: one that does not is an edit's fault; its usual cause, a source:
-          // copied from a MobileSmartSourceType line with its quotes as is, is pointed at its line
-          var raw = lineOf(function (l) { return /source:\{"/i.test(l); });
-          knownIssue("SRC-BAD-BEANDATA", raw || beanData, bean, "beanData", function (loaded) { return String(loaded).trim() === beanText.trim(); },
-            "The beanData of " + where(bean) + " is not a JSON object (" + why + "): the page cannot read its properties." +
-            (raw ? " This line has a source: whose quotes have no backslash before them." : "") +
-            " The beanData is one JSON object between single quotes, a single quote inside written twice; inside it, each quote of a source: value has a backslash before it.");
+          // 1,260 beanData of the libraries all parse: one that does not is an edit's fault. Its two usual causes are
+          // named at their line: a backslash before every quote (an agent that reads tool output JSON-encoded writes the
+          // escapes it sees, e4r2-A-cli and e5-1-A-cli, 07/12), and a source: copied with its quotes as is
+          var sameBean = function (loaded) { return String(loaded).trim() === beanText.trim(); };
+          var escaped = false;
+          try {
+            var once = JSON.parse('"' + beanText.replace(/[\r\n\t]+/g, " ") + '"');
+            var again = JSON.parse(once);
+            escaped = !!again && typeof again === "object" && !(again instanceof Array);
+          } catch (_notEscaped) {
+            escaped = false;
+          }
+          if (escaped) {
+            var at = lineOf(function (l) { return l.indexOf('\\"') !== -1; }) || beanData;
+            var count = (String(at.text || "").match(/\\"/g) || []).length;
+            // the text JSON-encoded on one line: its line breaks are \n escapes, not JSON either
+            var newlines = /\\n/.test(String(at.text || "")) ? " Each \\n on it stands for a line break: remove it too." : "";
+            escapedSeen++;
+            knownIssue("SRC-BAD-BEANDATA", at, bean, "beanData", sameBean, escapedSeen === 1
+              ? "The beanData of " + where(bean) + " has a backslash before each of its quotes (" + count + " on this line), so it is not JSON and the page cannot read its properties. " +
+                "In the file a beanData's quotes stand alone, even when a tool shows them escaped: remove these backslashes. Only a quote inside a source: value keeps one." + newlines
+              : "The beanData of " + where(bean) + ": the same fault, a backslash before each of its quotes (" + count + " on this line): remove them." + newlines);
+          } else {
+            var raw = lineOf(function (l) { return /source:\{"/i.test(l); });
+            knownIssue("SRC-BAD-BEANDATA", raw || beanData, bean, "beanData", sameBean,
+              "The beanData of " + where(bean) + " is not a JSON object (" + why + "): the page cannot read its properties." +
+              (raw ? " This line has a source: whose quotes have no backslash before them." : "") +
+              " The beanData is one JSON object between single quotes, a single quote inside written twice; inside it, each quote of a source: value has a backslash before it.");
+          }
           data = null;
         }
         if (data) {
@@ -516,6 +539,55 @@ C8O.projectSourceSync = (function () {
       });
     };
     visit(project, null);
+
+    // a new sequence that answers nothing: it runs without an error and the agent finds out from an empty answer (e5-2,
+    // 07/12). A warning only, and only for a sequence the loaded project does not have yet: a redirect, a sub-sequence
+    // that fills the context or a binary answer is silent on purpose (112 of the sequences of 276 local projects). A
+    // step writes to the answer when its output is true: written in the file, or its class default
+    // (database_objects_default.xml)
+    var descendants = function (bean, test, out) {
+      bean.children.forEach(function (child) {
+        if (test(child)) {
+          out.push(child);
+        }
+        descendants(child, test, out);
+      });
+      return out;
+    };
+    var flag = function (bean, name) {
+      return bean.props[name] ? unquote(String(bean.props[name].value).trim()) : null;
+    };
+    var outputs = function (step) {
+      if (flag(step, "output") !== null) {
+        return flag(step, "output") === "true";
+      }
+      var info = env && env.classInfo ? env.classInfo(step.cls) : null;
+      return info && info.defaults && info.defaults.output !== undefined ? info.defaults.output === "true" : null;
+    };
+    // the steps that run: a disabled step, and all it holds, run nothing
+    var enabledSteps = function (bean, out) {
+      bean.children.forEach(function (child) {
+        if (/^steps\./.test(String(child.cls)) && flag(child, "isEnabled") !== "false") {
+          out.push(child);
+          enabledSteps(child, out);
+        }
+      });
+      return out;
+    };
+    // a project the engine has not loaded (a failed reload unloads it): every sequence would look new
+    var loadedProject = env && env.memoryProperty ? env.memoryProperty(projectName, "name") !== null : false;
+    descendants(project, isSequence, []).forEach(function (sequence) {
+      if (!loadedProject || env.memoryProperty(where(sequence), "name") !== null) {
+        return;
+      }
+      var steps = enabledSteps(sequence, []);
+      var known = steps.map(outputs);
+      if (steps.length && known.indexOf(null) === -1 && known.indexOf(true) === -1) {
+        add("warning", "SRC-SILENT-SEQUENCE", sequence, "The sequence " + where(sequence) + " answers nothing: none of its steps writes to the response " +
+          "(a call writes nothing by itself, nor a JavaScript step unless its code writes the output document). If it should return a value, write it with an output step (JsonToXmlStep, JsonFieldStep...) " +
+          "or set output: true on the call whose answer it returns.");
+      }
+    });
 
     // the files: a 🗏 reference to a missing file (js/yaml_line_check.js names it too), a .yaml file nothing references
     parsed.missing.forEach(function (m) {
@@ -634,6 +706,10 @@ C8O.projectSourceSync = (function () {
                 }
               }
               info.props[String(part.getAttribute("name"))] = valueElement === null ? "" : String(valueElement.getTagName());
+              // the default value of a simple property (output of a step: a sequence that answers nothing)
+              if (valueElement !== null && valueElement.hasAttribute("value")) {
+                (info.defaults || (info.defaults = {}))[String(part.getAttribute("name"))] = String(valueElement.getAttribute("value"));
+              }
             } else {
               info.props[String(part.getTagName())] = "element";
             }
