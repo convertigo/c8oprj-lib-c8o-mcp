@@ -45,11 +45,11 @@ lists the commands.
 5. `c8o lint` lists the known build and run pitfalls of the project, each with its fix. `c8o view` prints the app's
    viewer URL on its first line, then its compile errors: they point to generated files, so fix the YAML that
    generates them, never the generated file. Check the page in the browser; `c8o session cookie --as <name>` gives
-   the cookies of a session for `addCookies`.
+   a session's cookies for `addCookies`.
 
 Exit code: 0 ok, 1 refused or failed, 2 usage or connection error. Chain with `&&`; in a pipe, `set -o pipefail`.
 `--json` gives the whole answer.
-macOS shell: `sed -i ''`, `cat -vet` (no `cat -A`), `python3`.
+macOS: `sed -i ''`, `cat -vet` (no `cat -A`), `python3 -c` only.
 
 ## Prove a page in the browser
 
