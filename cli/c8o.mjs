@@ -46,6 +46,9 @@ const COMMAND_USAGE = `  c8o check [path...]          check the project files (l
                                template_ngxBuilderIonic), or a library referenced by --into <project> (default: the
                                project); the import saves that project: refused while its files differ from the last
                                c8o sync
+  c8o where <name|path>        the file and lines of an object, from the project files (no engine): its name, or the
+                               end of its path (chercher.ExtractUser); paths from the project folder, as sed -n
+                               <start>,<end>p <file> reads them there; run it again after an edit moves the lines
   c8o guide [name|uri]         a guide (default: yaml-editing, the rules of the files)
   c8o guides [word]            the guides; with a word, their sections (drawers) too, filtered
   c8o tools [word]             list the engine tools of this profile
@@ -77,6 +80,7 @@ const COMMANDS = {
   describe: { pos: 1, min: 1, kv: false },
   marketplace: { pos: 1, flags: ["topic"], kv: false },
   import: { pos: 1, min: 1, flags: ["name", "into"], kv: false },
+  where: { pos: 1, min: 1, kv: false },
   guide: { pos: 1, kv: false },
   guides: { pos: 1, kv: false },
   tools: { pos: 1, kv: false },
@@ -588,6 +592,74 @@ function sourceProject(cfg, flags, pos) {
   return notTemplate(owner) || project(cfg, flags);
 }
 
+// --- where -------------------------------------------------------------------------------------------------------------
+
+// Every object of a project's files, read from the files alone (no engine): {qname, cls, file, start, end, ref}, lines
+// 1-based. An object held by its own file (🗏) spans that file, and ref is the line that references it. An object ends
+// before the next line indented as much as it or less (blank lines are a | block's).
+const BEAN_LINE = /^( *)↓([^\s[]+) \[([\w.]+?)(?:-\d+)?\]: ?(?:🗏 (.+))?$/;
+function objectsOf(dir) {
+  const out = [];
+  const read = rel => { try { return readFileSync(join(dir, rel), "utf8").split(/\r?\n/); } catch { return null; } };
+  const walk = (rel, parent, depth) => {
+    const lines = read(rel);
+    if (!lines || depth > 20) return;
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    const stack = [{ indent: -1, qname: parent }];
+    lines.forEach((line, i) => {
+      const m = BEAN_LINE.exec(line);
+      if (!m) return;
+      const indent = m[1].length;
+      while (stack[stack.length - 1].indent >= indent) stack.pop();
+      const above = stack[stack.length - 1].qname;
+      const qname = above ? above + "." + m[2] : m[2];
+      stack.push({ indent, qname });
+      if (m[4]) {
+        const body = "_c8oProject/" + m[4].trim();
+        const bodyLines = read(body);
+        out.push({ qname, cls: m[3], file: body, start: 1, end: bodyLines ? bodyLines.length - (bodyLines[bodyLines.length - 1] === "" ? 1 : 0) : 0, ref: rel + ":" + (i + 1), missing: !bodyLines });
+        walk(body, qname, depth + 1);
+        return;
+      }
+      let end = i;
+      for (let j = i + 1; j < lines.length; j++) {
+        if (!lines[j].trim()) continue;
+        if (lines[j].length - lines[j].trimStart().length <= indent) break;
+        end = j;
+      }
+      out.push({ qname, cls: m[3], file: rel, start: i + 1, end: end + 1 });
+    });
+  };
+  walk("c8oProject.yaml", "", 0);
+  return out;
+}
+
+// c8o where <name|path>: the file and lines of the objects whose path ends with it.
+function where(query, flags) {
+  const found = projectOf(process.cwd());
+  if (!found || (flags.project && flags.project !== found.name)) throw new Usage("c8o where reads the project's files: run it in the project's folder (cd <Project>).");
+  notTemplate(found.name);
+  // the standard YAML of 8.5 has no ↓ lines: its objects would look absent
+  if (!/^[↑↓]/.test(readFileSync(join(found.dir, "c8oProject.yaml"), "utf8"))) {
+    emit(process.stderr, `${found.name} is in the standard YAML format of Convertigo 8.5, which c8o where does not read: search its files (rg).`);
+    return 1;
+  }
+  const all = objectsOf(found.dir);
+  const q = String(query).replace(/^\.+|\.+$/g, "");
+  const hits = all.filter(o => o.qname === q || o.qname.endsWith("." + q));
+  if (flags.json) { emit(process.stdout, JSON.stringify(hits, null, 2)); return hits.length ? 0 : 1; }
+  if (!hits.length) {
+    const word = q.split(".").pop().toLowerCase();
+    const close = all.filter(o => o.qname.split(".").pop().toLowerCase().includes(word)).slice(0, 10).map(o => o.qname);
+    emit(process.stderr, `No object ${q} in ${found.name}.` + (close.length ? " Close: " + close.join(", ") + "." : ""));
+    return 1;
+  }
+  emit(process.stdout, bounded(hits.map(o => o.missing ? `${o.file} (missing file) ${o.qname} [${o.cls}] (its line: ${o.ref})`
+    : `${o.file}:${o.start}-${o.end} ${o.qname} [${o.cls}]${o.ref ? " (its line: " + o.ref + ")" : ""}`).join("\n"),
+    "give more of its path (chercher.ExtractUser), or --json prints every object"));
+  return 0;
+}
+
 // A guide: a path of convertigo://guides as c8o guides prints it (yaml-editing, yaml-editing/sequence...), a path
 // under resources/ or skills/, or a whole URI.
 function guideUri(arg) {
@@ -653,6 +725,7 @@ async function main(argv) {
     else emit(process.stdout, usage);
     return 0;
   }
+  if (cmd === "where") return where(pos[0], flags);  // the files alone: no endpoint needed
   const cfg = config();
   secret = cfg.token;
   switch (cmd) {

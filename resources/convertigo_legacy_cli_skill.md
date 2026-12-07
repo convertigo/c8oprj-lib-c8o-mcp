@@ -25,7 +25,7 @@ lists the commands.
 
 1. Read (`rg`, `cat`) the file you change and the closest object of the same kind, then edit the files (the rules are
    below). Command output may reach you JSON-encoded: a `\"` you read is a `"` in the file. Write the characters, never
-   their escapes, and anchor an edit on a line without quotes.
+   their escapes, and anchor an edit on a line without quotes. `c8o where <name>` gives an object's file and lines.
 2. `c8o sync` in the project folder: it checks the changed files, then loads the project in the engine only if they
    pass (`c8o check` checks and loads nothing).
 3. Read every line of the answer:
@@ -49,6 +49,13 @@ lists the commands.
 
 Exit code: 0 ok, 1 refused or failed, 2 usage or connection error. Chain with `&&`; in a pipe, `set -o pipefail`.
 `--json` gives the whole answer.
+macOS shell: `sed -i ''`, `cat -vet` (no `cat -A`), `python3`.
+
+## Prove a page in the browser
+
+- Act on the references of the last snapshot; name a control by role and label, never a bare `ion-*` tag.
+- After an action that calls the engine, wait for a text only the answer brings (not the title), then read.
+- Read a browser tool's parameters before its first call; prove a case in one script, returning only what you check.
 
 ## Guides and tools
 

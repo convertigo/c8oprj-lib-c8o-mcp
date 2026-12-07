@@ -68,7 +68,7 @@ test('every c8o command the skill names is a command of the CLI, and its sync st
   assert.ok(commands.has('skill') && commands.has('sync') && commands.has('view'));
   const named = new Set([...skill.matchAll(/`c8o ([a-z]+)/g)].map(m => m[1]));
   for (const name of named) assert.ok(commands.has(name), 'c8o ' + name + ' is not a command');
-  for (const name of ['check', 'sync', 'run', 'call', 'session', 'view', 'build', 'lint', 'palette', 'describe', 'guide', 'guides', 'tools', 'help']) {
+  for (const name of ['check', 'sync', 'run', 'call', 'session', 'view', 'build', 'lint', 'palette', 'describe', 'where', 'guide', 'guides', 'tools', 'help']) {
     assert.ok(named.has(name), 'the skill does not name c8o ' + name);
   }
   // the statuses of project-source-sync that the skill explains, and the line forms of the CLI's renderSync
@@ -78,6 +78,18 @@ test('every c8o command the skill names is a command of the CLI, and its sync st
     assert.ok(skill.includes('`' + status) || skill.includes(status + '.`'), status + ' is not explained');
   }
   assert.ok(cli.includes('"REFUSED"') && cli.includes('"loaded"') && cli.includes('"  | "'));
+});
+
+// the browser proof the agent does itself (no browser-verify in this mode): general rules, never one exercise's page
+test('the skill says how to prove a page in the browser, in rules that hold for any project', () => {
+  const skill = render();
+  const section = skill.split('## Prove a page in the browser\n')[1].split('\n## ')[0];
+  assert.match(section, /references of the last snapshot/);
+  assert.match(section, /role and label/);
+  assert.match(section, /never a bare `ion-\*` tag/);
+  assert.match(section, /a text only the answer brings/);
+  assert.doesNotMatch(section, /Bonjour|Numéro|Chercher|jsonplaceholder|numero/i);
+  assert.match(skill, /`sed -i ''`/);
 });
 
 test('the MCP serves the rendered skill at its URI, listed in the yaml profile only', () => {

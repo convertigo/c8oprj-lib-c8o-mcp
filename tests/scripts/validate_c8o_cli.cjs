@@ -519,6 +519,49 @@ test("build waits for a running build, and says why an engine cannot build", asy
   assert.match(unsupported.stderr, /^unsupported: .*\nThis engine has no production build entry point.*\nBefore a deployment/);
 });
 
+// where an object is in the files, to read or replace its lines (07/12: an agent spent requests on sed and awk ranges)
+test("where gives the file and lines of an object from the files alone, with close names when none matches", async () => {
+  // one level down: a project right under root would be the only project of root for the other tests
+  const dir = path.join(tmp("where"), "Bonjour");
+  fs.cpSync(path.join(__dirname, "..", "fixtures", "project-source-sync", "Bonjour"), dir, { recursive: true });
+  fs.renameSync(path.join(dir, "c8oProject.yaml.fixture"), path.join(dir, "c8oProject.yaml"));
+  const before = state.requests.length;
+  const noEngine = { env: { C8O_URL: undefined, CONVERTIGO_MCP_TOKEN: undefined }, cwd: path.join(dir, "_c8oProject", "sequences") };
+  const step = await run(["where", "ExtractUser"], noEngine);
+  assert.equal(step.code, 0, step.stderr);
+  assert.equal(step.stdout, "_c8oProject/sequences/chercher.yaml:7-16 Bonjour.chercher.ExtractUser [steps.XMLCopyStep]\n");
+  // an object held by its own file spans it, with the line that references it
+  assert.equal((await run(["where", "chercher"], noEngine)).stdout,
+    "_c8oProject/sequences/chercher.yaml:1-18 Bonjour.chercher [sequences.GenericSequence] (its line: c8oProject.yaml:10)\n");
+  // a name used by several objects gives each; the end of a path narrows it
+  const all = await run(["where", "numero"], noEngine);
+  assert.equal(all.stdout.trim().split("\n").length, 4);
+  assert.equal((await run(["where", "chercher.numero"], noEngine)).stdout,
+    "_c8oProject/sequences/chercher.yaml:17-18 Bonjour.chercher.numero [variables.RequestableVariable]\n");
+  // a page control: its block, the | block of its beanData included
+  const control = await run(["where", "NumeroInput"], noEngine);
+  const [, file, start, end] = /^(\S+):(\d+)-(\d+) /.exec(control.stdout);
+  const lines = fs.readFileSync(path.join(dir, file), "utf8").split("\n").slice(Number(start) - 1, Number(end));
+  assert.match(lines[0], /^ {2}↓NumeroInput \[ngx\.components\.UIDynamicElement-\d+\]: $/);
+  assert.ok(lines.some(l => l.includes('"DoubleBinding"')) && lines.slice(1).every(l => /^ {4}/.test(l)));
+  const none = await run(["where", "Extract"], noEngine);
+  assert.equal(none.code, 1);
+  assert.equal(none.stderr, "No object Extract in Bonjour. Close: Bonjour.chercher.ExtractUser.\n");
+  // a referenced file that is missing is said, not given as lines 1-0
+  fs.renameSync(path.join(dir, "_c8oProject", "sequences", "chercher.yaml"), path.join(dir, "chercher.bak"));
+  assert.equal((await run(["where", "chercher"], noEngine)).stdout,
+    "_c8oProject/sequences/chercher.yaml (missing file) Bonjour.chercher [sequences.GenericSequence] (its line: c8oProject.yaml:10)\n");
+  // the standard YAML of 8.5 has no ↓ line: refused, never "no object"
+  const standard = path.join(tmp("where85"), "Std");
+  fs.mkdirSync(standard, { recursive: true });
+  fs.writeFileSync(path.join(standard, "c8oProject.yaml"), "convertigo: 8.5.0.m006\n↓Std [core.Project]: \n  ↓chercher [sequences.GenericSequence]: sequences/chercher.yaml\n");
+  const std = await run(["where", "chercher"], { ...noEngine, cwd: standard });
+  assert.equal(std.code, 1);
+  assert.match(std.stderr, /^Std is in the standard YAML format of Convertigo 8\.5, which c8o where does not read/);
+  assert.equal(state.requests.length, before, "no engine call");
+  assert.equal((await run(["where", "x"], { ...noEngine, cwd: root })).code, 2);
+});
+
 // c8o maps the engine's words to its commands (CLI_WORDS): each text it maps is still the engine's, or the mapping
 // silently stops (Fable, 07/12)
 test("each engine text c8o maps to a command is still in the engine's sources", () => {
