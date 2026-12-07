@@ -243,6 +243,11 @@ test('a page action whose missing sequence the loaded project already calls is a
   assert.deepEqual(kept.errors, []);
   assert.deepEqual(kept.warnings.map(w => [w.rule, w.line]), [['SRC-BROKEN-REFERENCE', 224]]);
   assert.equal(checkFiles(C8O, changed, loaded('Bonjour.chercher')).errors[0].rule, 'SRC-BROKEN-REFERENCE');
+  // the engine's unshrunk beanData names the bean 'name' and holds requestable as {mode, value}
+  const engineForm = target => files => ({ ...env(files), memoryProperty: (qname, prop) => (/\.CallChercher$/.test(qname) && prop === 'beanData'
+    ? JSON.stringify({ name: 'CallSequenceAction', properties: { requestable: { name: 'requestable', mode: 'plain', value: target } } }) : null) });
+  assert.deepEqual(checkFiles(C8O, changed, engineForm('Bonjour.seqGetUser')).errors, []);
+  assert.equal(checkFiles(C8O, changed, engineForm('Bonjour.chercher')).errors[0].rule, 'SRC-BROKEN-REFERENCE');
 });
 
 // e4r-A-cli (07/12): quotes escaped on a MobileSmartSourceType line were accepted by the sync and the lint, and the page
@@ -307,11 +312,15 @@ test('a broken source: binding the loaded project already has is a warning, a ne
   assert.deepEqual(kept.warnings.map(w => [w.rule, w.line]), [['SRC-BAD-SOURCE', page.indexOf(line) + 1]]);
   assert.match(kept.warnings[0].message, /The loaded project already has it: left as it is\.$/);
   assert.equal(checkFiles(C8O, files, loaded(line.replace(/^.*MobileSmartSourceType: /, ''))).errors[0].rule, 'SRC-BAD-SOURCE');
+  // read as the engine reads it: the mode in any case, the ends trimmed
+  assert.deepEqual(checkFiles(C8O, withChange(base, PAGE, line, broken.replace('source:', 'Source:') + ' '), loaded(value)).errors, []);
   // in a beanData, the loaded value of the same key decides
   const binding = page.find(l => l.includes('"DoubleBinding": "source:'));
   const bad = withChange(base, PAGE, binding, binding.replace('\\"filter\\":', '\\"filter:'));
   const member = JSON.parse('{' + bad[PAGE].split('\n').find(l => l.includes('"DoubleBinding": "source:')).trim().replace(/,$/, '') + '}').DoubleBinding;
-  const withBean = v => current => ({ ...env(current), memoryProperty: (qname, prop) => (prop === 'beanData' ? JSON.stringify({ ionBean: 'Input', DoubleBinding: v }) : null) });
+  // the engine unshrinks a beanData on load (BeansDefaultValues): its members are {mode, value}
+  const unshrunk = v => JSON.stringify({ name: 'Input', properties: { DoubleBinding: { name: 'DoubleBinding', mode: v.split(':')[0], value: v.substring(v.indexOf(':') + 1) }, Label: { name: 'Label', mode: 'plain', value: false } } });
+  const withBean = v => current => ({ ...env(current), memoryProperty: (qname, prop) => (prop === 'beanData' ? unshrunk(v) : null) });
   assert.deepEqual(checkFiles(C8O, bad, withBean(member)).errors, []);
   assert.equal(checkFiles(C8O, bad, withBean('source:{}')).errors[0].rule, 'SRC-BAD-SOURCE');
 });

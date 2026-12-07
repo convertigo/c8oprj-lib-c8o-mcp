@@ -71,21 +71,49 @@ C8O.projectSourceSync = (function () {
     return unquote([String(prop.value).trim()].concat(prop.sub.map(function (l) { return l.trim(); })).join(" ").trim());
   }
 
-  // The plain target of a CallSequence action ("Bonjour.seqGetUser"), from the JSON of its beanData, or null.
-  function callTarget(json) {
+  // A beanData's JSON in either form: the file's (shrunk: {"ionBean":"Input","DoubleBinding":"source:{...}"}) or the
+  // engine's, which unshrinks it on load ({"name":"Input","properties":{"DoubleBinding":{"mode":"source","value":"{...}"}}},
+  // BeansDefaultValues): {bean, member(key)} with each member as the file writes it, or null when it is not JSON.
+  function beanDataOf(json) {
     var data;
     try {
       data = JSON.parse(String(json));
     } catch (_notJson) {
       return null;
     }
-    if (!data || !/^CallSequence(Action)?$/.test(String(data.ionBean || ""))) {
+    if (!data || typeof data !== "object" || data instanceof Array) {
       return null;
     }
-    var target = data.requestable;
-    var value = target && typeof target === "object" ? (String(target.mode).toLowerCase() === "plain" ? target.value : "")
-      : (typeof target === "string" && /^plain:/.test(target) ? target.substring(6) : "");
-    value = String(value || "").trim();
+    var props = data.properties && typeof data.properties === "object" ? data.properties : null;
+    return {
+      bean: String(data.ionBean || (props ? data.name : "") || ""),
+      member: function (key) {
+        var p = data[key] != null ? data[key] : (props ? props[key] : null);
+        if (typeof p === "string") {
+          return p;
+        }
+        return p && typeof p === "object" && p.mode != null && p.value !== false && p.value != null ? String(p.mode).toLowerCase() + ":" + p.value : null;
+      }
+    };
+  }
+
+  // Two smart values the same once read as the engine reads them: the mode in any case, the ends trimmed.
+  function sameSmart(a, b) {
+    var norm = function (v) {
+      var t = String(v).trim(), i = t.indexOf(":");
+      return i < 0 ? t : t.substring(0, i).toLowerCase() + t.substring(i);
+    };
+    return a != null && b != null && norm(a) === norm(b);
+  }
+
+  // The plain target of a CallSequence action ("Bonjour.seqGetUser"), from the JSON of its beanData (either form), or null.
+  function callTarget(json) {
+    var bean = beanDataOf(json);
+    if (!bean || !/^CallSequence(Action)?$/.test(bean.bean)) {
+      return null;
+    }
+    var target = bean.member("requestable");
+    var value = String(typeof target === "string" && /^plain:/i.test(target) ? target.substring(6) : "").trim();
     return /^[A-Za-z_][\w-]*\.[^.\s]+$/.test(value) ? value : null;
   }
 
@@ -351,7 +379,7 @@ C8O.projectSourceSync = (function () {
           var value = m === null ? "" : unquote(m[1].trim());
           var bad = m === null ? null : badSource(value);
           if (bad !== null) {
-            knownIssue("SRC-BAD-SOURCE", { file: prop.file, line: prop.line + s, text: all[s] }, bean, name, function (loaded) { return loaded === value; },
+            knownIssue("SRC-BAD-SOURCE", { file: prop.file, line: prop.line + s, text: all[s] }, bean, name, function (loaded) { return sameSmart(loaded, value); },
               "The source: binding '" + name + "' of " + where(bean) + notJson(bad) + " On a MobileSmartSourceType line its JSON is written as is: no backslash before its quotes.");
           }
         }
@@ -378,7 +406,7 @@ C8O.projectSourceSync = (function () {
           // 1,260 beanData of the libraries all parse: one that does not is an edit's fault; its usual cause, a source:
           // copied from a MobileSmartSourceType line with its quotes as is, is pointed at its line
           var raw = lineOf(function (l) { return /source:\{"/i.test(l); });
-          knownIssue("SRC-BAD-BEANDATA", raw || beanData, bean, "beanData", function (loaded) { return loaded === beanText; },
+          knownIssue("SRC-BAD-BEANDATA", raw || beanData, bean, "beanData", function (loaded) { return String(loaded).trim() === beanText.trim(); },
             "The beanData of " + where(bean) + " is not a JSON object (" + why + "): the page cannot read its properties." +
             (raw ? " This line has a source: whose quotes have no backslash before them." : "") +
             " The beanData is one JSON object between single quotes, a single quote inside written twice; inside it, each quote of a source: value has a backslash before it.");
@@ -391,7 +419,8 @@ C8O.projectSourceSync = (function () {
               var keyAt = new RegExp('^\\s*"' + key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + '"\\s*:');
               var at = lineOf(function (l) { return keyAt.test(l); }) || lineOf(function (l) { return l.indexOf('"' + key + '"') !== -1; }) || beanData;
               knownIssue("SRC-BAD-SOURCE", at, bean, "beanData", function (loaded) {
-                try { return JSON.parse(loaded)[key] === data[key]; } catch (_old) { return false; }
+                var old = beanDataOf(loaded);
+                return old !== null && sameSmart(old.member(key), data[key]);
               }, "The source: binding '" + key + "' in the beanData of " + where(bean) + notJson(bad) +
                 " Inside a beanData the source: sits in a JSON string: each of its quotes has a backslash before it.");
             }
