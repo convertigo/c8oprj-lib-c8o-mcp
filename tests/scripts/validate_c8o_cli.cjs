@@ -464,7 +464,7 @@ test("view prints the viewer URL first, or why there is none", async () => {
   state.tools["mobile-builder-open"] = () => ok({ status: "running", ready: true, viewerHomeUrl: "http://localhost:42060/home", viewerBaseUrl: "http://localhost:42060/", compileErrors: [] });
   const r = await run(["view"]);
   assert.equal(r.code, 0, r.stderr);
-  assert.equal(r.stdout, "http://localhost:42060/home\nready, no compile error\n");
+  assert.equal(r.stdout, "http://localhost:42060/home\nready, no compile error reported\n");
   assert.deepEqual(calls("mobile-builder-open")[0], { project: "Bonjour", wait: true, timeoutSec: 45 });
   await run(["view", "--restart"]);
   assert.deepEqual(calls("mobile-builder-open")[1], { project: "Bonjour", wait: true, forceRestart: true, timeoutSec: 45 });
@@ -480,7 +480,7 @@ test("view prints the viewer URL first, or why there is none", async () => {
   const before = calls("mobile-builder-open").length;
   const waited = await run(["view", "--restart"]);
   assert.equal(waited.code, 0, waited.stderr);
-  assert.equal(waited.stdout, "http://localhost:42060/home\nready, no compile error\n");
+  assert.equal(waited.stdout, "http://localhost:42060/home\nready, no compile error reported\n");
   const made = calls("mobile-builder-open").slice(before);
   assert.equal(made.length, 3);
   assert.equal(made[0].forceRestart, true);

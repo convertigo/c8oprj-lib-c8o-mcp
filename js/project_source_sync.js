@@ -94,7 +94,8 @@ C8O.projectSourceSync = (function () {
   // not compile (e4r-A-cli, 07/12: quotes escaped on MobileSmartSourceType lines, accepted by the sync and the lint).
   function badSource(value) {
     var v = String(value == null ? "" : value);
-    if (v.indexOf("source:") !== 0) {
+    // the engine upper-cases the mode, and reads an empty source as {}
+    if (!/^source:/i.test(v) || !v.substring(7).trim().length) {
       return null;
     }
     try {
@@ -231,16 +232,18 @@ C8O.projectSourceSync = (function () {
       var connector = connectors[connectorName];
       return !!connector && connector.children.some(function (t) { return /^transactions\./.test(t.cls) && t.name === transactionName; });
     };
-    // a reference the loaded project already has (a placeholder whose target is set at run time, an old dead call):
-    // the reload keeps it as today, a warning; a new one is the edit's, an error
-    var referenceIssue = function (bean, prop, propName, message, same) {
+    // a fault the loaded project already has (a placeholder whose target is set at run time, an old dead call, an old
+    // broken binding of a library page): the reload keeps it as today, a warning; a new one is the edit's, an error
+    var knownIssue = function (rule, at, bean, propName, same, message) {
       var loaded = env && env.memoryProperty ? env.memoryProperty(where(bean), propName) : null;
-      var kept = same || function (value) { return value === unquote(String(prop.value).trim()); };
-      if (loaded !== null && kept(loaded)) {
-        add("warning", "SRC-BROKEN-REFERENCE", prop, message + " The loaded project already has it: left as it is.");
+      if (loaded !== null && same(loaded)) {
+        add("warning", rule, at, message + " The loaded project already has it: left as it is.");
       } else {
-        add("error", "SRC-BROKEN-REFERENCE", prop, message);
+        add("error", rule, at, message);
       }
+    };
+    var referenceIssue = function (bean, prop, propName, message, same) {
+      knownIssue("SRC-BROKEN-REFERENCE", prop, bean, propName, same || function (value) { return value === unquote(String(prop.value).trim()); }, message);
     };
     var resolve = function (qname, kind) {
       var parts = String(qname).split(".");
@@ -335,43 +338,62 @@ C8O.projectSourceSync = (function () {
         }
       });
 
-      // the source: bindings of a page: a MobileSmartSourceType line, or a beanData string (its JSON parsed first)
-      var sourceMessage = function (bad) {
-        return "a source: binding of " + where(bean) + " is not JSON (" + bad + "): the page compiles an empty {{}} and the app does not build. " +
-          "Write its quotes as is, source:{\"filter\":...}; they are escaped (\\\") only inside the JSON string of a beanData.";
+      // the source: bindings of a page: a MobileSmartSourceType line, or a beanData string (its JSON parsed first). The
+      // messages name the quotes in words: an agent may read the tool's answer JSON-encoded (e4r-A-cli, 07/12)
+      var notJson = function (bad) {
+        return " is not strict JSON (" + bad + "): the engine cannot read it and gives the page an empty value (an empty {{}} in a template: the app may not build).";
       };
       Object.keys(bean.props).forEach(function (name) {
         var prop = bean.props[name];
         var all = [prop.text].concat(prop.sub);
         for (var s = 0; s < all.length; s++) {
           var m = SMART_SOURCE.exec(all[s]);
-          var bad = m === null ? null : badSource(unquote(m[1].trim()));
+          var value = m === null ? "" : unquote(m[1].trim());
+          var bad = m === null ? null : badSource(value);
           if (bad !== null) {
-            add("error", "SRC-BAD-SOURCE", { file: prop.file, line: prop.line + s, text: all[s] }, sourceMessage(bad));
+            knownIssue("SRC-BAD-SOURCE", { file: prop.file, line: prop.line + s, text: all[s] }, bean, name, function (loaded) { return loaded === value; },
+              "The source: binding '" + name + "' of " + where(bean) + notJson(bad) + " On a MobileSmartSourceType line its JSON is written as is: no backslash before its quotes.");
           }
         }
       });
-      if (bean.props.beanData) {
-        var data = null;
+      var beanData = bean.props.beanData;
+      var beanText = beanData ? flowScalar(beanData) : "";
+      if (beanText.length) {
+        var data = null, why = null;
         try {
-          data = JSON.parse(flowScalar(bean.props.beanData));
+          data = JSON.parse(beanText);
+          why = data && typeof data === "object" && !(data instanceof Array) ? null : "not a JSON object";
         } catch (e) {
-          // 1,260 beanData of the libraries all parse: one that does not is an edit's fault, never a form of the engine
-          add("error", "SRC-BAD-BEANDATA", bean.props.beanData, "the beanData of " + where(bean) + " is not JSON (" + String(e && e.message || e) +
-            "): the page cannot read its properties. It is one JSON object in quotes ('{...}'), a ' inside written ''.");
+          why = String(e && e.message || e);
         }
-        if (data && typeof data === "object") {
+        var lineOf = function (test) {
+          for (var s = 0; s < beanData.sub.length; s++) {
+            if (test(beanData.sub[s])) {
+              return { file: beanData.file, line: beanData.line + 1 + s, text: beanData.sub[s] };
+            }
+          }
+          return null;
+        };
+        if (why !== null) {
+          // 1,260 beanData of the libraries all parse: one that does not is an edit's fault; its usual cause, a source:
+          // copied from a MobileSmartSourceType line with its quotes as is, is pointed at its line
+          var raw = lineOf(function (l) { return /source:\{"/i.test(l); });
+          knownIssue("SRC-BAD-BEANDATA", raw || beanData, bean, "beanData", function (loaded) { return loaded === beanText; },
+            "The beanData of " + where(bean) + " is not a JSON object (" + why + "): the page cannot read its properties." +
+            (raw ? " This line has a source: whose quotes have no backslash before them." : "") +
+            " The beanData is one JSON object between single quotes, a single quote inside written twice; inside it, each quote of a source: value has a backslash before it.");
+          data = null;
+        }
+        if (data) {
           Object.keys(data).forEach(function (key) {
             var bad = typeof data[key] === "string" ? badSource(data[key]) : null;
             if (bad !== null) {
-              var prop = bean.props.beanData, at = -1;
-              for (var s = 0; s < prop.sub.length && at < 0; s++) {
-                if (prop.sub[s].indexOf("\"" + key + "\"") !== -1) {
-                  at = s;
-                }
-              }
-              add("error", "SRC-BAD-SOURCE", at < 0 ? prop : { file: prop.file, line: prop.line + 1 + at, text: prop.sub[at] },
-                "'" + key + "' of the beanData: " + sourceMessage(bad));
+              var keyAt = new RegExp('^\\s*"' + key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + '"\\s*:');
+              var at = lineOf(function (l) { return keyAt.test(l); }) || lineOf(function (l) { return l.indexOf('"' + key + '"') !== -1; }) || beanData;
+              knownIssue("SRC-BAD-SOURCE", at, bean, "beanData", function (loaded) {
+                try { return JSON.parse(loaded)[key] === data[key]; } catch (_old) { return false; }
+              }, "The source: binding '" + key + "' in the beanData of " + where(bean) + notJson(bad) +
+                " Inside a beanData the source: sits in a JSON string: each of its quotes has a backslash before it.");
             }
           });
         }
@@ -670,6 +692,10 @@ C8O.projectSourceSync = (function () {
           }
           var getter = "get" + propName.charAt(0).toUpperCase() + propName.substring(1);
           var value = typeof dbo[getter] === "function" ? dbo[getter]() : null;
+          // a MobileSmartSourceType as its YAML line writes it (its toString is a label)
+          if (value != null && typeof value.getSmartValue === "function" && typeof value.getMode === "function") {
+            return String(value.getMode().name()).toLowerCase() + ":" + String(value.getSmartValue());
+          }
           return value == null ? null : String(value);
         } catch (_noObject) {
           return null;

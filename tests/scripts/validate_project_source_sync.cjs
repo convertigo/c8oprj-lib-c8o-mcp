@@ -258,19 +258,62 @@ test('a source: binding that is not JSON is refused at its line, on a MobileSmar
   const escaped = line.replace(/source:(.*)$/, (m, json) => 'source:' + json.replace(/"/g, '\\"'));
   let r = checkFiles(C8O, withChange(base, PAGE, line, escaped), env);
   assert.deepEqual(r.errors.map(e => [e.rule, e.file, e.line]), [['SRC-BAD-SOURCE', PAGE, at]]);
-  assert.match(r.errors[0].message, /is not JSON .*an empty \{\{\}\}.*only inside the JSON string of a beanData/);
+  assert.match(r.errors[0].message, /is not strict JSON .*an empty \{\{\}\}.*On a MobileSmartSourceType line its JSON is written as is: no backslash before its quotes\.$/);
+  assert.doesNotMatch(r.errors[0].message, /"/);
   // in a beanData, the escaped form is the right one; a broken JSON there is refused at the line of its key
   const binding = page.find(l => l.includes('"DoubleBinding": "source:'));
   r = checkFiles(C8O, withChange(base, PAGE, binding, binding.replace('\\"filter\\":', '\\"filter:')), env);
   assert.deepEqual(r.errors.map(e => [e.rule, e.line]), [['SRC-BAD-SOURCE', page.indexOf(binding) + 1]]);
-  assert.match(r.errors[0].message, /^'DoubleBinding' of the beanData: /);
+  assert.match(r.errors[0].message, /^The source: binding 'DoubleBinding' in the beanData of .*each of its quotes has a backslash before it\.$/);
   // a beanData that is not JSON at all is refused at its line
   r = checkFiles(C8O, withChange(base, PAGE, L_PAGE_CALL, L_PAGE_CALL.replace('"ionBean":', '"ionBean":,')), env);
   assert.deepEqual(r.errors.map(e => e.rule), ['SRC-BAD-BEANDATA']);
   assert.equal(r.errors[0].line, page.findIndex(l => l.includes(L_PAGE_CALL)) + 1);
+  // the mirror mistake: a source: written as is inside a beanData is pointed at its own line, not at the block's
+  const unescaped = binding.replace(/\\"/g, '"');
+  r = checkFiles(C8O, withChange(base, PAGE, binding, unescaped), env);
+  assert.deepEqual(r.errors.map(e => [e.rule, e.line]), [['SRC-BAD-BEANDATA', page.indexOf(binding) + 1]]);
+  assert.match(r.errors[0].message, /This line has a source: whose quotes have no backslash before them\./);
+  // the key's own line, not a line whose value names the key (Fable, 07/12)
+  const control = page[page.indexOf(binding) - 1];
+  r = checkFiles(C8O, withChange(withChange(base, PAGE, control, control.replace(/"plain:[^"]*"/, '"DoubleBinding"')), PAGE, binding,
+    binding.replace('\\"filter\\":', '\\"filter:')), env);
+  assert.deepEqual(r.errors.map(e => [e.rule, e.line]), [['SRC-BAD-SOURCE', page.indexOf(binding) + 1]]);
+  // a beanData that parses to something else than an object is refused; an empty source: is the engine's {}; the mode
+  // is read whatever its case
+  r = checkFiles(C8O, withChange(base, PAGE, L_PAGE_CALL, "beanData: 'null'"), env);
+  assert.deepEqual(r.errors.map(e => e.rule), ['SRC-BAD-BEANDATA']);
+  assert.deepEqual(checkFiles(C8O, withChange(base, PAGE, line, line.replace(/source:.*$/, 'source:')), env).errors, []);
+  assert.deepEqual(checkFiles(C8O, withChange(base, PAGE, line, line.replace(/source:.*$/, 'Source:{bad')), env).errors.map(e => e.rule), ['SRC-BAD-SOURCE']);
   // plain: and script: values are not JSON, and the base page (both forms, right) passes
   assert.deepEqual(checkFiles(C8O, withChange(base, PAGE, line, line.replace(/source:.*$/, 'script:local?.numero')), env).errors, []);
   assert.deepEqual(checkFiles(C8O, base, env).errors, []);
+});
+
+// an old broken binding the loaded project already has (a library page shipped with one, 07/12): the reload keeps it
+// as today, a warning; the same fault written by the edit is an error
+test('a broken source: binding the loaded project already has is a warning, a new one an error', () => {
+  const C8O = load();
+  const base = baseFiles();
+  const page = base[PAGE].split('\n');
+  const line = page.find(l => l.includes('MobileSmartSourceType: source:') && l.includes('?.numero'));
+  const broken = line.replace(/\}$/, '');
+  const value = broken.replace(/^.*MobileSmartSourceType: /, '');
+  const files = withChange(base, PAGE, line, broken);
+  const env = envFrom(C8O, base);
+  const loaded = v => current => ({ ...env(current), memoryProperty: () => v });
+  const kept = checkFiles(C8O, files, loaded(value));
+  assert.deepEqual(kept.errors, []);
+  assert.deepEqual(kept.warnings.map(w => [w.rule, w.line]), [['SRC-BAD-SOURCE', page.indexOf(line) + 1]]);
+  assert.match(kept.warnings[0].message, /The loaded project already has it: left as it is\.$/);
+  assert.equal(checkFiles(C8O, files, loaded(line.replace(/^.*MobileSmartSourceType: /, ''))).errors[0].rule, 'SRC-BAD-SOURCE');
+  // in a beanData, the loaded value of the same key decides
+  const binding = page.find(l => l.includes('"DoubleBinding": "source:'));
+  const bad = withChange(base, PAGE, binding, binding.replace('\\"filter\\":', '\\"filter:'));
+  const member = JSON.parse('{' + bad[PAGE].split('\n').find(l => l.includes('"DoubleBinding": "source:')).trim().replace(/,$/, '') + '}').DoubleBinding;
+  const withBean = v => current => ({ ...env(current), memoryProperty: (qname, prop) => (prop === 'beanData' ? JSON.stringify({ ionBean: 'Input', DoubleBinding: v }) : null) });
+  assert.deepEqual(checkFiles(C8O, bad, withBean(member)).errors, []);
+  assert.equal(checkFiles(C8O, bad, withBean('source:{}')).errors[0].rule, 'SRC-BAD-SOURCE');
 });
 
 test('a priority used twice outside the steps is a warning: test cases copied with their priority are common', () => {
