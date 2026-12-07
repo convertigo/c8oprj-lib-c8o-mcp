@@ -464,7 +464,7 @@ test("view prints the viewer URL first, or why there is none", async () => {
   state.tools["mobile-builder-open"] = () => ok({ status: "running", ready: true, viewerHomeUrl: "http://localhost:42060/home", viewerBaseUrl: "http://localhost:42060/", compileErrors: [] });
   const r = await run(["view"]);
   assert.equal(r.code, 0, r.stderr);
-  assert.equal(r.stdout, "http://localhost:42060/home\n");
+  assert.equal(r.stdout, "http://localhost:42060/home\nready, no compile error\n");
   assert.deepEqual(calls("mobile-builder-open")[0], { project: "Bonjour", wait: true, timeoutSec: 45 });
   await run(["view", "--restart"]);
   assert.deepEqual(calls("mobile-builder-open")[1], { project: "Bonjour", wait: true, forceRestart: true, timeoutSec: 45 });
@@ -472,7 +472,7 @@ test("view prints the viewer URL first, or why there is none", async () => {
     compileErrors: [{ file: "src/app/pages/page/page.html", line: 4, message: "Unexpected closing tag" }, "plain error"] });
   const errors = await run(["view"]);
   assert.equal(errors.code, 1);
-  assert.equal(errors.stdout, "http://localhost:42060/home\nnot ready: compiling (c8o view again in a moment)\ncompile errors:\n  src/app/pages/page/page.html:4: Unexpected closing tag\n  plain error\n");
+  assert.equal(errors.stdout, "http://localhost:42060/home\ncompile errors (fix the YAML that generates them, then c8o sync and c8o view):\n  src/app/pages/page/page.html:4: Unexpected closing tag\n  plain error\n");
   // a builder still compiling without errors: c8o calls again until ready, the restart asked once
   let n = 0;
   state.tools["mobile-builder-open"] = () => ++n < 3 ? ok({ status: "running", ready: false, readyReason: "compiling", viewerHomeUrl: "http://localhost:42060/home", compileErrors: [] })
@@ -480,7 +480,7 @@ test("view prints the viewer URL first, or why there is none", async () => {
   const before = calls("mobile-builder-open").length;
   const waited = await run(["view", "--restart"]);
   assert.equal(waited.code, 0, waited.stderr);
-  assert.equal(waited.stdout, "http://localhost:42060/home\n");
+  assert.equal(waited.stdout, "http://localhost:42060/home\nready, no compile error\n");
   const made = calls("mobile-builder-open").slice(before);
   assert.equal(made.length, 3);
   assert.equal(made[0].forceRestart, true);

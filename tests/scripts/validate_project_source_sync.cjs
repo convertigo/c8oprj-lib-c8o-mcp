@@ -264,6 +264,10 @@ test('a source: binding that is not JSON is refused at its line, on a MobileSmar
   r = checkFiles(C8O, withChange(base, PAGE, binding, binding.replace('\\"filter\\":', '\\"filter:')), env);
   assert.deepEqual(r.errors.map(e => [e.rule, e.line]), [['SRC-BAD-SOURCE', page.indexOf(binding) + 1]]);
   assert.match(r.errors[0].message, /^'DoubleBinding' of the beanData: /);
+  // a beanData that is not JSON at all is refused at its line
+  r = checkFiles(C8O, withChange(base, PAGE, L_PAGE_CALL, L_PAGE_CALL.replace('"ionBean":', '"ionBean":,')), env);
+  assert.deepEqual(r.errors.map(e => e.rule), ['SRC-BAD-BEANDATA']);
+  assert.equal(r.errors[0].line, page.findIndex(l => l.includes(L_PAGE_CALL)) + 1);
   // plain: and script: values are not JSON, and the base page (both forms, right) passes
   assert.deepEqual(checkFiles(C8O, withChange(base, PAGE, line, line.replace(/source:.*$/, 'script:local?.numero')), env).errors, []);
   assert.deepEqual(checkFiles(C8O, base, env).errors, []);

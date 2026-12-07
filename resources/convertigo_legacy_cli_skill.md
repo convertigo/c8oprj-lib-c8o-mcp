@@ -24,7 +24,8 @@ lists the commands.
 ## The loop
 
 1. Read (`rg`, `cat`) the file you change and the closest object of the same kind, then edit the files (the rules are
-   below).
+   below). Command output may reach you JSON-encoded: a `\"` you read is a `"` in the file. Write the characters, never
+   their escapes, and anchor an edit on a line without quotes.
 2. `c8o sync` in the project folder: it checks the changed files, then loads the project in the engine only if they
    pass (`c8o check` checks and loads nothing).
 3. Read every line of the answer:

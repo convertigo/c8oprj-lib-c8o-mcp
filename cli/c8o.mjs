@@ -767,9 +767,11 @@ async function main(argv) {
           sc.browserControlHint || ""].filter(Boolean).join("\n"));
         return 1;
       }
+      // one line says what to do next: fix the YAML, wait, or nothing (an agent ran view twice to be sure, e4r-A-cli)
       const lines = [url];
-      if (sc.ready === false) lines.push(`not ready: ${sc.readyReason || sc.compileState || sc.status || "building"} (c8o view again in a moment)`);
-      if (errorLines.length) lines.push("compile errors:", ...errorLines.map(l => "  " + l));
+      if (errorLines.length) lines.push("compile errors (fix the YAML that generates them, then c8o sync and c8o view):", ...errorLines.map(l => "  " + l));
+      else if (sc.ready === false) lines.push(`not ready: ${sc.readyReason || sc.compileState || sc.status || "building"} (c8o view again in a moment)`);
+      else lines.push("ready, no compile error");
       emit(process.stdout, bounded(lines.join("\n"), "--json prints every compile error"));
       return errors.length || sc.ready === false ? 1 : 0;
     }

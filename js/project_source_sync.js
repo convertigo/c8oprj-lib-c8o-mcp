@@ -355,8 +355,10 @@ C8O.projectSourceSync = (function () {
         var data = null;
         try {
           data = JSON.parse(flowScalar(bean.props.beanData));
-        } catch (_notJson) {
-          data = null;
+        } catch (e) {
+          // 1,260 beanData of the libraries all parse: one that does not is an edit's fault, never a form of the engine
+          add("error", "SRC-BAD-BEANDATA", bean.props.beanData, "the beanData of " + where(bean) + " is not JSON (" + String(e && e.message || e) +
+            "): the page cannot read its properties. It is one JSON object in quotes ('{...}'), a ' inside written ''.");
         }
         if (data && typeof data === "object") {
           Object.keys(data).forEach(function (key) {
