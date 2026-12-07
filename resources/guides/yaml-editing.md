@@ -9,4 +9,5 @@ Write only `c8oProject.yaml`, `_c8oProject/**` and `js/**` of the project; never
 - `convertigo://guides/yaml-editing/references` — Files, references, priorities and names.
 - `convertigo://guides/yaml-editing/sequence` — Add a business sequence.
 - `convertigo://guides/yaml-editing/ngx-page` — Add an NGX page and its menu entry.
+- `convertigo://guides/yaml-editing/http-app` — Call an HTTP API from a page: connector, sequence, input and button.
 - `convertigo://guides/yaml-editing/reload` — Reload, read the errors and check.

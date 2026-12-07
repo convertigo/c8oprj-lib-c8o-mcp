@@ -3671,6 +3671,7 @@
       "convertigo://guides/yaml-editing/references",
       "convertigo://guides/yaml-editing/sequence",
       "convertigo://guides/yaml-editing/ngx-page",
+      "convertigo://guides/yaml-editing/http-app",
       "convertigo://guides/yaml-editing/reload"
     ]
   },
@@ -3714,6 +3715,17 @@
     "mimeType": "text/markdown",
     "file": "guides/yaml-editing/ngx-page.md",
     "guideId": "convertigo/yaml-editing/ngx-page",
+    "profile": "yaml",
+    "guidanceLevel": "drawer",
+    "parentUri": "convertigo://guides/yaml-editing"
+  },
+  {
+    "uri": "convertigo://guides/yaml-editing/http-app",
+    "name": "Convertigo YAML Editing — Call an HTTP API from a page",
+    "description": "Open for Call an HTTP API from a page: connector, sequence, input and button.",
+    "mimeType": "text/markdown",
+    "file": "guides/yaml-editing/http-app.md",
+    "guideId": "convertigo/yaml-editing/http-app",
     "profile": "yaml",
     "guidanceLevel": "drawer",
     "parentUri": "convertigo://guides/yaml-editing"

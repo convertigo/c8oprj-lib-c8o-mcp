@@ -15,6 +15,8 @@ lists the commands.
   `c8o import template_ngxBuilderIonic --name <Project>` for an NGX app (`c8o marketplace --topic starter` lists the
   templates). Then work in the folder it prints: its files are the project. The `mobilebuilder_tpl_*` folders of the
   workspace are the Mobile Builder's own templates, never a project: `c8o check` and `c8o sync` refuse them.
+- An app that calls a web API: `c8o guide yaml-editing/http-app` gives the YAML of the connector, the sequence and the
+  page controls, since a template has none to copy.
 - Before building a capability (CSV, PDF, chart, login, map...), search the marketplace for a library that provides it:
   `c8o marketplace <word>`. `c8o import <library>` imports it and adds its reference to the project: the import saves
   the project, so `c8o sync` first (it refuses otherwise), and read `c8oProject.yaml` again after it.

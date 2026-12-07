@@ -1,7 +1,7 @@
 # Add an NGX page and its menu entry
 
 Read when: Add an NGX page and its menu entry. Summary: `convertigo://guides/yaml-editing`.
-Previous: `convertigo://guides/yaml-editing/sequence`. Next: `convertigo://guides/yaml-editing/reload`.
+Previous: `convertigo://guides/yaml-editing/sequence`. Next: `convertigo://guides/yaml-editing/http-app`.
 
 ---
 

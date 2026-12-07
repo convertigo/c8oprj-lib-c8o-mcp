@@ -1887,8 +1887,17 @@
         "file": "guides/yaml-editing/ngx-page.md",
         "when": "Add an NGX page and its menu entry",
         "sha256": "5daca91ec79f502229e59658634e92e51c917fbf16834dde591ffd5d1e87a0f9",
-        "bodyOffset": 240,
-        "servedSha256": "a78e6a01186410ced6353116c2a8d40062484f3328442afdb8defcf049d92253",
+        "bodyOffset": 242,
+        "servedSha256": "39d91c9143e6f02f7d029f84e5535268b2e066f402979a0008a60c107a2ebf8f",
+        "trailingSourceNewlines": 1
+      },
+      {
+        "uri": "convertigo://guides/yaml-editing/http-app",
+        "file": "guides/yaml-editing/http-app.md",
+        "when": "Call an HTTP API from a page: connector, sequence, input and button",
+        "sha256": "97bca1e6e7099a772186a4908a55e73262df9c5aecfb58e601ce627870f8c390",
+        "bodyOffset": 228,
+        "servedSha256": "79ee2ee101bc1b95c99ab8b45a5ea3a5eb2c4a65d964db5910e6ecfbc4ffda82",
         "trailingSourceNewlines": 1
       },
       {
@@ -1897,10 +1906,10 @@
         "when": "Reload, read the errors and check",
         "sha256": "7158f51be10931d9f89af018821234956e540a4769b5e5136a6fa5cdfced039f",
         "bodyOffset": 189,
-        "servedSha256": "29b9b213c72b7cdd0ae9cb40f552c937b8a607796260cd888a553b411e7eba76"
+        "servedSha256": "230b131f57f54ac117cc9289911685381cb34a79c3e04254d89921810fe7008d"
       }
     ],
-    "summarySha256": "fdcdce69501c419397f8f3d9cb6cb6be77c9d102bfb514320970533383f2c9ed"
+    "summarySha256": "b56bba6d11b4c96c2ee7ea36b2305484e242f1a6f3cffdec7f7192555fd035b2"
   },
   {
     "oldUri": "convertigo://resources/convertigo-ngx-html-roundtrip",
