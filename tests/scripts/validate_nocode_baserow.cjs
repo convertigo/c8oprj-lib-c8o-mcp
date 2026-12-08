@@ -68,7 +68,19 @@ function fakeBaserow(options = {}) {
       case '_api_database_fields__field_id___PATCH': {
         assert.equal(params.__header_Authorization, 'JWT user-token', 'a field is changed with the user\'s account');
         const field = Object.values(state.fields).flat().find(f => f.id === Number(params.field_id));
-        Object.assign(field, JSON.parse(params.__body));
+        const patch = JSON.parse(params.__body);
+        state.patches = (state.patches || []).concat([{ id: field.id, body: patch }]);
+        // as Baserow: a change naming the formula type asks for the formula, even unchanged
+        if (patch.type === 'formula' && !patch.formula) {
+          return { document: { object: { error: 'ERROR_REQUEST_BODY_VALIDATION', detail: { formula: [{ error: 'This field is required.', code: 'required' }] } } } };
+        }
+        // as Baserow: a formula naming a field it does not find is refused, the field is left as it was
+        const missing = state.missingReference ? state.missingReference({ ...field, ...patch }) : null;
+        if (missing) {
+          return { document: { object: { error: 'ERROR_WITH_FORMULA', detail: 'Error with formula: references the deleted or unknown field ' + missing + '.' } } };
+        }
+        Object.assign(field, patch);
+        if (state.computeErrors) state.computeErrors(field);
         return { document: { object: field } };
       }
       case '_api_database_fields__field_id___DELETE': {
@@ -638,6 +650,30 @@ test('schema-apply renames a field, changes a formula, and deletes a field only 
   assert.match(run('apply', [{ name: 'Phase', rename: 'Total' }]).error.message, /already has a field Total/);
 });
 
+// Usage feedback (07/12): a formula field renamed alone was refused ("formula: This field is required"), the apply sending
+// {name, type} while its plan said {name}; giving the current formula changed nothing, the tool dropping it as unchanged.
+test('schema-apply renames a formula or a lookup field with what defines it, and its plan shows the change as sent', () => {
+  const fake = fakeBaserow();
+  fake.state.fields[30].push({ id: 305, name: 'Total', type: 'formula', formula: "concat(field('Name'), '!')", formula_type: 'text', table_id: 30 });
+  fake.state.fields[30].push({ id: 306, name: 'Company city', type: 'lookup', through_field_id: 303, target_field_id: 311, table_id: 30 });
+  const schema = fields => ({ baseId: 20, tables: [{ name: 'Deals', fields }] });
+  const run = (mode, fields) => plain(load(fake.transport).C8O.nocodeBaserow.schemaApply({ token: 't', mode, schema: schema(fields) }));
+  const plan = run('plan', [{ name: 'Total', rename: 'Grand total' }, { name: 'Company city', rename: 'City' }]);
+  assert.equal(plan.status, 'ok', JSON.stringify(plan.error));
+  const planned = plan.actions.filter(a => a.type === 'update_field');
+  assert.deepEqual(planned.map(a => a.patch), [
+    { name: 'Grand total', type: 'formula', formula: "concat(field('Name'), '!')" },
+    { name: 'City', type: 'lookup', through_field_id: 303, target_field_id: 311 }
+  ]);
+  // the current formula given with the rename is the same change
+  const done = run('apply', [{ name: 'Total', rename: 'Grand total', type: 'formula', formula: "concat(field('Name'), '!')" }, { name: 'Company city', rename: 'City' }]);
+  assert.equal(done.status, 'ok', JSON.stringify(done.error));
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  assert.deepEqual(fake.state.patches.map(p => p.body).sort(byName), planned.map(a => a.patch).sort(byName), 'the apply sends what the plan showed');
+  assert.deepEqual(fake.state.fields[30].filter(f => f.id >= 305).map(f => f.name), ['Grand total', 'City']);
+  assert.equal(fake.state.fields[30].find(f => f.id === 305).formula, "concat(field('Name'), '!')");
+});
+
 test('schema-apply creates a formula after the link it reads, and names the related field as asked', () => {
   const fake = fakeBaserow();
   fake.state.tables.push({ id: 31, name: 'Companies', baseId: 20 });
@@ -712,4 +748,107 @@ test('nocode-app-create and schema-apply choose the workspace with the same rule
   assert.equal(W(catalog([{ id: 1, name: 'A' }, { id: 2, name: 'B' }]), 'someone@example.invalid').error.code, 'workspace_required');
   assert.equal(W(catalog([]), 'someone@example.invalid').error.code, 'no_workspace');
   assert.match(fs.readFileSync(path.join(root, 'js/nocode_app.js'), 'utf8'), /var choice = C8O\.nocodeBaserow\.defaultWorkspace\(catalog, user\);/);
+});
+
+// Usage feedback (07/12): a field renamed with nocode-baserow-schema-apply was followed by the field('…') of its table,
+// not by the lookup('<link>', '<field>') of the formulas of other tables, which went in error with every field reading
+// them; and a field could stay in error once its source was right again, until saved again by hand.
+function fakeBaseWithLookups() {
+  const fake = fakeBaserow();
+  const s = fake.state;
+  s.tables.push({ id: 40, name: 'Shops', baseId: 20 }, { id: 41, name: 'Floors', baseId: 20 }, { id: 42, name: 'Cats', baseId: 20 });
+  const gone = 'references the deleted or unknown field Category (text) in table Shops';
+  s.fields[40] = [
+    { id: 401, name: 'Name', type: 'text', primary: true, table_id: 40 },
+    { id: 402, name: 'Category (text)', type: 'text', table_id: 40 },
+    { id: 403, name: 'Upper', type: 'formula', formula: "upper(field('Category (text)'))", table_id: 40 }
+  ];
+  s.fields[41] = [
+    { id: 411, name: 'Name', type: 'text', primary: true, table_id: 41 },
+    { id: 412, name: 'Shop', type: 'link_row', link_row_table_id: 40, table_id: 41 },
+    { id: 413, name: 'Category', type: 'formula', formula: "join(lookup('Shop', 'Category (text)'), '')", table_id: 41 },
+    { id: 414, name: 'Shop names', type: 'formula', formula: "join(lookup('Shop', 'Name'), ', ')", table_id: 41 },
+    { id: 415, name: 'Count', type: 'formula', formula: 'count(lookup("Shop", "Category (text)"))', table_id: 41 }
+  ];
+  s.fields[42] = [
+    { id: 421, name: 'Name', type: 'text', primary: true, table_id: 42 },
+    { id: 422, name: 'Post', type: 'link_row', link_row_table_id: 41, table_id: 42 },
+    { id: 423, name: 'Post category', type: 'formula', formula: "join(lookup('Post', 'Category'), '')", table_id: 42, error: gone, formula_type: 'invalid' },
+    { id: 424, name: 'Post category (lookup)', type: 'lookup', through_field_id: 422, target_field_id: 413, table_id: 42, error: gone },
+    { id: 425, name: 'Talent', type: 'formula', formula: "join(field('Post category (lookup)'), '+')", table_id: 42, error: gone, formula_type: 'invalid' },
+    { id: 426, name: 'Broken', type: 'formula', formula: "concat(field('Post category'), field('Nowhere'))", table_id: 42, error: 'references the deleted or unknown field Nowhere', formula_type: 'invalid' }
+  ];
+  // as Baserow, a field saved is computed again: in error when it names a field its table (or the linked one) has not
+  const byName = (table, name) => (s.fields[table] || []).find(f => f.name === name);
+  s.missingReference = field => {
+    let missing = null;
+    if (field.type === 'formula') {
+      for (const m of String(field.formula).matchAll(/field\('([^']*)'\)|lookup\((['"])([^'"]*)\2, *(['"])([^'"]*)\4\)/g)) {
+        if (m[1] != null && !byName(field.table_id, m[1])) missing = m[1];
+        if (m[3] != null) {
+          const link = byName(field.table_id, m[3]);
+          if (!link || !byName(link.link_row_table_id, m[5])) missing = m[5];
+        }
+      }
+    }
+    return missing;
+  };
+  s.computeErrors = field => { field.error = null; };
+  fake.gone = gone;
+  return fake;
+}
+
+test('schema-apply plans the rewrite of the lookups of other tables reading a renamed field, and the fields in error to compute again', () => {
+  const fake = fakeBaseWithLookups();
+  const plan = plain(load(fake.transport).C8O.nocodeBaserow.schemaApply({ token: 't', mode: 'plan', schema: { baseId: 20, tables: [{ name: 'Shops', fields: [{ name: 'Category (text)', rename: 'Category name' }] }] } }));
+  assert.equal(plan.status, 'ok', JSON.stringify(plan.error));
+  const rewrites = plan.actions.filter(a => a.type === 'rewrite_lookup');
+  assert.deepEqual(rewrites.map(a => [a.table, a.field, a.formula]), [
+    ['Floors', 'Category', "join(lookup('Shop', 'Category name'), '')"],
+    ['Floors', 'Count', 'count(lookup("Shop", "Category name"))']
+  ]);
+  assert.deepEqual(rewrites[0].patch, { name: 'Category', type: 'formula', formula: "join(lookup('Shop', 'Category name'), '')" });
+  assert.equal(rewrites[0].previousFormula, "join(lookup('Shop', 'Category (text)'), '')");
+  // the field('…') of its own table are Baserow's: not rewritten
+  assert.ok(!rewrites.some(a => a.table === 'Shops'));
+  assert.deepEqual(plan.actions.filter(a => a.type === 'recalculate_field').map(a => a.field), ['Post category', 'Post category (lookup)', 'Broken', 'Talent']);
+  assert.ok(!fake.state.patches, 'a plan writes nothing');
+});
+
+test('schema-apply rewrites the lookups of other tables reading a renamed field, then computes again the fields left in error', () => {
+  const fake = fakeBaseWithLookups();
+  const done = plain(load(fake.transport).C8O.nocodeBaserow.schemaApply({ token: 't', mode: 'apply', readBack: false, schema: { baseId: 20, tables: [{ name: 'Shops', fields: [{ name: 'Category (text)', rename: 'Category name' }] }] } }));
+  assert.equal(done.status, 'ok', JSON.stringify(done.error));
+  const f = id => Object.values(fake.state.fields).flat().find(x => x.id === id);
+  assert.equal(f(402).name, 'Category name');
+  assert.equal(f(413).formula, "join(lookup('Shop', 'Category name'), '')");
+  assert.equal(f(415).formula, 'count(lookup("Shop", "Category name"))');
+  assert.equal(f(414).formula, "join(lookup('Shop', 'Name'), ', ')", 'a lookup of another field is left as it is');
+  // the rename, the two rewrites, then the fields in error nearest first, saved as they are
+  assert.deepEqual(fake.state.patches.map(p => p.id), [402, 413, 415, 423, 424, 426, 425], 'a field Baserow refuses to save is tried once');
+  assert.deepEqual(fake.state.patches[4].body, { name: 'Post category (lookup)', type: 'lookup', through_field_id: 422, target_field_id: 413 });
+  assert.deepEqual(fake.state.patches[6].body, { name: 'Talent', type: 'formula', formula: "join(field('Post category (lookup)'), '+')" });
+  assert.deepEqual([423, 424, 425].map(id => f(id).error), [null, null, null]);
+  assert.deepEqual(done.recalculated.map(r => [r.field, r.inError]), [['Post category', false], ['Post category (lookup)', false], ['Talent', false]]);
+  // a formula naming a field that does not exist stays in error: said once, with Baserow's reason
+  const left = done.warnings.filter(w => w.code === 'field_in_error');
+  assert.deepEqual(left.map(w => w.field), ['Broken']);
+  assert.match(left[0].message, /keeps it in error \(saved again: ERROR_WITH_FORMULA Error with formula: references the deleted or unknown field Nowhere/);
+});
+
+test('schema-apply saves again a formula given as it is while Baserow shows it in error', () => {
+  const fake = fakeBaseWithLookups();
+  fake.state.fields[41].find(x => x.id === 413).error = fake.gone;
+  const run = mode => plain(load(fake.transport).C8O.nocodeBaserow.schemaApply({ token: 't', mode, readBack: false, schema: { baseId: 20, tables: [{ name: 'Floors', fields: [{ name: 'Category', type: 'formula', formula: "join(lookup('Shop', 'Category (text)'), '')" }] }] } }));
+  const plan = run('plan');
+  const update = plan.actions.find(a => a.type === 'update_field');
+  assert.match(update.message, /saved again to compute it again \(in error: references the deleted or unknown field Category \(text\)/);
+  assert.deepEqual(update.patch, { name: 'Category', type: 'formula', formula: "join(lookup('Shop', 'Category (text)'), '')" });
+  const done = run('apply');
+  assert.equal(done.status, 'ok', JSON.stringify(done.error));
+  assert.equal(fake.state.fields[41].find(x => x.id === 413).error, null);
+  // then what reads it: Post category, its lookup and Talent
+  assert.deepEqual(done.recalculated.filter(r => !r.inError).map(r => r.field), ['Post category', 'Post category (lookup)', 'Talent']);
+  // without an error, the same formula changes nothing
+  assert.ok(!plain(load(fake.transport).C8O.nocodeBaserow.schemaApply({ token: 't', mode: 'plan', schema: { baseId: 20, tables: [{ name: 'Floors', fields: [{ name: 'Category', type: 'formula', formula: "join(lookup('Shop', 'Category (text)'), '')" }] }] } })).actions.some(a => a.type === 'update_field'));
 });

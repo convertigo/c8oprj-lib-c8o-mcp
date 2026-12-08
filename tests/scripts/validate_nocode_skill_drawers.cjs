@@ -64,7 +64,9 @@ const DRAWER_BUDGET = 12000;
 // the user asks (SKILL.md Speaking to the user, form-rules.md, workflow-new.md step 0); two redundant SKILL.md lines
 // removed to stay within its budget. The scripts return next with the fields they read (bench run 04/12: an edit
 // told « page_test » and « reset_fields »).
-const SKILL_TEXT_SHA256 = '0274b113e28d257ad7ca16a57da46cac069ad67d1dac481f696263256a6b20d3';
+// Then a renamed field followed by the lookups of other tables and the fields in error saved again (usage feedback 07/12,
+// workflow-existing.md step 6).
+const SKILL_TEXT_SHA256 = '51de8420113d48090e81d32735419123d9d798727b7b7bab34a165492d4ced2d';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

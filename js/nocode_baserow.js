@@ -1434,12 +1434,32 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
     return body;
   }
 
+  // A change of a field names its type, and Baserow then asks again for what defines a field of that type, even unchanged
+  // (usage feedback 07/12: a formula field renamed alone was refused with "formula: This field is required"). The change
+  // carries the current values the field read gave.
+  var FIELD_DEFINING_ATTRIBUTES = {
+    formula: ["formula"],
+    lookup: ["through_field_id", "target_field_id"],
+    rollup: ["through_field_id", "target_field_id", "rollup_function"],
+    count: ["through_field_id"]
+  };
+  function keepDefiningAttributes(body, existing) {
+    var keys = FIELD_DEFINING_ATTRIBUTES[trimmed(existing && existing.type).toLowerCase()] || [];
+    for (var k = 0; k < keys.length; k++) {
+      if (body[keys[k]] == null && existing[keys[k]] != null && trimmed(existing[keys[k]]).length) {
+        body[keys[k]] = existing[keys[k]];
+      }
+    }
+    return body;
+  }
+
   // ---- fields changed or deleted (usage feedback 18/11) -------------------------------------------------------------
   // An existing field of the schema: rename (rename: "<new name>"), a formula or a description that differs is changed
   // in place, with the user's account. Its type is never changed (a field_type_mismatch warning says it).
-  function changeField(plan, tableSpec, existing, field, apply, bearer, existingByName) {
+  function changeField(plan, tableSpec, existing, field, apply, bearer, existingByName, table, follow) {
     var body = {};
     var what = [];
+    var previousName = trimmed(existing.name);
     if (field.rename.length && field.rename !== existing.name) {
       var taken = existingByName[field.rename.toLowerCase()];
       if (taken && taken !== existing) {
@@ -1448,9 +1468,16 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
       body.name = field.rename;
       what.push("name " + field.rename);
     }
-    if (field.type === "formula" && field.formula.length && normalizeFieldType(existing.type) === "formula" && trimmed(existing.formula) !== field.formula) {
-      body.formula = field.formula;
-      what.push("formula");
+    if (field.type === "formula" && field.formula.length && normalizeFieldType(existing.type) === "formula") {
+      if (trimmed(existing.formula) !== field.formula) {
+        body.formula = field.formula;
+        what.push("formula");
+      } else if (trimmed(existing.error).length) {
+        // the formula it has, given while Baserow shows the field in error: saved again so Baserow computes it again
+        // (usage feedback 07/12: a field stayed in error once its source was right, until saved again by hand)
+        body.formula = field.formula;
+        what.push("formula saved again to compute it again (in error: " + trimmed(existing.error) + ")");
+      }
     }
     if (field.description.length && trimmed(existing.description) !== field.description) {
       body.description = field.description;
@@ -1459,25 +1486,366 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
     if (!what.length) {
       return false;
     }
-    pushAction(plan, "update_field", "Change field: " + what.join(", ") + ".", { table: tableSpec.name, field: field.name, fieldId: existing.id, patch: body });
-    if (!apply) {
-      return false;
-    }
     body.type = existing.type;
     if (!body.name) {
       body.name = existing.name;
     }
+    keepDefiningAttributes(body, existing);
+    // the plan shows the change as the apply sends it (usage feedback 07/12: the plan said {name} and the apply sent more)
+    pushAction(plan, "update_field", "Change field: " + what.join(", ") + ".", { table: tableSpec.name, field: field.name, fieldId: existing.id, patch: cloneShallow(body) });
+    if (follow) {
+      if (body.name !== previousName) {
+        follow.renames.push({ tableId: numberOrNull(table && table.id), table: tableSpec.name, fieldId: numberOrNull(existing.id), from: previousName, to: body.name });
+      }
+      follow.changed.push(numberOrNull(existing.id));
+    }
+    if (!apply) {
+      return false;
+    }
+    var saved;
     try {
-      callBaserowJson("_api_database_fields__field_id___PATCH", {
-        field_id: baserowId(existing.id),
-        __body: JSON.stringify(body),
-        __header_Authorization: trimmed(bearer).length ? bearer : getBaserowBearer()
-      });
+      saved = patchField(existing.id, body, bearer);
     } catch (patchError) {
       throw new Error(formatLibWriteError("Change field " + tableSpec.name + "." + field.name, patchError));
     }
     Object.keys(body).forEach(function (key) { existing[key] = body[key]; });
+    if (saved && saved.error !== undefined) {
+      existing.error = saved.error;
+      if (trimmed(saved.error).length) {
+        plan.warnings.push({ code: "field_in_error", table: tableSpec.name, field: trimmed(body.name), error: trimmed(saved.error),
+          message: "Field " + tableSpec.name + "." + trimmed(body.name) + " was changed and Baserow shows it in error: " + trimmed(saved.error) + ". Correct its formula, or the field it reads, then apply again." });
+      }
+    }
     return true;
+  }
+
+  // A field changed: Baserow answers the field, whose error is the state of a formula (references the deleted or unknown
+  // field…), not a refusal of the change: an answer naming the field is taken as it is.
+  function patchField(fieldId, body, bearer) {
+    var response = callBaserowTransaction("_api_database_fields__field_id___PATCH", {
+      field_id: baserowId(fieldId),
+      __body: JSON.stringify(body),
+      __header_Authorization: trimmed(bearer).length ? bearer : getBaserowBearer()
+    });
+    var saved = firstObject(response);
+    if (saved && numberOrNull(saved.id) === numberOrNull(fieldId) && trimmed(saved.name).length) {
+      return saved;
+    }
+    var error = transactionError(response);
+    if (error) {
+      throw new Error(errorMessage(error));
+    }
+    return saved;
+  }
+
+  // ---- what reads a renamed or changed field (usage feedback 07/12) ------------------------------------------------
+  // Baserow follows a renamed field in the field('…') of its own table, not in the lookup('<link>', '<field>') of the
+  // formulas of other tables: those went in error, and the fields reading them with them. A field in error could also stay
+  // so once its source was right again (a formula reading a lookup field), until saved again by hand.
+
+  // A string of a Baserow formula at `at` (single or double quotes, a backslash escaping the next character).
+  function readFormulaString(text, at) {
+    var quote = text.charAt(at);
+    if (quote !== "'" && quote !== "\"") {
+      return null;
+    }
+    var value = "";
+    for (var i = at + 1; i < text.length; i++) {
+      var c = text.charAt(i);
+      if (c === "\\" && i + 1 < text.length) {
+        value += text.charAt(++i);
+      } else if (c === quote) {
+        return { value: value, start: at, end: i + 1, quote: quote };
+      } else {
+        value += c;
+      }
+    }
+    return null;
+  }
+
+  function formulaString(value, quote) {
+    return quote + String(value).replace(/\\/g, "\\\\").split(quote).join("\\" + quote) + quote;
+  }
+
+  function skipFormulaSpaces(text, at) {
+    while (at < text.length && /\s/.test(text.charAt(at))) {
+      at++;
+    }
+    return at;
+  }
+
+  // The field('<name>') and lookup('<link>', '<field>') of a formula, with the place of the looked up field's name.
+  function formulaReferences(formula) {
+    var text = String(formula == null ? "" : formula);
+    var out = [];
+    var i = 0;
+    while (i < text.length) {
+      var c = text.charAt(i);
+      if (c === "'" || c === "\"") {
+        var skipped = readFormulaString(text, i);
+        i = skipped ? skipped.end : text.length;
+        continue;
+      }
+      if (!/[A-Za-z_]/.test(c)) {
+        i++;
+        continue;
+      }
+      var j = i;
+      while (j < text.length && /[A-Za-z0-9_]/.test(text.charAt(j))) {
+        j++;
+      }
+      var name = text.substring(i, j).toLowerCase();
+      var open = skipFormulaSpaces(text, j);
+      if ((name === "field" || name === "lookup") && text.charAt(open) === "(") {
+        var first = readFormulaString(text, skipFormulaSpaces(text, open + 1));
+        var after = first ? skipFormulaSpaces(text, first.end) : -1;
+        if (first && name === "field" && text.charAt(after) === ")") {
+          out.push({ kind: "field", name: first.value });
+        } else if (first && name === "lookup" && text.charAt(after) === ",") {
+          var second = readFormulaString(text, skipFormulaSpaces(text, after + 1));
+          if (second && text.charAt(skipFormulaSpaces(text, second.end)) === ")") {
+            out.push({ kind: "lookup", link: first.value, target: second.value, targetAt: second });
+          }
+        }
+      }
+      i = j;
+    }
+    return out;
+  }
+
+  // The formula with the lookups through the given links of a renamed field naming it by its new name.
+  // rewrites: [{ links: { <link field name>: true }, from, to }]
+  function rewriteLookups(formula, rewrites) {
+    var text = String(formula == null ? "" : formula);
+    var refs = formulaReferences(text).filter(function (ref) { return ref.kind === "lookup"; });
+    for (var r = refs.length - 1; r >= 0; r--) {
+      for (var w = 0; w < rewrites.length; w++) {
+        if (rewrites[w].links[refs[r].link] === true && refs[r].target === rewrites[w].from) {
+          text = text.substring(0, refs[r].targetAt.start) + formulaString(rewrites[w].to, refs[r].targetAt.quote) + text.substring(refs[r].targetAt.end);
+          break;
+        }
+      }
+    }
+    return text;
+  }
+
+  // The tables of the base of the schema, with their fields read now with the user's account (Baserow links only tables
+  // of one base: no other base holds a lookup of its fields).
+  function readBaseFields(plan, outside, warningCode, warningText) {
+    var baseId = numberOrNull(outside && outside.base && outside.base.id);
+    var tables = baseId == null ? [] : ensureArray(outside.catalog && outside.catalog.tables).filter(function (t) {
+      return numberOrNull(t && t.databaseId) === baseId && numberOrNull(t.id) != null;
+    });
+    var out = { tables: [], fields: {} };
+    tables.forEach(function (t) {
+      try {
+        out.fields[t.id] = ensureArray(outside.fieldsOf(t.id));
+        out.tables.push(t);
+      } catch (unreadError) {
+        plan.warnings.push({ code: warningCode, table: t.name, message: "Table " + t.name + " could not be read with the user's account (" +
+          String(unreadError && unreadError.message ? unreadError.message : unreadError) + "): " + warningText });
+      }
+    });
+    return out;
+  }
+
+  // The formulas of every table of the base that read a field renamed by this call through a link (lookup('<link>',
+  // '<old name>')) are rewritten with its new name: listed in a plan, saved in an apply.
+  function followRenames(plan, apply, bearer, outside, follow) {
+    if (!follow.renames.length) {
+      return;
+    }
+    var read = readBaseFields(plan, outside, "lookups_not_checked",
+      "its formulas reading a renamed field through a link (lookup) are not rewritten; tell the user to check them in No Code Studio.");
+    read.tables.forEach(function (table) {
+      var fields = read.fields[table.id];
+      var rewrites = [];
+      follow.renames.forEach(function (rename) {
+        var links = {};
+        fields.forEach(function (link) {
+          if (trimmed(link.type) === "link_row" && rename.tableId != null && numberOrNull(link.link_row_table_id || link.linkRowTableId) === rename.tableId) {
+            links[trimmed(link.name)] = true;
+          }
+        });
+        if (Object.keys(links).length) {
+          rewrites.push({ links: links, from: rename.from, to: rename.to, rename: rename });
+        }
+      });
+      if (!rewrites.length) {
+        return;
+      }
+      fields.forEach(function (formulaField) {
+        if (trimmed(formulaField.type) !== "formula") {
+          return;
+        }
+        var before = String(formulaField.formula == null ? "" : formulaField.formula);
+        var after = rewriteLookups(before, rewrites);
+        if (after === before) {
+          return;
+        }
+        var body = keepDefiningAttributes({ name: formulaField.name, type: formulaField.type, formula: after }, formulaField);
+        pushAction(plan, "rewrite_lookup", "Formula reading a renamed field through a link: written with its new name.",
+          { table: table.name, field: formulaField.name, fieldId: formulaField.id, previousFormula: before, formula: after, patch: cloneShallow(body) });
+        follow.changed.push(numberOrNull(formulaField.id));
+        if (!apply) {
+          return;
+        }
+        try {
+          patchField(formulaField.id, body, bearer);
+        } catch (rewriteError) {
+          plan.warnings.push({ code: "lookup_not_rewritten", table: table.name, field: formulaField.name, formula: after,
+            message: formatLibWriteError("Rewrite formula " + table.name + "." + formulaField.name, rewriteError) + ". The formula still names the old field: give it with nocode-baserow-schema-apply as written in formula." });
+        }
+      });
+    });
+  }
+
+  // The fields of the base a field reads: field('…') of its table, lookup('<link>', '<field>') through a link of its
+  // table, and the link and the field a lookup, rollup or count field reads.
+  function fieldReads(field, table, byName) {
+    var ids = [];
+    function named(tableId, name) {
+      var found = byName[tableId + "\u0000" + trimmed(name)];
+      if (found) {
+        ids.push(numberOrNull(found.id));
+      }
+      return found;
+    }
+    if (trimmed(field.type) === "formula") {
+      formulaReferences(field.formula).forEach(function (ref) {
+        if (ref.kind === "field") {
+          named(table.id, ref.name);
+        } else {
+          var link = named(table.id, ref.link);
+          if (link) {
+            named(numberOrNull(link.link_row_table_id || link.linkRowTableId), ref.target);
+          }
+        }
+      });
+    }
+    ["through_field_id", "target_field_id"].forEach(function (key) {
+      if (numberOrNull(field[key]) != null) {
+        ids.push(numberOrNull(field[key]));
+      }
+    });
+    return ids;
+  }
+
+  var RECALCULATED_TYPES = { formula: true, lookup: true, rollup: true, count: true };
+  var RECALCULATION_MAX = 200;
+
+  // After an apply that changed fields, the formula, lookup, rollup and count fields of the base Baserow shows in error
+  // and that read one of them, directly or through other fields, are saved again as they are, nearest first, so Baserow
+  // computes them again; a second round takes those the first one left in error. A plan names the ones in error now.
+  function recalculateDependants(plan, apply, bearer, outside, follow) {
+    var changed = {};
+    follow.changed.forEach(function (id) { if (id != null) { changed[id] = true; } });
+    if (!Object.keys(changed).length) {
+      return;
+    }
+    function dependantsInError() {
+      var read = readBaseFields(plan, outside, "recalculation_not_checked",
+        "its fields in error reading a changed field are not computed again; tell the user to check them in No Code Studio.");
+      var byName = {};
+      var tableOf = {};
+      read.tables.forEach(function (table) {
+        read.fields[table.id].forEach(function (field) {
+          byName[table.id + "\u0000" + trimmed(field.name)] = field;
+          tableOf[numberOrNull(field.id)] = table;
+        });
+      });
+      var dependants = {};
+      read.tables.forEach(function (table) {
+        read.fields[table.id].forEach(function (field) {
+          fieldReads(field, table, byName).forEach(function (id) {
+            (dependants[id] = dependants[id] || []).push(field);
+          });
+        });
+      });
+      // nearest first
+      var seen = {};
+      var queue = Object.keys(changed).map(Number);
+      queue.forEach(function (id) { seen[id] = true; });
+      var found = [];
+      while (queue.length) {
+        var id = queue.shift();
+        ensureArray(dependants[id]).forEach(function (field) {
+          var fieldId = numberOrNull(field.id);
+          if (seen[fieldId]) {
+            return;
+          }
+          seen[fieldId] = true;
+          queue.push(fieldId);
+          if (RECALCULATED_TYPES[trimmed(field.type)] && trimmed(field.error).length) {
+            found.push({ field: field, table: tableOf[fieldId] });
+          }
+        });
+      }
+      return found;
+    }
+    var inError = dependantsInError();
+    if (!apply) {
+      inError.forEach(function (item) {
+        pushAction(plan, "recalculate_field", "In error and reads a field this schema changes: saved again after the change, so Baserow computes it again.",
+          { table: item.table.name, field: item.field.name, fieldId: item.field.id, error: trimmed(item.field.error) });
+      });
+      return;
+    }
+    var recalculated = {};
+    var recalculatedOrder = [];
+    var refused = {};
+    var count = 0;
+    for (var round = 0; round < 2 && inError.length; round++) {
+      var progressed = false;
+      for (var i = 0; i < inError.length && count < RECALCULATION_MAX; i++) {
+        var item = inError[i];
+        if (refused[item.field.id]) {
+          continue;
+        }
+        var body = keepDefiningAttributes({ name: item.field.name, type: item.field.type }, item.field);
+        count++;
+        try {
+          patchField(item.field.id, body, bearer);
+          progressed = true;
+          if (!recalculated[item.field.id]) {
+            recalculatedOrder.push(item.field.id);
+          }
+          recalculated[item.field.id] = { table: item.table.name, field: item.field.name, fieldId: numberOrNull(item.field.id) };
+        } catch (recalculateError) {
+          // Baserow refuses to save a formula naming a field it does not find (ERROR_WITH_FORMULA): its error is real
+          refused[item.field.id] = true;
+          plan.warnings.push({ code: "field_in_error", table: item.table.name, field: item.field.name, error: trimmed(item.field.error),
+            message: "Field " + item.table.name + "." + item.field.name + " reads a field this schema changed and Baserow keeps it in error (" +
+              formatLibWriteError("saved again", recalculateError) + "). Correct what it names (its formula, or the field it reads), then apply again." });
+        }
+      }
+      if (!progressed) {
+        break;
+      }
+      inError = dependantsInError();
+    }
+    var stillInError = {};
+    inError.forEach(function (item) { stillInError[item.field.id] = trimmed(item.field.error); });
+    var list = recalculatedOrder.map(function (id) {
+      var entry = recalculated[id];
+      entry.inError = stillInError[id] != null;
+      if (entry.inError) {
+        entry.error = stillInError[id];
+      }
+      pushAction(plan, "recalculate_field", entry.inError ? "Saved again, still in error: " + entry.error : "Saved again: Baserow computes it again.", entry);
+      return entry;
+    });
+    inError.forEach(function (item) {
+      if (refused[item.field.id]) {
+        return;
+      }
+      plan.warnings.push({ code: "field_in_error", table: item.table.name, field: item.field.name, error: trimmed(item.field.error),
+        message: "Field " + item.table.name + "." + item.field.name + " reads a field this schema changed and Baserow shows it in error: " + trimmed(item.field.error) +
+          ". Correct what it names (its formula, or the field it reads), then apply again." });
+    });
+    if (list.length) {
+      plan.recalculated = list;
+    }
   }
 
   // delete: true removes a field and every value it holds. A plan lists it; an apply deletes it only with
@@ -1563,7 +1931,7 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
           }
           continue;
         }
-        if (existing && changeField(plan, tableSpec, existing, field, apply, bearer, existingByName)) {
+        if (existing && changeField(plan, tableSpec, existing, field, apply, bearer, existingByName, table, outside && outside.follow)) {
           existingByName = indexByName(existingFields);
         }
         if (existing) {
@@ -2348,11 +2716,15 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
         catalog: catalog,
         base: base,
         warnings: plan.warnings,
-        fieldsOf: function (tableId) { return readTableFields(tableId, authentication.user, bearer); }
+        fieldsOf: function (tableId) { return readTableFields(tableId, authentication.user, bearer); },
+        // the fields this call renames or changes, for what reads them in the base (followRenames, recalculateDependants)
+        follow: { renames: [], changed: [] }
       };
       for (var ef = 0; ef < schema.tables.length; ef++) {
         ensureFields(plan, schema.tables[ef], tableByName[schema.tables[ef].name.toLowerCase()], create, apply, fieldsByTableName, tableByName, authentication.user, bearer, outsideTables);
       }
+      followRenames(plan, apply, bearer, outsideTables, outsideTables.follow);
+      recalculateDependants(plan, apply, bearer, outsideTables, outsideTables.follow);
 
       var rowKeyLookup = {};
       for (var sr = 0; sr < schema.tables.length; sr++) {
