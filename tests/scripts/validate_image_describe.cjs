@@ -238,3 +238,16 @@ test('the tool is declared, documented and kept out of the NoCode profile', () =
   assert.match(guidanceText('resources/convertigo_common_skill.md'), /`image-describe\(\{path:/);
   assert.doesNotMatch(fs.readFileSync(path.join(root, 'js/nocode_tool_policy.js'), 'utf8'), /tools_image_describe/);
 });
+
+test('a caller inside a longer tool call can give a shorter budget (budgetMs), never a longer one', () => {
+  const api = load();
+  const short = host();
+  api.run({ path: 'a.png', budgetMs: 21000 }, short.h);
+  assert.equal(short.seen.posts[0].timeoutMs, 21000);
+  const long = host();
+  api.run({ path: 'a.png', budgetMs: 90000 }, long.h);
+  assert.equal(long.seen.posts[0].timeoutMs, 45000, 'never more than CALL_DEADLINE_MS');
+  const tiny = host();
+  api.run({ path: 'a.png', budgetMs: 100 }, tiny.h);
+  assert.equal(tiny.seen.posts[0].timeoutMs, api.RETRY_MIN_MS, 'at least RETRY_MIN_MS');
+});

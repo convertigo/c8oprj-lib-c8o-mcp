@@ -296,25 +296,31 @@ C8O.imageDescribe = C8O.imageDescribe || {};
       reasoning: api.normalizeReasoning(params.reasoning)
     });
     var started = host.now();
-    var deadline = started + CALL_DEADLINE_MS;
+    // params.budgetMs: a caller inside a longer tool call (nocode-form-preview-capture asking again) gives what is left
+    // of it; never more than CALL_DEADLINE_MS. Not an input of the image-describe tool.
+    var callBudgetMs = CALL_DEADLINE_MS;
+    if (Number(params.budgetMs) > 0 && Number(params.budgetMs) < CALL_DEADLINE_MS) {
+      callBudgetMs = Math.max(RETRY_MIN_MS, Number(params.budgetMs));
+    }
+    var deadline = started + callBudgetMs;
     var post = function (timeoutMs, which) {
       try {
         return host.post(GATEWAY_URL + "/chat/completions", key, JSON.stringify(request), timeoutMs);
       } catch (e) {
         var elapsed = host.now() - started;
-        if ((e && e.timeout === true) || elapsed >= CALL_DEADLINE_MS) {
+        if ((e && e.timeout === true) || elapsed >= callBudgetMs) {
           throw deadlineError(model, Math.max(elapsed, timeoutMs), "the vision model did not answer the " + which + " in time.");
         }
         throw new Error("The LLM gateway could not be reached: " + api.redact(e && e.message ? e.message : e, key));
       }
     };
-    var response = post(CALL_DEADLINE_MS, "request");
+    var response = post(callBudgetMs, "request");
     // A model without that reasoning level refuses the request before any token is spent: ask again with its default,
     // within what is left of the call budget.
     if (response.status === 400 && /reasoning_effort/i.test(response.body) && request.reasoning_effort) {
       var left = deadline - host.now();
       if (left < RETRY_MIN_MS) {
-        throw deadlineError(model, CALL_DEADLINE_MS - left, "the gateway refused reasoning " + request.reasoning_effort +
+        throw deadlineError(model, callBudgetMs - left, "the gateway refused reasoning " + request.reasoning_effort +
           " for this model and too little time was left to ask again without it.");
       }
       delete request.reasoning_effort;
