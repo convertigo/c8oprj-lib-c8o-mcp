@@ -57,7 +57,19 @@ if (["list","get","save","duplicate","delete","readFile","writeFile"].indexOf(re
   throw new Error("Unsupported project resource operation");
 }
 var resourcePrefix = resourceScope === "workspace" ? "workspace::" : "project:" + resourceProject + ":";
-if (resourceKey && resourceKey.indexOf(resourcePrefix) !== 0) { throw new Error("Resource key must belong to the requested project or personal scope"); }
+// The refusal says the shape of a key: an agent passed the id of a skill (custom-...) as key and read only that the key
+// must belong to the scope (feedback group 8e928b72, Toulouse 01/12).
+if (resourceKey && resourceKey.indexOf(resourcePrefix) !== 0) {
+  var bareKey = /^[A-Za-z0-9][\w.-]*$/.test(resourceKey);
+  var keyKind = String(kind || "prompt");
+  throw new Error("Resource key must belong to the requested project or personal scope: \"" + resourceKey + "\" is not a key of " +
+    (resourceScope === "workspace" ? "the personal library" : "project " + resourceProject) + ". A key reads " + resourcePrefix +
+    "<kind>:<id> (" + (resourceScope === "workspace" ? "the personal library of a local Studio; project:<project>:<kind>:<id> for a project" :
+    "a project; workspace::<kind>:<id> for the personal library of a local Studio, with input.scope \"workspace\"") + "), as list and get " +
+    "return it." + (bareKey ? " If " + resourceKey + " is the id of a " + keyKind + ", its key is " + resourcePrefix + keyKind + ":" +
+    resourceKey + (resourceScope === "project" ? ", or workspace::" + keyKind + ":" + resourceKey + " for one made in the Tigo panel" : "") +
+    "." : "") + " A title is never a key: call action list to read the keys.");
+}
 var resourceHost = C8O.tigoResources.javaHost(context, true);
 resourceHost.agentInitiated = true;
 if (resourceStudio) {

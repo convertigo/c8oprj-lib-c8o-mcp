@@ -1844,7 +1844,7 @@
         "when": "User-requested Tigo library configuration",
         "sha256": "46c918899d89a56133dd5a91d6b03c688b95df38dd8f8b013f17c11a670d65df",
         "bodyOffset": 189,
-        "servedSha256": "48d5b07cbff577bb75de043dd4154146cf4b6fb86cc8a5d1d8dd1ce5b7e80f53"
+        "servedSha256": "809109cb96e3bdcbde8bfcd3727223aae487460e25c62ff0edc3a8ac2e66e7e8"
       }
     ],
     "summarySha256": "68691e9ddebb3a83273d5e0b8750758b4189b418618e629a627ed120d0da0090"
