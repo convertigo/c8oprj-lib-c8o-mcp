@@ -1028,6 +1028,72 @@ if (typeof C8O.editProfile === "undefined") {
     };
   }
 
+  // About 40 s per batch-call. The hosts end a tool call at about 60 s, and a batch chained its calls with no bound of its
+  // own: each lock wait was bounded (30 s for a write, 120 s for a requestable-execute in a Studio) but not their sum, so
+  // a batch ran 66 s and the client ended it as mcp_timeout without a word on what ran (feedback group de16fa01). Once
+  // the budget is spent the batch starts no other call: the calls left answer not_run, nothing of them changed, and
+  // resume.fromOpIndex is the resumeFrom of the same calls sent again. The calls of the batch see its deadline on the
+  // HTTP request they share, and their lock waits stop there (C8O.util.batchBoundedWait). The deferred finalize (refresh,
+  // save, build) still runs whole after the last call: what ran is saved.
+  C8O.mcp.BATCH_TIME_BUDGET_MS = 40000;
+
+  function batchRequest() {
+    try {
+      return typeof context !== "undefined" && context != null ? context.httpServletRequest : null;
+    } catch (_noRequest) {
+      return null;
+    }
+  }
+
+  function setBatchDeadline(deadline) {
+    try {
+      var request = batchRequest();
+      if (request != null) {
+        request.setAttribute(C8O.util.BATCH_DEADLINE_ATTRIBUTE, String(deadline));
+        return true;
+      }
+    } catch (_ignoreDeadline) {}
+    return false;
+  }
+
+  function clearBatchDeadline() {
+    try {
+      var request = batchRequest();
+      if (request != null) {
+        request.removeAttribute(C8O.util.BATCH_DEADLINE_ATTRIBUTE);
+      }
+    } catch (_ignoreClear) {}
+  }
+
+  // A call of the batch that failed because its lock wait reached the batch's deadline: it changed nothing.
+  function isBudgetCutWait(message) {
+    return String(message || "").indexOf(C8O.util.BATCH_WAIT_CUT) >= 0;
+  }
+
+  function budgetStopOf(index, rawCall, reportForIndex) {
+    var tool = reportForIndex && reportForIndex.tool ? reportForIndex.tool : "";
+    var opId = reportForIndex && reportForIndex.callId ? reportForIndex.callId : "call_" + index;
+    if (!tool.length || !reportForIndex) {
+      try {
+        var normalizedLeft = normalizeCallItem(rawCall);
+        tool = normalizedLeft.tool;
+        if (normalizedLeft.id.length) {
+          opId = normalizedLeft.id;
+        }
+      } catch (_unreadableLeft) {}
+    }
+    return {
+      opIndex: index,
+      opId: opId,
+      type: tool,
+      phase: "time_budget",
+      code: "time_budget",
+      message: "The batch stopped starting calls after its time budget of " + Math.round(C8O.mcp.BATCH_TIME_BUDGET_MS / 1000) +
+        " s, so the client does not end it: call " + index + " (" + (tool || "?") + ") and the calls after it did not run and " +
+        "changed nothing. Send the same calls again with resumeFrom: " + index + " (the calls before it are skipped)."
+    };
+  }
+
   C8O.mcp.batchCall = function (args) {
     var params = args || {};
     var startedAt = nowMillis();
@@ -1080,6 +1146,11 @@ if (typeof C8O.editProfile === "undefined") {
     };
 
     var stop = null;
+    var budgetStop = null;
+    var budgetStopReported = false;
+    var deadline = startedAt + C8O.mcp.BATCH_TIME_BUDGET_MS;
+    var deadlineSet = setBatchDeadline(deadline);
+    var ranCalls = 0;
     var i = 0;
 
     for (i = 0; i < calls.length; i++) {
@@ -1100,6 +1171,13 @@ if (typeof C8O.editProfile === "undefined") {
         summary.skippedCalls += 1;
         continue;
       }
+
+      // the time budget: once spent, no other call starts (at least one call runs per batch)
+      if (ranCalls > 0 && nowMillis() >= deadline) {
+        budgetStop = budgetStopOf(i, calls[i], null);
+        break;
+      }
+      ranCalls += 1;
 
       try {
         var normalized = normalizeCallItem(calls[i]);
@@ -1166,6 +1244,17 @@ if (typeof C8O.editProfile === "undefined") {
             }
           }
         }
+        if (report.status === "failed" && isBudgetCutWait(extractPayloadFailureMessage(payload))) {
+          // its lock wait reached the deadline: it changed nothing, the batch resumes at it
+          report.status = "not_run";
+          report.phase = "time_budget";
+          report.warnings.push(extractPayloadFailureMessage(payload));
+          summary.notRunCalls += 1;
+          budgetStop = budgetStopOf(i, calls[i], report);
+          budgetStopReported = true;
+          reports.push(report);
+          break;
+        }
         if (report.status === "failed") {
           var payloadErrorMessage = extractPayloadFailureMessage(payload);
           report.phase = "call_payload";
@@ -1231,16 +1320,21 @@ if (typeof C8O.editProfile === "undefined") {
 
       reports.push(report);
     }
+    // the deferred finalize below is not bounded: what ran is refreshed and saved whole (each call catches its own error,
+    // and the attribute lives on this HTTP request only)
+    if (deadlineSet) {
+      clearBatchDeadline();
+    }
 
-    if (stop) {
-      for (var nr = i + 1; nr < calls.length; nr++) {
+    if (stop || budgetStop) {
+      for (var nr = stop || budgetStopReported ? i + 1 : i; nr < calls.length; nr++) {
         reports.push({
           index: nr,
           callId: "call_" + nr,
           tool: "",
           sequence: "",
           status: "not_run",
-          phase: "not_run",
+          phase: budgetStop ? "time_budget" : "not_run",
           warnings: [],
           errors: []
         });
@@ -1251,7 +1345,7 @@ if (typeof C8O.editProfile === "undefined") {
     var status = "ok";
     if (stop) {
       status = "failed";
-    } else if (summary.failedCalls > 0 || summary.partialCalls > 0 || errors.length > 0) {
+    } else if (budgetStop || summary.failedCalls > 0 || summary.partialCalls > 0 || errors.length > 0) {
       status = "partial";
     }
 
@@ -1267,10 +1361,15 @@ if (typeof C8O.editProfile === "undefined") {
       message += " Not applied: " + partialErrors.slice(0, 3).join("; ") +
         (partialErrors.length > 3 ? " (+" + (partialErrors.length - 3) + " more in calls[].errors)" : "") + ".";
     }
+    if (budgetStop) {
+      message = (summary.failedCalls > 0 || summary.partialCalls > 0 ? message + " " : "") + budgetStop.message;
+    }
 
     var resumeFromIndex = calls.length;
     if (stop && stop.opIndex != null) {
       resumeFromIndex = stop.opIndex + 1;
+    } else if (budgetStop) {
+      resumeFromIndex = budgetStop.opIndex;
     }
     var remaining = Math.max(0, calls.length - resumeFromIndex);
 
@@ -1382,7 +1481,7 @@ if (typeof C8O.editProfile === "undefined") {
       operations: resultReports,
       calls: resultReports,
       errors: errors,
-      stop: stop,
+      stop: stop || budgetStop,
       resume: {
         executionId: executionId,
         fromOpIndex: resumeFromIndex,

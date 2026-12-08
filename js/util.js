@@ -1316,7 +1316,10 @@ C8O.requestable.beginStudioExecution = function (executionPlan) {
     lock.unlock();
   }
   var startedMs = Number(java.lang.System.currentTimeMillis());
-  if (!lock.tryLock(C8O.requestable.STUDIO_EXECUTE_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+  // inside a batch-call, the wait stops at the batch's deadline
+  var executeWait = typeof C8O.util.batchBoundedWait === "function" ? C8O.util.batchBoundedWait(C8O.requestable.STUDIO_EXECUTE_WAIT_MS) :
+    { waitMs: C8O.requestable.STUDIO_EXECUTE_WAIT_MS, cut: false };
+  if (!lock.tryLock(executeWait.waitMs, java.util.concurrent.TimeUnit.MILLISECONDS)) {
     var holder = null;
     try {
       holder = JSON.parse(String(held.store.get(STUDIO_EXECUTE_KEY + ".holder") || "null"));
@@ -1325,7 +1328,8 @@ C8O.requestable.beginStudioExecution = function (executionPlan) {
     var busy = new Error("Another requestable-execute call runs in this Studio" +
       (holder && holder.requestable ? " (" + holder.requestable + ", for " + Math.round((startedMs - holder.since) / 1000) + " s)" : "") +
       ": in the Studio the calls run one at a time, because they share the projects the Studio edits. Nothing ran;" +
-      " call again once it ends, and run the calls of a Studio one after another, not in parallel.");
+      " call again once it ends, and run the calls of a Studio one after another, not in parallel." +
+      (executeWait.cut ? " (" + C8O.util.BATCH_WAIT_CUT + " after " + Math.round(waitedMs / 1000) + " s.)" : ""));
     busy.code = C8O.requestable.STUDIO_EXECUTE_BUSY;
     busy.waitedMs = waitedMs;
     C8O.requestable.endCall(executionPlan);
@@ -1503,6 +1507,30 @@ C8O.requestable._configureExecutor = function (executionPlan) {
 // - Once a wait timed out, every call of the engine waits STUDIO_UI_RECHECK_MS only, until the interface thread takes a
 //   work again or STUDIO_UI_FROZEN_KEEP_MS passed: a delete, its refresh and the reveal after it each waited the full
 //   bound, past the client timeout (review 27/11).
+// The wait left to a call that runs inside a batch-call. A batch stops starting calls once its time budget is spent
+// (js/tools_batch_call.js), but one call of it could still wait 30 s for the write lock of the Studio, or 120 s for a
+// requestable-execute in a Studio: a batch ran 66 s and the client ended it as mcp_timeout (feedback group de16fa01). The
+// batch puts its deadline on the HTTP request its calls share (InternalRequester keeps it), and a lock wait stops there.
+// {waitMs, cut}: waitMs is the wait asked, or the time left to the deadline (one second at least) when that is shorter.
+C8O.util.BATCH_DEADLINE_ATTRIBUTE = "lib_ConvertigoMCP.batchDeadline";
+C8O.util.BATCH_WAIT_CUT = "the time budget of the batch-call ended this wait";
+C8O.util.batchBoundedWait = function (waitMs, requestOverride) {
+  var out = { waitMs: Number(waitMs) || 0, cut: false };
+  try {
+    var request = requestOverride !== undefined ? requestOverride :
+      (typeof context !== "undefined" && context != null ? context.httpServletRequest : null);
+    var deadline = request != null ? request.getAttribute(C8O.util.BATCH_DEADLINE_ATTRIBUTE) : null;
+    if (deadline != null && String(deadline).length) {
+      var left = Number(String(deadline)) - Number(java.lang.System.currentTimeMillis());
+      if (!isNaN(left) && left < out.waitMs) {
+        out.waitMs = Math.max(1000, left);
+        out.cut = true;
+      }
+    }
+  } catch (_noDeadline) {}
+  return out;
+};
+
 C8O.util.STUDIO_UI_WAIT_MS = 10000;
 C8O.util.STUDIO_UI_RECHECK_MS = 1500;
 C8O.util.STUDIO_UI_FROZEN_KEEP_MS = 60000;

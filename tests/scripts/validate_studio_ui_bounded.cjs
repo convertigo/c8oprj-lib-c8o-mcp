@@ -255,7 +255,7 @@ test('withStudioLock waits for a save still running in the rest of its wait, the
   assert.equal(dbo.studioLock().holds, 0);
   const src = read('js/databaseobject_studio.js');
   assert.match(src, /return C8O\.dbo\._refreshStudioTreeByQName\(targetQName, errors\);\n\s+\}, "a Studio tree refresh of " \+ targetQName, \{ awaitSaves: false \}\);/);
-  assert.match(src, /var saving = null;\n\s+try \{\n\s+saving = C8O\.dbo\.awaitPendingSaves\(null, STUDIO_LOCK_WAIT_MS - \(Number\(java\.lang\.System\.currentTimeMillis\(\)\) - lockAskedAt\)\);/);
+  assert.match(src, /var saving = null;\n\s+try \{\n\s+saving = C8O\.dbo\.awaitPendingSaves\(null, lockWait\.waitMs - \(Number\(java\.lang\.System\.currentTimeMillis\(\)\) - lockAskedAt\)\);/);
   assert.match(src, /if \(saving\) \{\n\s+lock\.unlock\(\);/, 'the lock is given back before the refusal');
   assert.match(src, /has been running for " \+ Math\.round\(saving\.runningMs \/ 1000\) \+\n\s+" s and has not ended: this call waited and changed nothing\./);
 });
