@@ -32,8 +32,8 @@ responseTimeout: 300
         return { code: "server_call_interrupted", message: "The MCP call was interrupted on the server because its HTTP session ended during execution. Retry the same call once with identical arguments before trying anything else.", details: err.message || "", context: err.context || "", exception: err.exception || "", attr: err.attr || {} };
       }
       // A tool script error arrives wrapped in the generic engine message; lift the message of the script.
-      var scriptError = /A Javascript error has occured: (?:Error: )?([\s\S]*?)(?: \([^()]*#\d+\))?\s*$/.exec(String(err.details || ""));
-      var message = scriptError && scriptError[1] ? scriptError[1].trim() : (err.message || "Tool call failed");
+      var scriptMessage = scriptErrorMessage(err.details);
+      var message = scriptMessage || (err.message || "Tool call failed");
       var lifted = { code: err.code || "", message: message, details: err.details || "", context: err.context || "", exception: err.exception || "", attr: err.attr || {} };
       // A QName not found with a single candidate of the kind asked: the QName to use (js/mcp_repeated_failures.js).
       try {
@@ -43,6 +43,20 @@ responseTimeout: 300
         }
       } catch (_ignoreUse) {}
       return lifted;
+    }
+    // The message of a script error in the three shapes of the engine (Step.evaluate), as C8O.requestableFailure.scriptError
+    // reads them (kept inline: this runs before any include): a thrown error ("A Javascript error has occured: Error: <m>"),
+    // a runtime error ("A Javascript runtime error has occured at line <n>, column <c>: TypeError: <m> (<src>#<n>) \n<code>")
+    // and an evaluation error ("A Javascript evaluation error has occured: <m>"). Only the thrown one was read: a TypeError
+    // in a tool step answered "An exception occured while executing step" (feedback group 7c29eb4a).
+    function scriptErrorMessage(details) {
+      var detailsText = String(details || "");
+      var thrown = /A Javascript error has occured: (?:Error: )?([\s\S]*?)(?: \([^()]*#\d+\))?\s*$/.exec(detailsText);
+      if (thrown && thrown[1] && thrown[1].trim()) {
+        return thrown[1].trim();
+      }
+      var other = /A Javascript (?:runtime |evaluation )?error has occured(?: at line \d+, column \d+)?: (?:Error: |JavaException: )?([^\n]*?)(?: \([^()\n]*#\d+\))?[ \t]*(?:\r?\n[\s\S]*)?$/.exec(detailsText);
+      return other && other[1] && other[1].trim() ? other[1].trim() : "";
     }
     function formatToolErrorText(err, repeatNote) {
       return JSON.stringify(formatToolErrorObject(err, repeatNote));

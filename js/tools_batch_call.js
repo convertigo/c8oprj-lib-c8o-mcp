@@ -965,11 +965,18 @@ if (typeof C8O.editProfile === "undefined") {
         return payload.error;
       }
       // A script error in the callee arrives as the engine's generic "An exception occured while
-      // executing step"; the real message is in details.
+      // executing step"; the real message is in details, in one of the three shapes of the engine
+      // (a thrown error, a runtime error such as a TypeError, an evaluation error).
       var details = payload.error.details ? String(payload.error.details) : "";
-      var scriptError = /A Javascript error has occured: (?:Error: )?([\s\S]*?)(?: \([^()]*#\d+\))?\s*$/.exec(details);
-      if (scriptError && scriptError[1]) {
-        return scriptError[1].trim();
+      var scriptError = null;
+      try {
+        if (typeof C8O.requestableFailure === "undefined" || typeof C8O.requestableFailure.scriptError !== "function") {
+          include("js/requestable_failure.js");
+        }
+        scriptError = C8O.requestableFailure.scriptError(details);
+      } catch (_ignoreScriptError) {}
+      if (scriptError && scriptError.message) {
+        return scriptError.message;
       }
       if (payload.error.message) {
         return String(payload.error.message) + (details.length ? ": " + details.split("\n")[0] : "");
