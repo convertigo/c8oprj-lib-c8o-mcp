@@ -829,6 +829,59 @@ test("the configuration file gives the endpoint, the token file, the project and
   assert.deepEqual(q.rpc.params.arguments, { project: "Autre" });
 });
 
+test("no fallback to a shared configuration file when C8O_CONFIG is set or the token comes from the host", async () => {
+  // ~/.c8o.json (like /c8o/c8o.json, C:\c8o\c8o.json on Windows) names another server: it must never get the token
+  const other = `http://127.0.0.1:${port}/other/api/mcp`;
+  fs.writeFileSync(path.join(home, ".c8o.json"), JSON.stringify({ url: other }));
+  state.tools["project-source-sync"] = () => ok({ ...RELOADED, warnings: [] });
+  const dir = tmp("config");
+  const missing = path.join(dir, "missing.json");
+  const broken = path.join(dir, "broken.json");
+  fs.writeFileSync(broken, "{\"url\": ");
+  const notObject = path.join(dir, "list.json");
+  fs.writeFileSync(notObject, "[]");
+  for (const [config, why] of [[missing, /ENOENT/], [broken, /JSON|Unexpected/], [notObject, /not a JSON object/]]) {
+    for (const env of [{ C8O_URL: "", C8O_CONFIG: config }, { C8O_URL: "", C8O_CONFIG: config, CONVERTIGO_MCP_TOKEN: undefined }]) {
+      reset();
+      state.tools["project-source-sync"] = () => ok({ ...RELOADED, warnings: [] });
+      const r = await run(["sync"], { env });
+      assert.equal(r.code, 2, r.stdout);
+      assert.match(r.stderr, new RegExp("^c8o: C8O_CONFIG names " + config.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")));
+      assert.match(r.stderr, why);
+      assert.equal(state.requests.length, 0);
+    }
+  }
+  // the host's token without C8O_CONFIG nor C8O_URL: stop, rather than read ~/.c8o.json
+  reset();
+  const host = await run(["sync"], { env: { C8O_URL: "" } });
+  assert.equal(host.code, 2, host.stdout);
+  assert.match(host.stderr, /^c8o: No endpoint: set C8O_URL, or C8O_CONFIG to a file with a url\. The host's token \(CONVERTIGO_MCP_TOKEN\) goes nowhere else/);
+  assert.doesNotMatch(host.stderr, new RegExp(TOKEN));
+  assert.equal(state.requests.length, 0);
+  // the host's token and C8O_URL: nothing of ~/.c8o.json is taken (project, headers)
+  fs.writeFileSync(path.join(home, ".c8o.json"), JSON.stringify({ url: other, project: "Autre", headers: { "X-Shared": "1" } }));
+  reset();
+  state.tools["project-source-sync"] = () => ok({ ...RELOADED, warnings: [] });
+  const withUrl = await run(["sync"], { cwd: root, env: { C8O_CONFIG: undefined } });
+  assert.notEqual(withUrl.code, 0, "no project: the one of ~/.c8o.json is not taken");
+  assert.equal(state.requests.filter(q => q.path !== "/convertigo/api/mcp" || q.headers["x-shared"]).length, 0);
+  // c8o version shows the error of the file C8O_CONFIG names, after its own version
+  const version = await run(["version"], { env: { C8O_URL: "", C8O_CONFIG: missing } });
+  assert.equal(version.code, 2);
+  assert.match(version.stderr, /^c8o: C8O_CONFIG names /);
+  // without a host token, a hand-run c8o still reads ~/.c8o.json (where no /c8o/c8o.json is read first)
+  if (fs.existsSync("/c8o/c8o.json")) return;
+  reset();
+  state.tools["project-source-sync"] = () => ok({ ...RELOADED, warnings: [] });
+  const tokenFile = path.join(dir, "token");
+  fs.writeFileSync(tokenFile, TOKEN + "\n");
+  fs.writeFileSync(path.join(home, ".c8o.json"), JSON.stringify({ url: `http://127.0.0.1:${port}/convertigo/api/mcp`, tokenFile }));
+  const hand = await run(["sync"], { env: { C8O_URL: "", CONVERTIGO_MCP_TOKEN: undefined } });
+  assert.equal(hand.code, 0, hand.stderr);
+  assert.equal(state.requests.at(-1).path, "/convertigo/api/mcp");
+  assert.equal(state.requests.at(-1).headers.authorization, "Bearer " + TOKEN);
+});
+
 test("skill prints the skill the engine renders, or installs it in a skills folder", async () => {
   const SKILL_TEXT = "---\nname: convertigo-legacy-cli\ndescription: Edit a legacy project as files with c8o.\n---\n\n# Convertigo legacy projects with c8o\n";
   state.rpc["resources/read"] = params => params.uri === "convertigo://skills/convertigo-legacy-cli"

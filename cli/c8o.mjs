@@ -99,16 +99,37 @@ class Protocol extends Error {}
 
 const CONFIG_FILES = "a configuration file (C8O_CONFIG, /c8o/c8o.json or ~/.c8o.json)";
 
-function config() {
-  const files = [process.env.C8O_CONFIG, "/c8o/c8o.json", join(homedir(), ".c8o.json")].filter(Boolean);
-  let cfg = {};
-  for (const f of files) {
-    try { cfg = JSON.parse(readFileSync(f, "utf8")); break; } catch { /* next */ }
+// The configuration file. A file named by C8O_CONFIG is the only one read: if it cannot be read, c8o stops. A token
+// given by the host (CONVERTIGO_MCP_TOKEN) goes only where the host says, C8O_URL or the file of C8O_CONFIG: the shared
+// files could send it to another server. /c8o/c8o.json (a container's) is not read on Windows, where it is
+// C:\c8o\c8o.json, a file any local user can create.
+function configFile(hostToken) {
+  const named = process.env.C8O_CONFIG;
+  if (named) {
+    let cfg;
+    try { cfg = JSON.parse(readFileSync(named, "utf8")); } catch (e) {
+      throw new Usage("C8O_CONFIG names " + named + ", which cannot be read (" + (e.code || e.message) + "). Fix the file or the variable: c8o reads no other configuration file.");
+    }
+    if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) throw new Usage("C8O_CONFIG names " + named + ", which is not a JSON object.");
+    return cfg;
   }
-  const url = process.env.C8O_URL || cfg.url;
-  if (!url) throw new Usage("No endpoint: set C8O_URL or write " + CONFIG_FILES + " {\"url\": \".../convertigo/api/mcp\", \"project\": ...}.");
+  if (hostToken) return {};
+  for (const f of [...(process.platform === "win32" ? [] : ["/c8o/c8o.json"]), join(homedir(), ".c8o.json")]) {
+    try {
+      const cfg = JSON.parse(readFileSync(f, "utf8"));
+      if (cfg && typeof cfg === "object" && !Array.isArray(cfg)) return cfg;
+    } catch { /* next */ }
+  }
+  return {};
+}
+
+function config() {
   // the token of the host (Tigo: CONVERTIGO_MCP_TOKEN, renewed with the process), then the file of the configuration
   let token = (process.env.CONVERTIGO_MCP_TOKEN || "").trim();
+  const cfg = configFile(token);
+  const url = process.env.C8O_URL || cfg.url;
+  if (!url && token) throw new Usage("No endpoint: set C8O_URL, or C8O_CONFIG to a file with a url. The host's token (CONVERTIGO_MCP_TOKEN) goes nowhere else: /c8o/c8o.json and ~/.c8o.json are not read.");
+  if (!url) throw new Usage("No endpoint: set C8O_URL or write " + CONFIG_FILES + " {\"url\": \".../convertigo/api/mcp\", \"project\": ...}.");
   const tokenFile = process.env.C8O_TOKEN_FILE || cfg.tokenFile;
   if (!token && tokenFile) token = readFileSync(tokenFile, "utf8").trim();
   // the projects' own HTTP endpoint (c8o call): configured, or next to the MCP endpoint (.../api/mcp -> .../projects)
@@ -708,7 +729,8 @@ async function main(argv) {
   if (cmd === "version") {
     emit(process.stdout, VERSION);
     let cfg;
-    try { cfg = config(); } catch (e) { if (e instanceof Usage) return 0; throw e; }  // no endpoint: the CLI alone
+    // no endpoint: the CLI alone; a file named by C8O_CONFIG that cannot be read is an error of the host
+    try { cfg = config(); } catch (e) { if (e instanceof Usage && !process.env.C8O_CONFIG) return 0; throw e; }
     secret = cfg.token;  // masked before the first call: an engine error may quote what it received
     const init = await rpc(cfg, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "c8o", version: VERSION } });
     const info = init.result?.serverInfo;
