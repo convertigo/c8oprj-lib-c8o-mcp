@@ -149,6 +149,13 @@ C8O.setupVibe = C8O.setupVibe || {};
     return C8O.setupCommon.buildSkillMarkdown("vibe", mcpUrl);
   }
 
+  // The Playwright server of a Vibe home (named "playwright" by the Agent Bridge, which declares it; this setup does
+  // not): its tools by their names, without a tool search, in the shapes of Playwright MCP 0.0.86
+  // (tests/fixtures/playwright/playwright-mcp-0.0.86-tools.json). The Agent Bridge writes this same line in the home of
+  // an older version and its own sections do not repeat it: one copy per home. Its lead-in names neither browser-verify
+  // nor the verifier sub-agent, which some edit profiles do not offer.
+  var PLAYWRIGHT_TOOLS_RULE = "- When this home has the `playwright` MCP server and you call Playwright yourself, in `run_typescript`, call the Playwright tools by their exact names, without any tool search: `tools.mcp_playwright.browser_navigate({ url })`, `tools.mcp_playwright.browser_snapshot({})`, `tools.mcp_playwright.browser_evaluate({ function: \"() => ...\" })`, `tools.mcp_playwright.browser_take_screenshot({ filename: \"<name>.png\", scale: \"css\" })`, `tools.mcp_playwright.browser_click({ element, target })` and `tools.mcp_playwright.browser_type({ element, target, text })` with the snapshot ref in `target` (never `ref`), `tools.mcp_playwright.browser_fill_form({ fields: [{ name, type: \"textbox\", target, value }] })` for several fields. `run_typescript` refuses `setTimeout` with a delay: to wait, call `tools.mcp_playwright.browser_wait_for({ text, time: 20 })` (`time`: the most seconds to wait, at most 30).";
+
   function buildAgentsMarkdown(mcpUrl) {
     return [
       "# Convertigo Vibe Workspace",
@@ -160,6 +167,7 @@ C8O.setupVibe = C8O.setupVibe || {};
       "- Keep benchmark runs isolated. Do not rely on global skills or Codex setup state.",
       "- Provide model credentials through the process environment, for example `MISTRAL_API_KEY`; do not copy secrets into this isolated home.",
       "- Do not edit generated Convertigo artifacts; mutate source objects through MCP tools.",
+      PLAYWRIGHT_TOOLS_RULE,
       ""
     ].join("\n");
   }

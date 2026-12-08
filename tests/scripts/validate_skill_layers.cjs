@@ -237,6 +237,69 @@ assert.strictEqual(
   "Claude and Vibe do not share the same common skill body"
 );
 
+// 6. The AGENTS.md of a Vibe home gives the Playwright tools by their names, for a call of the agent's own, and every
+//    call it writes out fits the tools/list of Playwright MCP 0.0.86: Vibe checks the arguments of a call against that
+//    schema.
+const vibeAgents = sandbox.C8O.setupVibe._test.buildAgentsMarkdown(mcpUrl);
+const playwrightRule = vibeAgents.split("\n").find((line) => line.includes("you call Playwright yourself"));
+assert.ok(playwrightRule, "The Vibe AGENTS.md does not carry the Playwright rule:\n" + vibeAgents);
+for (const part of [
+  "- When this home has the `playwright` MCP server and you call Playwright yourself, in `run_typescript`, call the Playwright tools by their exact names, without any tool search:",
+  "with the snapshot ref in `target` (never `ref`)",
+  "`run_typescript` refuses `setTimeout` with a delay: to wait, call `tools.mcp_playwright.browser_wait_for(",
+  "(`time`: the most seconds to wait, at most 30)."
+]) {
+  assert.ok(playwrightRule.includes(part), "The Playwright rule lost: " + part);
+}
+// the same line as the Agent Bridge writes for an older version: a lead-in for every edit profile, which names no tool
+// that one of them hides
+assert.doesNotMatch(playwrightRule, /browser-verify|sub-agent/, "The Playwright rule names a tool an edit profile hides");
+// byte for byte the line of the Agent Bridge (vibeStudioPlaywrightRule), whose test checks the same SHA-256
+assert.strictEqual(require("node:crypto").createHash("sha256").update(playwrightRule).digest("hex"),
+  "2e475faaf704035eae3b438f18e1cd950df1dd6dae692a0d1c3df85e8b6bd004", "The Playwright rule is no longer the Agent Bridge's line");
+const playwrightSchemas = Object.fromEntries(
+  JSON.parse(read("tests/fixtures/playwright/playwright-mcp-0.0.86-tools.json")).tools.map((tool) => [tool.name, tool.inputSchema])
+);
+function fitsSchema(schema, value, where) {
+  for (const key of Object.keys(value)) {
+    assert.ok(schema.properties && key in schema.properties, where + ": unknown key " + key);
+  }
+  for (const key of schema.required || []) {
+    assert.ok(key in value, where + ": missing " + key);
+  }
+  for (const [key, item] of Object.entries(value)) {
+    const property = schema.properties[key];
+    fitsValue(property, item, where + "." + key);
+  }
+}
+function fitsValue(schema, item, where) {
+  const type = Array.isArray(item) ? "array" : typeof item;
+  if (schema.type) {
+    assert.strictEqual(type, schema.type === "integer" ? "number" : schema.type, where + ": " + type + " instead of " + schema.type);
+  }
+  if (schema.enum) {
+    assert.ok(schema.enum.includes(item), where + ": " + item + " not in " + schema.enum.join("|"));
+  }
+  if (type === "array" && schema.items) {
+    item.forEach((element, index) => fitsValue(schema.items, element, where + "[" + index + "]"));
+  }
+  if (type === "object" && item !== null && schema.properties) {
+    fitsSchema(schema, item, where);
+  }
+}
+const playwrightCalls = [...playwrightRule.matchAll(/`tools\.mcp_playwright\.(browser_\w+)\((\{.*?\})\)`/g)];
+assert.strictEqual(playwrightCalls.length, 8, "Playwright calls written out by the rule: " + playwrightCalls.length);
+// every call is written out with its arguments, and every tool the rule names is one of Playwright MCP 0.0.86
+assert.strictEqual((playwrightRule.match(/tools\.mcp_playwright\./g) || []).length, playwrightCalls.length, "A Playwright call of the rule has no literal arguments");
+for (const [named] of playwrightRule.matchAll(/\bbrowser_\w+/g)) {
+  assert.ok(playwrightSchemas[named], named + " is not a tool of Playwright MCP 0.0.86");
+}
+for (const [, name, literal] of playwrightCalls) {
+  assert.ok(playwrightSchemas[name], name + " is not a tool of Playwright MCP 0.0.86");
+  const value = vm.runInNewContext("(" + literal + ")", { url: "u", element: "e", target: "t", text: "x", name: "n", value: "v" });
+  fitsSchema(playwrightSchemas[name], value, name);
+}
+
 console.log(JSON.stringify({
   status: "ok",
   validated: "skill-layers",
