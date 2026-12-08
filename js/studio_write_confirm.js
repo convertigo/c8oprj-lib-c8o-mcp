@@ -71,6 +71,8 @@ C8O.studioWriteConfirm = C8O.studioWriteConfirm || {};
     tools_nocode_app_create: "nocode-app-create",
     tools_nocode_baserow_schema_apply: "nocode-baserow-schema-apply",
     tools_nocode_baserow_rows_delete: "nocode-baserow-rows-delete",
+    // a named version in the version history of an application: a write, never on a card (UNCONFIRMED_WRITES)
+    tools_nocode_form_version_create: "nocode-form-version-create",
     tools_nocode_workflow_create: "nocode-workflow-create",
     tools_nocode_workflow_update: "nocode-workflow-update",
     tools_nocode_workflow_form_create: "nocode-workflow-form-create",
@@ -79,6 +81,13 @@ C8O.studioWriteConfirm = C8O.studioWriteConfirm || {};
     tools_workflow_draft_create: "workflow-draft-create",
     tools_workflow_draft_put: "workflow-draft-put",
     tools_workflow_publish: "workflow-publish"
+  };
+
+  // Writes refused in read-only mode that never wait for a card in confirm mode: a named version of an application (usage
+  // feedback 07/12) adds a version to its history and changes nothing of the application; the user chose that
+  // "Confirmer avant de modifier" does not hold it (08/12). "Lecture seule" refuses it as every write.
+  api.UNCONFIRMED_WRITES = {
+    tools_nocode_form_version_create: true
   };
 
   // The tools that change nothing in a project or in the Studio. requestable-execute and crud-proof may change an
@@ -461,6 +470,9 @@ C8O.studioWriteConfirm = C8O.studioWriteConfirm || {};
     var mode = api.mode(store);
     if (mode === "off" && !conversationId.length) {
       return null;
+    }
+    if (api.UNCONFIRMED_WRITES[sequence] === true) {
+      return mode === "readonly" ? refused(tool, "read_only", null) : null;
     }
     // A constructor the user allowed builds in its project: its own calls name its run, live, of this conversation.
     var runId = trimmed(who && who.subagentRun);

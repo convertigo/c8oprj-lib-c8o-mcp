@@ -164,8 +164,13 @@ test('every write tool accepts the answers of read-only, of a refused card, of t
     const answers = [];
     assert.ok(studio.writesOf(sequence, argsOf(sequence)).length, sequence + ': the test arguments are a write');
     answers.push(['read-only', plain(studioWorld('readonly').run(sequence, argsOf(sequence)))]);
-    answers.push(['refused by the user', plain(studioWorld('confirm', refuseCard).run(sequence, argsOf(sequence)))]);
-    answers.push(['awaiting confirmation', plain(studioWorld('confirm').run(sequence, argsOf(sequence)))]);
+    if (studio.UNCONFIRMED_WRITES[sequence] === true) {
+      // refused in read-only mode only, never on a card (a named version of an application)
+      assert.equal(studioWorld('confirm').run(sequence, argsOf(sequence)), null, sequence + ': never on a card');
+    } else {
+      answers.push(['refused by the user', plain(studioWorld('confirm', refuseCard).run(sequence, argsOf(sequence)))]);
+      answers.push(['awaiting confirmation', plain(studioWorld('confirm').run(sequence, argsOf(sequence)))]);
+    }
     fallbacks.forEach((answer, i) => answers.push(['router fallback ' + i, answer]));
     for (const [kind, answer] of answers) {
       assert.ok(answer && answer.saved === false, `${sequence} ${kind}: a held answer`);

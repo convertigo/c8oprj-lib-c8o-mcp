@@ -344,3 +344,23 @@ test('the router holds the calls of the managed tokens only, after the No Code h
   assert.match(router.substring(hook), /callSequence = "nocode_write_held";/);
   assert.match(router.substring(hook), /studioMode !== "off" && studioWrite/, 'a failure never lets a write through while the choice is on');
 });
+
+// A named version of an application (usage feedback 07/12) is a write: "Lecture seule" refuses it as every write; the
+// user chose (08/12) that "Confirmer avant de modifier" does not hold it, the application not changing.
+test('a named version is refused in read-only mode and never waits for a card', () => {
+  const version = { id: '1796740690089', name: 'Before the new menu' };
+  assert.equal(api.WRITE_TOOLS.tools_nocode_form_version_create, 'nocode-form-version-create');
+  assert.notEqual(api.READ_TOOLS.tools_nocode_form_version_create, true);
+  assert.equal(nocode.WRITE_TOOLS.tools_nocode_form_version_create, undefined, 'the No Code confirmation does not hold it');
+  const readonly = world({ mode: 'readonly' });
+  const refused = plain(readonly.run('tools_nocode_form_version_create', version));
+  assert.equal(refused.status, 'refused');
+  assert.equal(refused.reason, 'read_only');
+  assert.equal(refused.tool, 'nocode-form-version-create');
+  assert.equal(readonly.server.has('lib_ConvertigoAssistant.hostRequests'), false, 'no card');
+  const confirm = world({ mode: 'confirm' });
+  assert.equal(confirm.run('tools_nocode_form_version_create', version), null);
+  assert.equal(confirm.clock.slept, 0);
+  assert.equal(confirm.server.has('lib_ConvertigoAssistant.hostRequests'), false, 'no card');
+  assert.equal(world({ mode: 'off' }).run('tools_nocode_form_version_create', version), null);
+});

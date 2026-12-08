@@ -159,6 +159,7 @@ test('an out-of-date installed No Code skill is told once per session, on a No C
   assert.equal(call('nocode-form-edit', old), '', 'once per session');
   assert.equal(call('nocode_baserow_rows_delete', old), '', 'the same session, another write');
   assert.match(call('nocode-form-create', old, 'conversation:two'), /out of date/, 'another session is told');
+  assert.match(call('nocode-form-version-create', old, 'conversation:five'), /out of date/, 'a named version is a write');
   assert.equal(call('nocode-form-edit', '2026-09-18.skill-layers.aaaaaaaaaaaaaaaa', 'conversation:three'), '', 'the same version');
   assert.equal(call('nocode-form-edit', '', 'conversation:four'), '', 'a client that sends no version is not told');
   assert.equal(call('databaseobject-tree-apply', old), null, 'not a No Code tool: the guarded warning stays');

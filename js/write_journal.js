@@ -716,6 +716,8 @@ if (typeof C8O === "undefined") {
     tools_batch_call: nothing,
     // a save or a reload changes no object, the production build writes generated files only
     tools_project_save: nothing,
+    // a named version of an application: a version added to its history, the application does not change
+    tools_nocode_form_version_create: nothing,
     tools_project_reload: nothing,
     tools_mobile_builder_build: nothing,
     // a verifier report is a proof; the writes of a constructor go through this MCP under the conversation of the caller

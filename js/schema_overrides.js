@@ -1827,6 +1827,27 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     });
   }
 
+  function nocodeFormVersionCreateInputSchema() {
+    return {
+      type: "object",
+      properties: {
+        project: nocodeFormsProjectProperty(),
+        id: {
+          type: "string",
+          description: "Draft form document id of the application from the current No Code context (nocode-form-list, nocode-form-get), without the published_ prefix."
+        },
+        name: {
+          type: "string",
+          maxLength: 120,
+          description: "Name of the version, as the user sees it in the version history of No Code Studio: what it keeps, for example \"Before the new menu\" (120 characters at most)."
+        },
+        token: nocodeFormsTokenProperty()
+      },
+      required: ["id", "name"],
+      additionalProperties: false
+    };
+  }
+
   function nocodeFormPublishInputSchema() {
     return {
       type: "object",
@@ -3611,6 +3632,9 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     if (seq === "tools_nocode_form_publish") {
       return nocodeFormPublishInputSchema();
     }
+    if (seq === "tools_nocode_form_version_create") {
+      return nocodeFormVersionCreateInputSchema();
+    }
     if (seq.indexOf("tools_workflow_") === 0 && workflowInputSchema(seq)) {
       return workflowInputSchema(seq);
     }
@@ -3954,6 +3978,8 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     tools_nocode_app_create: true,
     tools_nocode_baserow_schema_apply: true,
     tools_nocode_baserow_rows_delete: true,
+    // refused in read-only mode only (C8O.studioWriteConfirm.UNCONFIRMED_WRITES)
+    tools_nocode_form_version_create: true,
     tools_nocode_workflow_create: true,
     tools_nocode_workflow_update: true,
     tools_nocode_workflow_form_create: true,

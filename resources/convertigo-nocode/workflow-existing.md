@@ -19,6 +19,7 @@ Read it before reading or changing an existing form, or listing or changing Base
    - An edit answers the warnings it brought and those of the components, flows and pages it changed; `validation.otherWarnings` counts the others by code. The same warning on many components is answered once with `count` and `on` (the components).
    - Keep edits minimal and no-code-semantic; do not patch internal generated details that the no-code contract or semantic edit tool does not expose.
    - New or changed Baserow connections in an edit receive saved form/component identities automatically. Existing connection owners are preserved; do not invent or replace owner identities. A `conflict` means the form changed since read: read it again, reconsider the minimal edit, and retry only if it is still appropriate.
+   - A named version (a save point the user restores, e.g. before and after a batch of changes): only when the user asks, `nocode-form-version-create` `{id, name}`. The application does not change; tell the user its name and where it is (the editor: the application's name, Version history).
    - Adding a page inherits the adjacent page's navigation unless `navigationMode` is explicit. Keep custom navigation custom and supply the entry/return button flows for a new task page.
 5. For Baserow no-code catalog discovery:
    - Use `nocode-baserow-catalog-list` when the user asks to list or discover available No Code Baserow workspaces, bases, or tables for the current No Code user.

@@ -1,0 +1,42 @@
+accessibility: Private
+comment: |
+  Create a named version of a No Code application
+  Makes a version of a No Code application in its version history through C8Oforms.APIV2_CreateApplicationVersion, as the Create a version button of the No Code Studio version history does (C8Oforms 2.2 and later): the application as it is saved now, with the name given, kept until the application is deleted, that the user restores or downloads from that history. The application itself does not change. Use it when the user asks for a version, a save point or a backup, for example before and after a batch of changes. C8Oforms makes a version only for the owner or an editor of the application. Answers the version (id, name, createdAt).
+responseTimeout: 120
+↓Run [steps.SimpleStep-1817100000001]: 
+  expression: |
+    'include("js/nocode_forms.js");
+    include("js/nocode_form_version.js");
+    try {
+      result = C8O.nocodeFormVersion.create(id, name, { project: project, token: C8O.nocodeForms.callerToken({ token: token }) });
+    } catch (e) {
+      result = { status: "error", created: false, error: { code: "version_create_failed", message: "Unable to make the version through the No Code API: " + (e && e.message ? e.message : e) } };
+    }'
+↓result [steps.JsonToXmlStep-1817100000002]: 
+  jsonObject: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: JS
+        - →→: result
+  key: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: PLAIN
+        - →→: result
+↓project [variables.RequestableVariable-1817100000003]: 
+  comment: C8Oforms project name. Defaults to C8Oforms.
+  description: C8Oforms project name. Defaults to C8Oforms.
+  value: C8Oforms
+↓id [variables.RequestableVariable-1817100000004]: 
+  comment: Draft form document id of the application, without the published_ prefix.
+  description: Draft form document id of the application, without the published_ prefix.
+  required: true
+↓name [variables.RequestableVariable-1817100000005]: 
+  comment: Name of the version, as the user sees it in the version history (120 characters at most).
+  description: Name of the version, as the user sees it in the version history (120 characters at most).
+  required: true
+↓token [variables.RequestableVariable-1817100000006]: 
+  comment: No Code Studio bearer token used to authenticate the C8Oforms API calls.
+  description: No Code Studio bearer token used to authenticate the C8Oforms API calls.

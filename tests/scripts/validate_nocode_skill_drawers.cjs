@@ -66,7 +66,10 @@ const DRAWER_BUDGET = 12000;
 // told « page_test » and « reset_fields »).
 // Then a renamed field followed by the lookups of other tables and the fields in error saved again (usage feedback 07/12,
 // workflow-existing.md step 6).
-const SKILL_TEXT_SHA256 = '51de8420113d48090e81d32735419123d9d798727b7b7bab34a165492d4ced2d';
+// Then a named version of an application (usage feedback 07/12): nocode-form-version-create allowed in SKILL.md, used only
+// when the user asks (workflow-existing.md step 4), never waiting for a confirmation. The line saying to call the tools
+// normally, said by the lines around it, removed to stay within the budget of SKILL.md.
+const SKILL_TEXT_SHA256 = 'd7c79f7c7194b095618902c67cb600ad30d7cce09ecb57d48c629fefa90b67ad';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);
