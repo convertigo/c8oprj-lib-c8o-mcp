@@ -205,6 +205,30 @@ function treeApplyIsNgxCustomAction(node) {
   return className === "uicustomaction" || /(?:^|[.#])uicustomaction$/.test(className);
 }
 
+function treeApplyIsNgxCallSequenceAction(node) {
+  var className = asTrimmed(node && node.className).toLowerCase();
+  return /(?:^|[.#])callsequence(?:action)?$/.test(className);
+}
+
+// A plain requestable written as the Studio QName of the sequence, "Bonjour.sq:Bonjour": {written, runtime:
+// "Bonjour.Bonjour", name: "sq:Bonjour"}, or null for any other value (a script or source binding included).
+function treeApplyCallQName(value) {
+  var text;
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    var mode = asTrimmed(value.mode).toLowerCase();
+    if (mode.length && mode !== "plain") {
+      return null;
+    }
+    text = asTrimmed(value.value);
+  } else if (treeApplyIsText(value)) {
+    text = asTrimmed(value).replace(/^plain:/i, "");
+  } else {
+    return null;
+  }
+  var qname = /^([A-Za-z_][\w-]*)\.((?:sq|cn):.*)$/.exec(text);
+  return qname ? { written: text, runtime: text.replace(/(^|\.)(?:sq|cn|tr):/g, "$1"), name: qname[2] } : null;
+}
+
 function treeApplyIsNgxPageEvent(node) {
   var className = asTrimmed(node && node.className).toLowerCase();
   return className === "uipageevent" || /(?:^|[.#])uipageevent$/.test(className);
@@ -274,6 +298,15 @@ function validateTreeApplyIdentifiers(node, path) {
     }
     if (/\bthis\.c8o\.page\.detectChanges\s*\(/.test(actionCode)) {
       treeApplyInputErrors.push(path + ".properties.actionValue must use page.ref.detectChanges(), not this.c8o.page.detectChanges(). The latter is not a supported NGX custom-action page context.");
+    }
+  }
+  if (treeApplyIsNgxCallSequenceAction(node)) {
+    // passage A-legacy, 04/12: a button whose call never answered, written "Bonjour.sq:Bonjour"
+    var callQName = treeApplyCallQName(treeApplyPropertyValue(node.properties, "requestable"));
+    if (callQName) {
+      treeApplyInputErrors.push(path + ".properties.requestable must name the sequence as the app calls it, <project>.<sequence>: write " +
+        callQName.runtime + ", not its Studio QName " + callQName.written + " (the app would ask for a sequence named " + callQName.name +
+        ", which does not exist).");
     }
   }
   if (treeApplyIsNgxPageEvent(node)) {

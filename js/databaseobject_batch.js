@@ -309,6 +309,12 @@ include("js/sql_dialect.js");
     warnNode(dbo, node, report);
     return report.warnings;
   };
+  // Warnings a write of these properties gives on one object (tests).
+  C8O.dbo.batchHttpPathWarnings = function (dbo, names) {
+    var report = { warnings: [] };
+    warnHttpPath(dbo, names, report);
+    return report.warnings;
+  };
 
   function normalizeOnError(rawOnError, strict) {
     if (strict === true) {
@@ -1361,6 +1367,40 @@ include("js/sql_dialect.js");
     }
   }
 
+  // The URL of an HTTP transaction joins the root path of its connector and its sub path (js/http_path.js): a written
+  // subDir, or a written baseDir, that gives // is a warning (over HTTPS the request goes to another path). Any write
+  // of these properties: create, upsert or setProperties.
+  function warnHttpPath(dbo, names, report) {
+    var classOf = function (bean) {
+      try {
+        return bean ? String(bean.getClass().getName()).replace(/^com\.twinsoft\.convertigo\.beans\./, "") : "";
+      } catch (_noClass) {
+        return "";
+      }
+    };
+    var isConnector = function (bean) { return C8O.httpPath.CONNECTOR.test(classOf(bean)); };
+    var isTransaction = function (bean) { return C8O.httpPath.TRANSACTION.test(classOf(bean)); };
+    var pairs = [];
+    if (names.indexOf("subDir") !== -1 && isTransaction(dbo)) {
+      pairs.push([dbo.getParent(), dbo]);
+    } else if (names.indexOf("baseDir") !== -1 && isConnector(dbo)) {
+      var transactions = dbo.getTransactionsList();
+      for (var t = 0; t < transactions.size(); t++) {
+        pairs.push([dbo, transactions.get(t)]);
+      }
+    }
+    for (var p = 0; p < pairs.length; p++) {
+      var connector = pairs[p][0];
+      var transaction = pairs[p][1];
+      if (isConnector(connector) && isTransaction(transaction)) {
+        var message = C8O.httpPath.doubleSlash(safeQName(connector), connector.getBaseDir(), transaction.getSubDir());
+        if (message !== null) {
+          pushReportWarning(report, safeQName(transaction) + ": " + message);
+        }
+      }
+    }
+  }
+
   function warnQuotedSqlVariables(dbo, node, report) {
     var props = node && node.properties && typeof node.properties === "object" && !Array.isArray(node.properties) ? node.properties : null;
     var query = props ? (props.sqlQuery !== undefined ? props.sqlQuery : props.SqlQuery) : undefined;
@@ -1632,6 +1672,7 @@ include("js/sql_dialect.js");
         names: changedNames
       });
     }
+    warnHttpPath(dbo, changedNames, report);
 
     return { changed: applied.length > 0, names: changedNames, updated: applied.length };
   }

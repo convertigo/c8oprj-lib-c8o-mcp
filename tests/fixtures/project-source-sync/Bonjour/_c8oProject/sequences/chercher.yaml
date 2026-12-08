@@ -1,0 +1,18 @@
+comment: Valide le numero (1-10), interroge jsonplaceholder et renvoie nom et ville
+↓CallGetUser [steps.TransactionStep-1796331493065]: 
+  comment: Appelle la transaction getUser avec le numero saisi
+  sourceTransaction: Bonjour.jsonplaceholder.getUser
+  ↓numero [variables.StepVariable-1796331493067]: 
+    comment: Reprend la variable publique numero
+↓ExtractUser [steps.XMLCopyStep-1796331518537]: 
+  comment: Expose l'objet utilisateur (name, address.city) en sortie de sequence
+  sourceDefinition: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.common.XMLVector
+      - com.twinsoft.convertigo.beans.common.XMLVector: 
+        - java.lang.String: 
+          - ↑value: 1796331493065
+        - java.lang.String: 
+          - ↑value: ./document
+↓numero [variables.RequestableVariable-1796331452796]: 
+  comment: Numero saisi par l'utilisateur

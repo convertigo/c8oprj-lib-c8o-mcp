@@ -719,6 +719,7 @@ if (typeof C8O === "undefined") {
     // a named version of an application: a version added to its history, the application does not change
     tools_nocode_form_version_create: nothing,
     tools_project_reload: nothing,
+    tools_project_source_sync: nothing,
     tools_mobile_builder_build: nothing,
     // a verifier report is a proof; the writes of a constructor go through this MCP under the conversation of the caller
     tools_subagent_run: subagentRun,

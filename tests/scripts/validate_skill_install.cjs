@@ -336,7 +336,8 @@ test('the skill is served as resources: SKILL.md for any client and one URI per 
   const ctx = resources();
   const index = ctx.c8oLoadResourcesIndex();
   const skillUris = index.filter(e => /^convertigo:\/\/skills\//.test(e.uri)).map(e => e.uri);
-  assert.deepEqual(skillUris, ['convertigo://skills/convertigo-nocode', ...DRAWERS.map(d => 'convertigo://skills/convertigo-nocode/' + d)]);
+  // the skill of the c8o command (resources_index.json, yaml profile) comes first, then the No Code skill and its drawers
+  assert.deepEqual(skillUris, ['convertigo://skills/convertigo-legacy-cli', 'convertigo://skills/convertigo-nocode', ...DRAWERS.map(d => 'convertigo://skills/convertigo-nocode/' + d)]);
   const main = ctx.c8oReadResourceFile(ctx.c8oFindResourceByUri('convertigo://skills/convertigo-nocode'));
   assert.equal(main, install({ harness: 'generic', file: 'SKILL.md' }).content, 'the resource is the generic SKILL.md of skill-install');
   assert.match(main, new RegExp('Skill guidance version: `' + VERSION.replace(/\./g, '\\.') + '`'));

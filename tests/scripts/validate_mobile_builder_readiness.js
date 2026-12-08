@@ -103,6 +103,16 @@ assert.strictEqual(hasViewerReadyEvidence({}, {}, {
   appRootHydrated: true
 }, "http://localhost:4200"), true, "a hydrated app-root is sufficient for a visual app without text");
 
+// porte 3 (04/12): the progress of a rebuild, marked [Error] by the Studio log, in the entry that says it completed
+const rebuilt = "[Error] ❯ Building...\n✔ Building...\nInitial chunk files | Names | Raw size\nmain.js | main | 56.43 kB |\n"
+  + "Application bundle generation complete. [1.192 seconds]\nWatch mode enabled. Watching for file changes...";
+assert.strictEqual(isCompileErrorMessage(rebuilt, "", "error"), false, "a progress line is not a compile error");
+assert.strictEqual(isCompileErrorMessage("✘ [ERROR] TS2339: Property 'x' does not exist [plugin angular-compiler]", "", "error"), true);
+assert.strictEqual(isCompileErrorMessage("[Error] ❯ Building...\n✘ [ERROR] Could not resolve \"./x\"", "", "error"), true);
+assert.strictEqual(isCompileErrorMessage("[Error] Building module home failed", "", "error"), true, "only a bare progress line is ignored");
+assert.strictEqual(isCompileErrorMessage("[Error] ❯ Building...\r\n✔ Building...\r\n", "Application bundle generation complete.", "error"), false, "a Windows log, and an extra after the message");
+assert.strictEqual(isCompileErrorMessage("[Error] ❯ Building... src/app/home.ts:3:1 error", "", "error"), true, "a progress marker followed by text is still an error");
+
 assert.strictEqual(
   isCompileErrorMessage("", "NG5002: Parser Error: Unexpected token Intl [plugin angular-compiler]", "error"),
   true,

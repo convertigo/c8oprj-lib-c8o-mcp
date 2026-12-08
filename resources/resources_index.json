@@ -3671,6 +3671,7 @@
       "convertigo://guides/yaml-editing/references",
       "convertigo://guides/yaml-editing/sequence",
       "convertigo://guides/yaml-editing/ngx-page",
+      "convertigo://guides/yaml-editing/http-app",
       "convertigo://guides/yaml-editing/reload"
     ]
   },
@@ -3719,6 +3720,17 @@
     "parentUri": "convertigo://guides/yaml-editing"
   },
   {
+    "uri": "convertigo://guides/yaml-editing/http-app",
+    "name": "Convertigo YAML Editing — Call an HTTP API from a page",
+    "description": "Open for Call an HTTP API from a page: connector, sequence, input and button.",
+    "mimeType": "text/markdown",
+    "file": "guides/yaml-editing/http-app.md",
+    "guideId": "convertigo/yaml-editing/http-app",
+    "profile": "yaml",
+    "guidanceLevel": "drawer",
+    "parentUri": "convertigo://guides/yaml-editing"
+  },
+  {
     "uri": "convertigo://guides/yaml-editing/reload",
     "name": "Convertigo YAML Editing — Reload, read the errors and check",
     "description": "Open for Reload, read the errors and check.",
@@ -3728,6 +3740,16 @@
     "profile": "yaml",
     "guidanceLevel": "drawer",
     "parentUri": "convertigo://guides/yaml-editing"
+  },
+  {
+    "uri": "convertigo://skills/convertigo-legacy-cli",
+    "name": "Convertigo legacy CLI skill",
+    "title": "Convertigo legacy CLI skill (SKILL.md)",
+    "description": "The convertigo-legacy-cli skill of the c8o command: edit a legacy-format project as files, then check, sync, run and view it. c8o skill prints it or installs it.",
+    "mimeType": "text/markdown",
+    "file": "convertigo_legacy_cli_skill.md",
+    "profile": "yaml",
+    "legacyCliSkill": true
   },
   {
     "uri": "convertigo://guides/html-roundtrip",

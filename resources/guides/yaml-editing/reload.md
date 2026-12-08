@@ -1,7 +1,7 @@
 # Reload, read the errors and check
 
 Read when: Reload, read the errors and check. Summary: `convertigo://guides/yaml-editing`.
-Previous: `convertigo://guides/yaml-editing/ngx-page`.
+Previous: `convertigo://guides/yaml-editing/http-app`.
 
 ---
 

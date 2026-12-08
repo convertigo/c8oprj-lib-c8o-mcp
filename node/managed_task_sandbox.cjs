@@ -4,7 +4,15 @@ var fs = require('fs');
 var path = require('path');
 var cp = require('child_process');
 var SYSTEM_READ = ['/bin', '/sbin', '/lib', '/lib32', '/lib64', '/usr/bin', '/usr/sbin', '/usr/lib', '/usr/lib64', '/usr/share', '/etc/ssl/certs', '/etc/resolv.conf', '/etc/nsswitch.conf', '/etc/gai.conf', '/etc/localtime', '/dev', '/sys', '/proc/self', '/proc/thread-self', '/proc/cpuinfo', '/proc/meminfo', '/proc/stat', '/proc/uptime', '/proc/version'];
-var PINNED_VERSION = '3.1.0';
+// Reviewed runtime series: from 3.1.0 to 3.1.5 the CLI flags, the environment settings and the tool allow-list this policy
+// relies on are unchanged, and the tools 3.1.5 adds go through the allow-list. Another minor or major version
+// requires reviewing this policy again.
+var RUNTIME_SERIES = '3.1';
+var RUNTIME_VERSION_RANGE = RUNTIME_SERIES + '.x';
+function runtimeVersionAccepted(text) {
+  var found = /(?:^|\s)(\d+)\.(\d+)\.(\d+)(?=\s|$)/.exec(text || '');
+  return !!found && found[1] + '.' + found[2] === RUNTIME_SERIES;
+}
 function allowedTools(config) {
   if (!['Convertigo', 'convertigo-flow'].includes(config.server || 'Convertigo')) throw new Error('Unsupported managed task server');
   var names = [(config.server || 'Convertigo') + '_*', 'todo', 'skill'];
@@ -60,8 +68,8 @@ function prepare(config, home, deps) {
   var bin = confined ? helper : config.vibeBin;
   if (!confined) prefix = [];
   var version = exec(bin, prefix.concat(['--version']), {encoding: 'utf8', timeout: 10000, env: env, cwd: config.workdir, maxBuffer: 4096});
-  if (version.error || version.status !== 0 || !new RegExp('(?:^|\\s)' + PINNED_VERSION.replace(/\./g, '\\.') + '(?:\\s|$)').test(version.stdout || '')) throw new Error('Managed task runtime version must be ' + PINNED_VERSION);
+  if (version.error || version.status !== 0 || !runtimeVersionAccepted(version.stdout)) throw new Error('Managed task runtime version must be ' + RUNTIME_VERSION_RANGE);
   return {bin: bin, prefix: prefix, env: env, confined: confined, scope: owner ? 'studio-owner' : 'shared',
     warning: confined ? '' : 'Local Studio owner task runs with the developer operating-system permissions; no kernel confinement is available.'};
 }
-module.exports = {prepare, allowedTools, policyLines, PINNED_VERSION};
+module.exports = {prepare, allowedTools, policyLines, runtimeVersionAccepted, RUNTIME_VERSION_RANGE};

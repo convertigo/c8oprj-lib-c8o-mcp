@@ -299,7 +299,7 @@
         "when": "Business sequence",
         "sha256": "ef1f174ee8c1cc5a8fc052af7a6ba8d7ddc9b3dd3ded77c2f11e4f87be738785",
         "bodyOffset": 202,
-        "servedSha256": "bc98c1d026406bf76b8c87718e09301623d6e903de3dfead584fb5da0564b023",
+        "servedSha256": "0599d6ccc2c99e8b9c141b712a22eee6a0f033eaf86a1e3211274bbde5d9d421",
         "trailingSourceNewlines": 1
       },
       {
@@ -835,7 +835,7 @@
         "when": "Connector setup rules that matter",
         "sha256": "8bba3cee384a3e940ed2d7cc7e35b1c111cd8bb0342ed456c81f8a48c9cd21bd",
         "bodyOffset": 242,
-        "servedSha256": "974adaf5d9e4935776acdfb5b06b4ae9d8f0530310723b016eeae32f09832132",
+        "servedSha256": "d166013521716df3b20bb2b49b818b556fde2022c86060a1f2bba27022cc0202",
         "trailingSourceNewlines": 1
       },
       {
@@ -1861,7 +1861,7 @@
         "when": "What you may write, the two formats and the line grammar",
         "sha256": "44c456533c4922c81df19dbeba913d816f1f56213ade4165a131c91113b5bf71",
         "bodyOffset": 233,
-        "servedSha256": "2d816fc56870c8b77b831e3cb7bbc3e200276dc14096a6174a538a83d4258f54",
+        "servedSha256": "32c7894a8c1a12b25737a12a55f9b0467f90d00c0940d53828a53f9f84461266",
         "trailingSourceNewlines": 1
       },
       {
@@ -1879,7 +1879,7 @@
         "when": "Add a business sequence",
         "sha256": "32271142feacb3446e97e461ab45bb26ea0a3b51c87deb7575ec3816ed1852db",
         "bodyOffset": 222,
-        "servedSha256": "73b4894f9240dfee2e8ee83b1ce69a60aa5854c80ebf2fe38b5cd74f148d4ad7",
+        "servedSha256": "277f8ee4c53e063e629cd0e16f7fcebcb2cefe43a82e7b69ed47d7b5af479856",
         "trailingSourceNewlines": 1
       },
       {
@@ -1887,8 +1887,17 @@
         "file": "guides/yaml-editing/ngx-page.md",
         "when": "Add an NGX page and its menu entry",
         "sha256": "5daca91ec79f502229e59658634e92e51c917fbf16834dde591ffd5d1e87a0f9",
-        "bodyOffset": 240,
-        "servedSha256": "a78e6a01186410ced6353116c2a8d40062484f3328442afdb8defcf049d92253",
+        "bodyOffset": 242,
+        "servedSha256": "77e6da2769de4659b91cf5a73230f536ddc28350608014ec7c4657a7dd697e3b",
+        "trailingSourceNewlines": 1
+      },
+      {
+        "uri": "convertigo://guides/yaml-editing/http-app",
+        "file": "guides/yaml-editing/http-app.md",
+        "when": "Call an HTTP API from a page: connector, sequence, input and button",
+        "sha256": "97bca1e6e7099a772186a4908a55e73262df9c5aecfb58e601ce627870f8c390",
+        "bodyOffset": 228,
+        "servedSha256": "120c6560d747a29a9dc536a8abac968a18d67799fe0509fab68bd3840fe39a8c",
         "trailingSourceNewlines": 1
       },
       {
@@ -1897,10 +1906,10 @@
         "when": "Reload, read the errors and check",
         "sha256": "7158f51be10931d9f89af018821234956e540a4769b5e5136a6fa5cdfced039f",
         "bodyOffset": 189,
-        "servedSha256": "29b9b213c72b7cdd0ae9cb40f552c937b8a607796260cd888a553b411e7eba76"
+        "servedSha256": "230b131f57f54ac117cc9289911685381cb34a79c3e04254d89921810fe7008d"
       }
     ],
-    "summarySha256": "fdcdce69501c419397f8f3d9cb6cb6be77c9d102bfb514320970533383f2c9ed"
+    "summarySha256": "40e71ac6e2d12fb965ed8ed3a7c6e2291f9cc7bb7f5df96ed9be230a5fd78bac"
   },
   {
     "oldUri": "convertigo://resources/convertigo-ngx-html-roundtrip",

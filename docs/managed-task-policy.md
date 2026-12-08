@@ -21,8 +21,9 @@ The exception applies to both legacy and capability-pack constructors.
 
 The host resolves the helper from `convertigo.agent.sandbox.helper`, the Bridge
 project's shipped helper, or `/usr/local/bin/c8o-agent-sandbox`. Tool inputs cannot
-select it. A confined version check requires the managed runtime version named
-in `node/managed_task_sandbox.cjs`; runtime updates require reviewing this policy.
+select it. A version check requires a managed runtime of the series named in
+`node/managed_task_sandbox.cjs` (3.1.x, reviewed with 3.1.0 and 3.1.5); another
+minor or major runtime version requires reviewing this policy.
 
 Only the selected project's directory and the task's output/home are writable.
 System and runtime directories are readable. The task has its own home, cache

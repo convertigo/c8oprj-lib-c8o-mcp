@@ -1160,6 +1160,13 @@ C8O.mobileBuilder = C8O.mobileBuilder || {};
         timeoutSecValue = 0;
       }
     }
+    // An engine with no Studio (a server) has no development viewer: nothing will come to wait for. It answered so after
+    // the whole wait, 45 s (c8o view on a server 8.4.7, 04/12); it answers at once.
+    var serverEngine = !studioMode && !webStudio;
+    if (serverEngine) {
+      waitValue = false;
+      timeoutSecValue = 0;
+    }
     // reveal in the web Studio: it shows the application and attaches to its development server (the Eclipse Studio
     // opens its editor instead)
     var webStudioReveal = webStudio && revealValue === true ? revealWebStudioApplication(projectName) : null;
@@ -1718,8 +1725,10 @@ C8O.mobileBuilder = C8O.mobileBuilder || {};
             : (webStudioBuild.started === true
               ? " Web Studio: the development build was started, as from the Build view of the Studio."
               : " Web Studio: the development build already serves the application (forceRestart true starts it again)."))));
-    } else if (!studioMode) {
-      message = message + " Studio mode is disabled; this tool is intended for Studio usage.";
+    } else if (serverEngine) {
+      message = "This engine runs no Studio (a server): it has no development viewer to open or wait for. The viewer of " +
+        "an application runs in a Studio.";
+      nextAction = null;
     }
     // The measured runs proved their pages with dozens of Playwright calls by hand (72 in one run), never browser-verify.
     if (ready && (compileState === "success" || compileState === "not_required") && !browserControlError.length) {
@@ -1790,6 +1799,8 @@ C8O.mobileBuilder = C8O.mobileBuilder || {};
       browserControlTargetUrl: browserControlUrl,
       browserControlHint: browserControlError.length
         ? C8O.browserReach.INSTRUCTION
+        : serverEngine
+        ? ""
         : status === "stopped"
         ? "No builder runtime is active. Call mobile-builder-open once with stateOnly=false and wait=false, continue other work, then poll readiness."
         : agentBrowser !== null

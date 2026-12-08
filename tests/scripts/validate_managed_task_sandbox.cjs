@@ -44,9 +44,14 @@ test('every execution, including version detection, is wrapped; only the task an
     assert.ok(!plan.prefix.includes('/usr/local/tomcat'));
   } finally {fs.rmSync(dir, {recursive:true,force:true});}
 });
-test('refuses another runtime version', () => {
+for (const found of ['3.0.3\n', '3.2.0\n', '4.0.0\n', 'vibe 3.1.5rc1\n', '13.1.5\n', 'vibe\n', '']) test('refuses another runtime version ' + JSON.stringify(found), () => {
   const {dir,config,home}=fixture();
-  try {assert.throws(()=>policy.prepare(config,home,{platform:'linux',spawnSync:(_bin,args)=>({status:0,stdout:args.includes('--probe')?'1\n':'3.0.3\n'})}),/runtime version/);}
+  try {assert.throws(()=>policy.prepare(config,home,{platform:'linux',spawnSync:(_bin,args)=>({status:0,stdout:args.includes('--probe')?'1\n':found})}),/runtime version must be 3\.1\.x/);}
+  finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+for (const found of ['3.1.0\n', 'vibe 3.1.5\n', 'vibe 3.1.12\n']) test('accepts the reviewed runtime series ' + JSON.stringify(found), () => {
+  const {dir,config,home}=fixture();
+  try {assert.equal(policy.prepare(config,home,{platform:'linux',spawnSync:(_bin,args)=>({status:0,stdout:args.includes('--probe')?'1\n':found})}).confined,true);}
   finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 test('profile whitelist contains no shell, web, process or nested agent tool; unknown servers are refused', () => {

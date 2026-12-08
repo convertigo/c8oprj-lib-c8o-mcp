@@ -1,0 +1,11 @@
+baseDir: ''
+comment: Service public jsonplaceholder (utilisateurs)
+https: true
+port: 443
+server: jsonplaceholder.typicode.com
+↓getUser [transactions.JsonHttpTransaction]: 
+  comment: Retourne l'utilisateur dont l'identifiant est {numero}
+  subDir: /users/{numero}
+  ↓numero [variables.RequestableHttpVariable-1796331452781]: 
+    comment: Identifiant de l'utilisateur (1 a 10)
+    httpName: numero

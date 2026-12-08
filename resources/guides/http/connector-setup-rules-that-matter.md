@@ -13,11 +13,12 @@ Keep connector configuration internally coherent:
 - `https` matches the actual protocol
 - `port` matches the real endpoint port
 - `baseDir` is the root path, not the whole request path
-- transaction `subPath` owns the request-specific suffix
+- transaction `subDir` owns the request-specific suffix
+- the URL is `http[s]://server[:port]` + `baseDir` + the transaction `subDir`; a `subDir` that starts with `http://` or `https://` is a whole URL; when `baseDir` ends with `/` (its default), `subDir` does not start with `/`
 
 Good pattern:
 - connector root = protocol/host/root path
-- transaction subPath = resource path
+- transaction subDir = resource path
 
 Bad pattern:
 - connector and transaction both repeat the same path fragments, making the final URL ambiguous

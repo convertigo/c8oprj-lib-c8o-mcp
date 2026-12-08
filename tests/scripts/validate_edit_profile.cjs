@@ -55,13 +55,14 @@ function toolName(sequence) {
   return parts.shift() + '-' + parts.join('-');
 }
 
-test('without the header, or with any other value, the profile is the default and lists and runs every tool', () => {
+test('without the header, or with any other value, the profile is the default and lists and runs every tool but project-source-sync, run only', () => {
   for (const headers of [{}, { 'X-Convertigo-Edit-Profile': '' }, { 'X-Convertigo-Edit-Profile': 'mcp' },
     { 'X-Convertigo-Edit-Profile': 'nocode' }, { 'X-Convertigo-Edit-Profile': 'files' }]) {
     const policy = loadPolicy(headers);
     assert.equal(policy.current(), '');
     for (const sequence of toolSequences) {
-      assert.equal(policy.lists(sequence), true, sequence);
+      // project-source-sync is listed in the yaml profile only (04/12), and callable in any
+      assert.equal(policy.lists(sequence), sequence !== 'tools_project_source_sync', sequence);
       assert.equal(policy.refused(sequence, {}), '', sequence);
     }
   }
@@ -84,13 +85,14 @@ test('the header is read case-insensitively, trimmed, and only yaml and html are
   assert.equal(sandbox.C8O.editProfile.current(), '');
 });
 
-test('yaml takes away every writer of the constructor lock but project-reload and mobile-builder-build, and project-delete', () => {
+test('yaml takes away every writer of the constructor lock but project-reload, project-source-sync, mobile-builder-build and marketplace-import, and project-delete', () => {
   const source = read('js/subagents.js');
   const list = source.slice(source.indexOf('api.WRITE_SEQUENCES'));
   const writers = list.slice(list.indexOf('{'), list.indexOf('}') + 1).match(/tools_[a-z_]+/g);
   assert.ok(writers.length > 10);
   const policy = loadPolicy({ 'X-Convertigo-Edit-Profile': 'yaml' });
-  const kept = ['tools_project_reload', 'tools_mobile_builder_build', 'tools_batch_call'];
+  // marketplace-import (04/12): a new project starts from a template, a library is referenced by its import
+  const kept = ['tools_project_reload', 'tools_project_source_sync', 'tools_mobile_builder_build', 'tools_batch_call', 'tools_marketplace_import'];
   for (const sequence of writers) {
     if (kept.indexOf(sequence) >= 0) {
       assert.equal(policy.lists(sequence), true, sequence);
@@ -390,7 +392,7 @@ test('html is the default on an 8.4 engine, or an 8.5 engine without the method'
     assert.equal(policy.requested(), 'html', label);
     assert.equal(policy.current(), '', label);
     for (const sequence of toolSequences) {
-      assert.equal(policy.lists(sequence), true, label + sequence);
+      assert.equal(policy.lists(sequence), sequence !== 'tools_project_source_sync', label + sequence);
       assert.equal(policy.refused(sequence, {}), '', label + sequence);
     }
     // the guides listed: the ones of no header
