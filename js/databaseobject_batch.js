@@ -1098,6 +1098,46 @@ include("js/sql_dialect.js");
     warnSmtpStep(dbo, node, report);
     warnTemplatePageReference(dbo, node, report);
     warnI18nKeyText(dbo, node, report);
+    warnCallVariableNameValue(dbo, node, report);
+  }
+
+  // A StepVariable whose value is the name of a variable of the calling sequence sends that name as text
+  // (js/call_variable_values.js). The value written now, the source it already has, the calling sequence's variables.
+  function warnCallVariableNameValue(dbo, node, report) {
+    var props = node && node.properties && typeof node.properties === "object" && !Array.isArray(node.properties) ? node.properties : null;
+    if (!props || typeof props.value !== "string") {
+      return;
+    }
+    try {
+      if (!/\.Step(?:MultiValued)?Variable$/.test(String(dbo.getClass().getName()))) {
+        return;
+      }
+      if (typeof C8O.callVariableValues === "undefined" && typeof include === "function") {
+        include("js/call_variable_values.js");
+      }
+      if (typeof C8O.callVariableValues === "undefined") {
+        return;
+      }
+      var hasSource = props.sourceDefinition !== undefined ? (Array.isArray(props.sourceDefinition) && props.sourceDefinition.length > 0) :
+        (typeof dbo.getSourceDefinition === "function" && dbo.getSourceDefinition() != null && dbo.getSourceDefinition().size() > 0);
+      var sequence = dbo.getParent();
+      for (var up = 0; up < 40 && sequence && !/\.sequences\./.test(String(sequence.getClass().getName())); up++) {
+        sequence = sequence.getParent();
+      }
+      if (!sequence || typeof sequence.getVariablesList !== "function") {
+        return;
+      }
+      var names = [];
+      var variables = sequence.getVariablesList();
+      for (var v = 0; v < variables.size(); v++) {
+        names.push(String(variables.get(v).getName()));
+      }
+      var found = C8O.callVariableValues.finding({ qname: safeQName(dbo), variable: String(dbo.getName()), value: props.value,
+        hasSource: hasSource, callerVariables: names });
+      if (found) {
+        pushReportWarning(report, found.message + " " + found.fix);
+      }
+    } catch (_ignoreCallVariable) {}
   }
 
   // A UIText whose i18n flag is on renders its textValue as a translation key: without a

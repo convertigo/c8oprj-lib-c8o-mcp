@@ -149,7 +149,7 @@
         "when": "URL paths, transaction classes and StepVariables",
         "sha256": "b84933857cf560863e45188ecdecede9f361ced2944a10b9b96e89978c007ba2",
         "bodyOffset": 255,
-        "servedSha256": "1b603a19404c45012019a473be857f2da79ed42df79ffa8fe49d1f75979f72fa"
+        "servedSha256": "85f112bb6bed4485ab2d7f063770f2d61869197fb457d2c2baec31a6e64c6df3"
       },
       {
         "uri": "convertigo://guides/vibe/backend-proof",
@@ -299,7 +299,7 @@
         "when": "Business sequence",
         "sha256": "ef1f174ee8c1cc5a8fc052af7a6ba8d7ddc9b3dd3ded77c2f11e4f87be738785",
         "bodyOffset": 202,
-        "servedSha256": "0599d6ccc2c99e8b9c141b712a22eee6a0f033eaf86a1e3211274bbde5d9d421",
+        "servedSha256": "f941304e5f551698db1f1cd7971477024177a073319ee142dd7b9bda2f5a321c",
         "trailingSourceNewlines": 1
       },
       {
@@ -766,7 +766,7 @@
         "when": "Transaction creation and public variable forwarding",
         "sha256": "af208cd77f226d83d4c0ec9771d6719d8147276e908b2514c3624ac192caf584",
         "bodyOffset": 303,
-        "servedSha256": "478ec7058d552b2a0807fd822014d0a161f1918dd516dc5d92c17055ec612523"
+        "servedSha256": "bce3d96c5c75b043c9c2f9a0ee3f26a34f5911ed08ee6c01d3f9b7ff8448c88e"
       },
       {
         "uri": "convertigo://guides/http-sequence/mandatory-workflow-4",
