@@ -52,8 +52,12 @@ if (typeof C8O.tigoServerGatewayKey !== "function") {
  * else CONVERTIGO_LLM_API_KEY (C8O.tigoServerGatewayKey). It is never
  * returned, logged or echoed in an error. Every call returns its usage (model, tokens, gateway cost) so
  * that the Agent Bridge can add it to the conversation usage per model.
+ * The model: the call's, else the conversation's when it reads images and the key may use it (the Agent Bridge publishes
+ * it, js/conversation_model.js; params.conversationModel), else DEFAULT_MODEL. A model taken from the conversation that
+ * the gateway refuses or fails on gives way to DEFAULT_MODEL once, within the call budget (modelFallback in the answer).
  */
 if (typeof C8O === "undefined") { var C8O = {}; }
+if (typeof include === "function") { include("js/conversation_model.js"); }
 C8O.imageDescribe = C8O.imageDescribe || {};
 
 (function (api) {
@@ -144,6 +148,18 @@ C8O.imageDescribe = C8O.imageDescribe || {};
     return text;
   };
 
+  // The model of a call: the caller's (params.model), else the conversation's (params.conversationModel, the vision model
+  // the Agent Bridge published, js/conversation_model.js), else DEFAULT_MODEL. Only the conversation's has a fallback:
+  // DEFAULT_MODEL, when the gateway refuses it or fails on it. {model, fallbackModel}.
+  api.chooseModel = function (params) {
+    var explicit = str(params && params.model);
+    var conversation = explicit.length ? "" : str(params && params.conversationModel);
+    return {
+      model: explicit || conversation || DEFAULT_MODEL,
+      fallbackModel: conversation.length && conversation !== DEFAULT_MODEL ? DEFAULT_MODEL : ""
+    };
+  };
+
   api.buildRequest = function (options) {
     var request = {
       model: options.model,
@@ -224,7 +240,8 @@ C8O.imageDescribe = C8O.imageDescribe || {};
     return value.replace(/\bsk-[A-Za-z0-9_\-.]{4,}/g, "sk-[redacted]");
   };
 
-  function gatewayError(status, bodyText, key) {
+  // The message of a gateway error body, redacted.
+  function gatewayMessage(bodyText, key) {
     var message = "";
     try {
       var parsed = JSON.parse(bodyText);
@@ -233,6 +250,11 @@ C8O.imageDescribe = C8O.imageDescribe || {};
     } catch (_notJson) {
       message = str(bodyText);
     }
+    return api.redact(message, key);
+  }
+
+  function gatewayError(status, bodyText, key) {
+    var message = gatewayMessage(bodyText, key);
     if (message.length > 600) {
       message = message.substring(0, 600) + "...";
     }
@@ -280,7 +302,8 @@ C8O.imageDescribe = C8O.imageDescribe || {};
     if (!image.mimeType) {
       throw new Error("Only PNG, JPEG and WebP images are supported.");
     }
-    var model = str(params.model) || DEFAULT_MODEL;
+    var chosen = api.chooseModel(params);
+    var model = chosen.model;
     var question = str(params.question) || DEFAULT_QUESTION;
     var key = str(host.readKey());
     if (!key.length) {
@@ -320,6 +343,24 @@ C8O.imageDescribe = C8O.imageDescribe || {};
       delete request.reasoning_effort;
       response = post(left, "second request (sent without reasoning_effort after a refusal)");
     }
+
+    // The conversation's model refused (a tier, a key or a team without it) or failed (5xx, 429): the default model once,
+    // within what is left of the call budget, with a request buildRequest makes for it (its rules per model apply) and the
+    // same messages.
+    var modelFallback = null;
+    if ((response.status < 200 || response.status >= 300) && chosen.fallbackModel.length && deadline - host.now() >= RETRY_MIN_MS) {
+      modelFallback = { from: model, to: chosen.fallbackModel, reason: "HTTP " + response.status + ": " + gatewayMessage(response.body, key).substring(0, 240) };
+      model = chosen.fallbackModel;
+      var again = api.buildRequest({ model: model, question: question, mimeType: image.mimeType, base64: "", maxTokens: request.max_tokens,
+        reasoning: api.normalizeReasoning(params.reasoning) });
+      again.messages = request.messages;
+      request = again;
+      response = post(deadline - host.now(), "request to " + model + " (" + modelFallback.from + " failed)");
+      if (response.status === 400 && /reasoning_effort/i.test(response.body) && request.reasoning_effort && deadline - host.now() >= RETRY_MIN_MS) {
+        delete request.reasoning_effort;
+        response = post(deadline - host.now(), "request to " + model + " without reasoning_effort");
+      }
+    }
     var durationMs = host.now() - started;
     if (response.status < 200 || response.status >= 300) {
       throw gatewayError(response.status, response.body, key);
@@ -339,6 +380,9 @@ C8O.imageDescribe = C8O.imageDescribe || {};
       usage: api.usageOf(body, model, response.header("x-litellm-response-cost"), durationMs, response.header("x-litellm-call-id")),
       image: image
     };
+    if (modelFallback) {
+      result.modelFallback = modelFallback;
+    }
     if (choice.finish_reason === "length") {
       result.truncated = true;
       result.warning = description.length
@@ -461,6 +505,10 @@ C8O.imageDescribe = C8O.imageDescribe || {};
     var auth = C8O.mcpAuth.authenticateRequest(contextObject);
     if (!auth.authenticated || auth.kind === "nocode" || auth.scope !== "mcp:full") {
       throw new Error("A full Convertigo MCP bearer token is required");
+    }
+    // the vision model the Agent Bridge published for the conversation of the request, if any
+    if (params && C8O.conversationModel) {
+      params.conversationModel = C8O.conversationModel.ofContext(contextObject, "");
     }
     return api.run(params, api.javaHost());
   };

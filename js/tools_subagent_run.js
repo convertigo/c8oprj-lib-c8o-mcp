@@ -37,6 +37,10 @@ C8O.subagentRun = C8O.subagentRun || {};
     if (C8O.userKeyServerPolicy) {
       C8O.userKeyServerPolicy.assertAllows("tools_subagent_run", contextObject);
     }
+    // the vision model the Agent Bridge published for the conversation, if any (js/conversation_model.js): the verifier follows it
+    if (params && C8O.conversationModel) {
+      params.conversationModel = C8O.conversationModel.ofContext(contextObject, params.conversationId);
+    }
     try {
       return api.run(params, C8O.constructorRunner.extendHost(C8O.browserVerify.javaHost(), contextObject, auth));
     } catch (error) {

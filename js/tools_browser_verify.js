@@ -311,6 +311,7 @@ C8O.browserVerify = C8O.browserVerify || {};
           maxPages: inputs.maxPages,
           gatewayUrl: ctx.gatewayUrl,
           model: profile.model,
+          fallbackModel: profile.fallbackModel || "",
           reasoning: reasoning || "none",
           cdpEndpoint: cdpEndpoint,
           url: inputs.url,
@@ -374,6 +375,10 @@ C8O.browserVerify = C8O.browserVerify || {};
         modelCalls: Number(usage.requests) || 0,
         actions: Number(output.toolCalls) || 0,
         durationMs: Number(output.durationMs) || 0,
+        // the conversation's model gave way to the profile's (refused or failed before it answered)
+        modelFallback: output.modelFallback && str(output.modelFallback.from).length ? {
+          from: str(output.modelFallback.from), to: str(output.modelFallback.to), reason: str(output.modelFallback.reason).substring(0, 300)
+        } : undefined,
         usage: sa().usageOf(usage, run, usage.tool)
       };
     }
@@ -450,6 +455,7 @@ C8O.browserVerify = C8O.browserVerify || {};
       modelCalls: result.modelCalls,
       browserActions: result.actions,
       durationMs: result.durationMs,
+      modelFallback: result.modelFallback,
       usage: result.usage
     };
   };
@@ -694,6 +700,10 @@ C8O.browserVerify = C8O.browserVerify || {};
       C8O.userKeyServerPolicy.assertAllows("tools_browser_verify", contextObject);
     }
     var signedIn = api.signInFirst(contextObject, params || {});
+    // the vision model the Agent Bridge published for the conversation, if any (js/conversation_model.js)
+    if (params && C8O.conversationModel) {
+      params.conversationModel = C8O.conversationModel.ofContext(contextObject, params.conversationId);
+    }
     var result = api.run(params, api.javaHost());
     if (signedIn && result && typeof result === "object") {
       result.signedInAs = signedIn;

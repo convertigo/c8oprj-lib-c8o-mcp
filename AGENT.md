@@ -197,6 +197,28 @@ answers.
   `resources/read` serves them by uri in any, and the generic harness never copies them as skills.
 Tests: `node --test tests/scripts/validate_edit_profile.cjs`.
 
+## The vision model of the verifier and image-describe (contract with lib_ConvertigoAgentBridge)
+
+The verifier (`subagent-run` profile `verifier`, `browser-verify`, its runner `node/browser_verify_agent.cjs` and
+`node/design_review.cjs`) and `image-describe` (also behind `nocode-form-preview-capture`) follow the conversation's model
+when it reads images and the gateway gives access to it, else `mistral/mistral-large-4`. Measured on 08/12 (AB-99):
+DeepSeek V4.1 Flash found the same seeded defects with no false alarm, 4.2 times faster and 2.1 times cheaper.
+- The Agent Bridge knows the model of each turn (it can change during a conversation without a new MCP session, so no
+  header), whether it reads images and whether the provider refused it. At each prompt of a gateway Vibe conversation it
+  puts, in `context.server` under `lib_ConvertigoAgentBridge.conversationModels`, a map from the conversation id
+  (`X-Convertigo-Conversation-Id`) to `{"v":1, at, model, visionModel}`. `js/conversation_model.js` reads `visionModel`
+  ("" or no record, of another version or over 24 h old: Large 4).
+- The tools set `params.conversationModel` from the store in their `execute` (never an argument, not a sequence
+  variable). Priority: the call's `model`, then the workspace `agents/convertigo/subagent-profiles.json` (verifier),
+  then the conversation's, then the default. The input schemas give no static default model: an agent that copied
+  it would pin Large 4.
+- Only a model taken from the conversation falls back to Large 4: in the runner when the gateway refuses it (401, 403,
+  404...) or fails on it (5xx or 429 twice, no answer within 45 s) before its first answer in a walk (after that the
+  history holds its tool calls) or at any call of a design review; in `image-describe` once, after any error status,
+  within the 45 s of the call. The answer carries `modelFallback {from, to, reason}`, the runner writes one activity
+  line, and the usage block names the model that answered (rows of the Bridge per model).
+Tests: `node --test tests/scripts/validate_conversation_model.cjs` (Bridge: `tests/conversation_vision_model.test.js`).
+
 ## Vibe's MCP session per tool call (handshake and tools/list cost)
 
 Vibe 3 (Unified Harness) pools stdio MCP servers only: for an HTTP server it opens a session for each tool call

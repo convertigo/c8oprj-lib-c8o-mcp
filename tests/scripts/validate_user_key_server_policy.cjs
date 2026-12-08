@@ -119,7 +119,7 @@ test('the sub-agent runner itself refuses to start one there, whoever calls it, 
   for (const file of ['js/subagents.js', 'js/tools_browser_verify.js', 'js/tools_subagent_run.js']) {
     vm.runInNewContext(read(file), sandbox);
   }
-  assert.deepEqual(included, ['js/user_key_server_policy.js']);
+  assert.deepEqual(included, ['js/user_key_server_policy.js', 'js/conversation_model.js']);
   const host = new Proxy({}, { get: (_t, name) => (...args) => { started.push(name); throw new Error('host used: ' + String(name)); } });
   assert.throws(() => sandbox.C8O.subagents.run({ task: 'build the page' }, host, {}, {}), e => e.code === 'agent_isolation_unavailable');
   assert.throws(() => sandbox.C8O.subagents.run({ task: 'prove the login' }, host, {}, { profile: 'verifier', usageTool: 'browser-verify' }),

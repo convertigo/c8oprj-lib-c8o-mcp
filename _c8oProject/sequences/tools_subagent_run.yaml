@@ -37,8 +37,8 @@ responseTimeout: 300
   description: 'What the report must contain, in plain language.'
   value: ''
 ↓model [variables.RequestableVariable-1792280000008]: 
-  comment: 'Model of the gateway for this run; default the profile model.'
-  description: 'Model of the gateway for this run; default the profile model.'
+  comment: 'Model of the gateway for this run; default the profile model (the verifier: the model of the conversation when it reads images).'
+  description: 'Model of the gateway for this run; default the profile model (the verifier: the model of the conversation when it reads images).'
   value: ''
 ↓maxSteps [variables.RequestableVariable-1792280000009]: 
   comment: 'Maximum model turns of the sub-agent, within the profile bounds.'
