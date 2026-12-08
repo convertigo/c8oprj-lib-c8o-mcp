@@ -626,6 +626,34 @@ C8O.projectSourceSync = (function () {
       }
     });
 
+    // the URL of an HTTP transaction joins the root path of its connector and its sub path, a value left out being its
+    // class default (baseDir "/"): a root path that ends with / and a sub path that starts with / keep both, and a path
+    // that starts with // goes elsewhere over HTTPS (js/http_path.js, included by js/databaseobject.js). A warning, for
+    // what the edit brings only: a connector or a transaction the loaded project does not have, a root path or a sub
+    // path that differs from the loaded one. A value with a symbol is left out: the engine holds it resolved, the file
+    // does not
+    var valueOf = function (bean, name) {
+      if (flag(bean, name) !== null) {
+        return flag(bean, name).indexOf("${") === -1 ? flag(bean, name) : null;
+      }
+      var info = env && env.classInfo ? env.classInfo(bean.cls) : null;
+      return info && info.defaults && info.defaults[name] !== undefined ? info.defaults[name] : null;
+    };
+    Object.keys(connectors).forEach(function (name) {
+      var connector = connectors[name];
+      if (!C8O.httpPath.CONNECTOR.test(connector.cls) || !loadedProject) {
+        return;
+      }
+      var baseDir = valueOf(connector, "baseDir");
+      connector.children.forEach(function (transaction) {
+        var subDir = C8O.httpPath.TRANSACTION.test(transaction.cls) ? valueOf(transaction, "subDir") : null;
+        var message = baseDir !== null && subDir !== null ? C8O.httpPath.doubleSlash(where(connector), baseDir, subDir) : null;
+        if (message !== null && (env.memoryProperty(where(connector), "baseDir") !== baseDir || env.memoryProperty(where(transaction), "subDir") !== subDir)) {
+          add("warning", "SRC-DOUBLE-SLASH", transaction.props.subDir || transaction, where(transaction) + ": " + message);
+        }
+      });
+    });
+
     // the files: a 🗏 reference to a missing file (js/yaml_line_check.js names it too), a .yaml file nothing references
     parsed.missing.forEach(function (m) {
       add("error", "SRC-MISSING-FILE", m, "the file " + m.path + " does not exist: the reload fails and unloads the project.");

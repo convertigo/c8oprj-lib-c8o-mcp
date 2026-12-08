@@ -17,10 +17,14 @@ function load() {
     java: { lang: { System: { currentTimeMillis: () => Date.now() } } },
   };
   vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(root, 'js/http_path.js'), 'utf8'), ctx);
   vm.runInContext(fs.readFileSync(path.join(root, 'js/databaseobject_batch.js'), 'utf8'), ctx);
   const dbo = ctx.C8O.dbo;
   // Arrays made in the VM have another prototype: compare plain copies.
-  return { batchNodeWarnings: (...args) => JSON.parse(JSON.stringify(dbo.batchNodeWarnings(...args))) };
+  return {
+    batchNodeWarnings: (...args) => JSON.parse(JSON.stringify(dbo.batchNodeWarnings(...args))),
+    batchHttpPathWarnings: (...args) => JSON.parse(JSON.stringify(dbo.batchHttpPathWarnings(...args))),
+  };
 }
 
 function bean(className, parent, name) {
@@ -67,4 +71,130 @@ test('"Name" of an NGX dynamic element is its Ionic property, not the object nam
   const source = fs.readFileSync(path.join(root, 'js/databaseobject_batch.js'), 'utf8');
   assert.match(source, /var ionName = rawName === "Name" && \/\\\.UIDynamicElement\$\/\.test\(/);
   assert.match(source, /if \(reservedKeys\[normalized\] && !ionName\) \{/);
+});
+
+// The URL of an HTTP transaction joins the root path of its connector and its sub path (js/http_path.js): a written subDir
+// or baseDir that keeps // is a warning; a path that starts with // goes elsewhere over HTTPS (e9-A-cli, 08/12: GET /1
+// for //users/1, an empty answer with no error).
+const HTTPS_DEFAULT = "Bonjour.cnApi.getUser: baseDir '/' of Bonjour.cnApi (its default value) and subDir '/users/{num}' " +
+  "join as '//users/{num}': over HTTPS the request goes to another path. Remove one of the two /.";
+
+function httpConnector(baseDir, transactions, connectorClass = 'connectors.HttpConnector') {
+  const connector = {
+    getClass: () => ({ getName: () => 'com.twinsoft.convertigo.beans.' + connectorClass }),
+    getBaseDir: () => baseDir,
+    getQName: () => 'Bonjour.cnApi',
+  };
+  const children = transactions.map(([cls, name, subDir]) => ({
+    getClass: () => ({ getName: () => 'com.twinsoft.convertigo.beans.transactions.' + cls }),
+    getParent: () => connector,
+    getSubDir: () => subDir,
+    getQName: () => 'Bonjour.cnApi.' + name,
+  }));
+  connector.getTransactionsList = () => ({ size: () => children.length, get: i => children[i] });
+  return { connector, children };
+}
+
+test('a written subDir or baseDir that joins as // is a warning', () => {
+  const D = load();
+  const one = (subDir, connectorClass) => httpConnector('/', [['JsonHttpTransaction', 'getUser', subDir]], connectorClass).children[0];
+  assert.deepEqual(D.batchHttpPathWarnings(one('/users/{num}'), ['subDir']), [HTTPS_DEFAULT]);
+  // ProxyHttpConnector builds its URL the same way (it extends HttpConnector and keeps the join)
+  assert.deepEqual(D.batchHttpPathWarnings(one('/users/{num}', 'connectors.ProxyHttpConnector'), ['subDir']), [HTTPS_DEFAULT]);
+  // another property written, one of the two / missing, or a whole URL: nothing
+  assert.deepEqual(D.batchHttpPathWarnings(one('/users/{num}'), ['comment']), []);
+  assert.deepEqual(D.batchHttpPathWarnings(one('users/{num}'), ['subDir']), []);
+  assert.deepEqual(D.batchHttpPathWarnings(one('https://jsonplaceholder.typicode.com/users/{num}'), ['subDir']), []);
+  assert.deepEqual(D.batchHttpPathWarnings(httpConnector('', [['JsonHttpTransaction', 'getUser', '/users/{num}']]).children[0], ['subDir']), []);
+  // a written root path: each HTTP transaction of the connector that keeps //; further in than the start, the request
+  // path keeps it over HTTPS too
+  const { connector } = httpConnector('/api/', [['JsonHttpTransaction', 'getUser', '/users/{num}'], ['XmlHttpTransaction', 'ping', '/ping'],
+    ['HttpTransaction', 'all', 'all'], ['DownloadHttpTransaction', 'file', '']]);
+  assert.deepEqual(D.batchHttpPathWarnings(connector, ['baseDir']), [
+    "Bonjour.cnApi.getUser: baseDir '/api/' of Bonjour.cnApi and subDir '/users/{num}' join as '/api//users/{num}': the request path keeps the double /. Remove one of the two /.",
+    "Bonjour.cnApi.ping: baseDir '/api/' of Bonjour.cnApi and subDir '/ping' join as '/api//ping': the request path keeps the double /. Remove one of the two /.",
+  ]);
+  assert.deepEqual(D.batchHttpPathWarnings(connector, ['server']), []);
+  // another kind of connector or transaction: nothing
+  assert.deepEqual(D.batchHttpPathWarnings(one('/users/{num}', 'connectors.SqlConnector'), ['subDir']), []);
+  assert.deepEqual(D.batchHttpPathWarnings(httpConnector('/', [['SqlTransaction', 'getUser', '/users']]).children[0], ['subDir']), []);
+  // both write paths load the helper: tree-apply through databaseobject.js, the source sync sequence includes it first
+  assert.match(fs.readFileSync(path.join(root, 'js/databaseobject.js'), 'utf8'), /^include\("js\/http_path\.js"\);$/m);
+  assert.match(fs.readFileSync(path.join(root, '_c8oProject/sequences/tools_project_source_sync.yaml'), 'utf8'), /include\("js\/databaseobject\.js"\);\n\s+include\("js\/yaml_line_check\.js"\);/);
+});
+
+// batchApply on a small fake engine: the warning comes from every write of subDir or baseDir (create, upsertTree,
+// setProperties), which all go through applyProperties
+test('tree-apply warns when it creates a transaction, upserts a sub path or sets a root path that joins as //', () => {
+  class Bean {
+    constructor(className, name) { Object.assign(this, { className, name, parent: null, children: [], props: {} }); }
+    getClass() { return { getName: () => 'com.twinsoft.convertigo.beans.' + this.className }; }
+    getName() { return this.name; }
+    setName(name) { this.name = name; }
+    getParent() { return this.parent; }
+    getFullQName() { return (this.parent ? this.parent.getFullQName() + '.' : '') + this.name; }
+    getQName() { return this.getFullQName(); }
+    getFolderType() { return /Transaction$/.test(this.className) ? 'TRANSACTION' : 'NONE'; }
+    getProject() { let p = this; while (p.parent) { p = p.parent; } return p; }
+    getDatabaseObjectChildren() { const list = this.children.slice(); return { size: () => list.length, get: i => list[i] }; }
+    getTransactionsList() { return this.getDatabaseObjectChildren(); }
+    getBaseDir() { return this.props.baseDir !== undefined ? this.props.baseDir : '/'; }
+    getSubDir() { return this.props.subDir !== undefined ? this.props.subDir : ''; }
+    equals(other) { return other === this; }
+    add(dbo) { dbo.parent = this; this.children.push(dbo); }
+    remove(dbo) { this.children = this.children.filter(c => c !== dbo); dbo.parent = null; }
+  }
+  const project = new Bean('core.Project', 'Bonjour');
+  project.add(new Bean('connectors.HttpConnector', 'cnApi'));
+  const all = () => { const out = []; const walk = b => { out.push(b); b.children.forEach(walk); }; walk(project); return out; };
+  const resolve = (qname, opts) => {
+    const found = all().find(b => b.getFullQName() === String(qname));
+    if (!found && !(opts && opts.optional)) throw new Error('not found: ' + qname);
+    return found || null;
+  };
+  const ctx = {
+    include() {},
+    java: { lang: { System: { currentTimeMillis: () => Date.now() }, Long: { valueOf: v => Number(v) } } },
+    C8O: {
+      util: {
+        toFqcn: v => String(v), fromFqcn: v => String(v).replace(/^com\.twinsoft\.convertigo\.beans\./, ''),
+        toTrimmedString: v => (v == null ? '' : String(v).trim()),
+        toBoolean: (v, d) => (v === undefined || v === null || v === '' ? d : v === true || String(v) === 'true'),
+        parseAutoSaveFlag: (v, d) => (v === undefined || v === null ? d : v === true || String(v) === 'true'),
+        tryParseJson: text => { try { return JSON.parse(text); } catch (e) { return null; } },
+      },
+      dbo: {
+        resolve, withStudioLock: fn => fn(), suggestBeanClasses: () => [],
+        instantiateForCreate: className => new Bean(String(className), String(className).split('.').pop()),
+        _normalizePropertyLookupKey: key => String(key).toLowerCase(),
+        parsePropertyUpdates: text => JSON.parse(text),
+        applyPropertyUpdates: (dbo, updates) => { Object.assign(dbo.props, updates); return { applied: Object.keys(updates).map(name => ({ name })), skipped: [], errors: [] }; },
+        saveProject: () => ({ saved: true, message: '' }),
+        triggerMobileBuilderRefresh: () => ({ requested: false, triggered: false, message: '' }),
+        computeBatchRefreshQName: () => '', reloadForLibraryComponents: () => '',
+      },
+    },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(root, 'js/http_path.js'), 'utf8'), ctx);
+  vm.runInContext(fs.readFileSync(path.join(root, 'js/databaseobject_batch.js'), 'utf8'), ctx);
+  const apply = args => JSON.parse(JSON.stringify(ctx.C8O.dbo.batchApply(vm.runInContext('(' + JSON.stringify(args) + ')', ctx))));
+  const warned = result => result.warnings.filter(w => / join as '/.test(w));
+  // the e9 shape: a transaction created with its sub path under a connector left at its default root path
+  let result = apply({ target: 'Bonjour.cnApi', operations: [{ type: 'create', related: 'Bonjour.cnApi', mode: 'inside', className: 'transactions.JsonHttpTransaction', name: 'getUser',
+    properties: { subDir: '/users/{num}' } }] });
+  assert.deepEqual(result.errors, []);
+  assert.equal(warned(result).length, 1, JSON.stringify(result.warnings));
+  assert.ok(warned(result)[0].endsWith(HTTPS_DEFAULT), warned(result)[0]);
+  // the sub path written again through an upsert of the connector's tree, then the root path set alone
+  result = apply({ target: 'Bonjour.cnApi', operations: [{ type: 'upsertTree', qname: 'Bonjour.cnApi', patch: { children: [{ name: 'getUser', className: 'transactions.JsonHttpTransaction', properties: { subDir: '/people/{num}' } }] } }] });
+  assert.deepEqual(warned(result).map(w => w.replace(/^.*?Bonjour\.cnApi\.getUser: /, '')), ["baseDir '/' of Bonjour.cnApi (its default value) and subDir '/people/{num}' join as '//people/{num}': over HTTPS the request goes to another path. Remove one of the two /."]);
+  result = apply({ target: 'Bonjour.cnApi', operations: [{ type: 'setProperties', qname: 'Bonjour.cnApi', properties: { baseDir: '/v1/' } }] });
+  assert.equal(warned(result).length, 1, JSON.stringify(result.warnings));
+  assert.match(warned(result)[0], /join as '\/v1\/\/people\/\{num\}': the request path keeps the double \//);
+  // the fix: nothing more
+  result = apply({ target: 'Bonjour.cnApi', operations: [{ type: 'setProperties', qname: 'Bonjour.cnApi', properties: { baseDir: '' } }] });
+  assert.deepEqual(warned(result), []);
+  // the call sites: every write of a property ends in applyProperties, which calls the check last
+  assert.match(fs.readFileSync(path.join(root, 'js/databaseobject_batch.js'), 'utf8'), /warnHttpPath\(dbo, changedNames, report\);\n\n    return \{ changed: applied\.length > 0/);
 });

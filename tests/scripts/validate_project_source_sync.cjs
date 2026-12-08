@@ -17,6 +17,7 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 function load() {
   const sandbox = {};
   vm.runInNewContext(read('js/yaml_line_check.js'), sandbox);
+  vm.runInNewContext(read('js/http_path.js'), sandbox);
   vm.runInNewContext(read('js/project_source_sync.js'), sandbox);
   return sandbox.C8O;
 }
@@ -446,6 +447,73 @@ test('a step variable its HTTP transaction does not have is a warning when the e
   assert.ok(r.errors.concat(r.warnings).some(i => i.rule === 'SRC-BROKEN-REFERENCE'));
 });
 
+// the URL of an HTTP transaction joins the root path of its connector and its sub path: // sends an HTTPS request to
+// another path (e9-A-cli, 08/12: baseDir left to its default /, subDir /users/{num}, GET /1 answered {} in 404, an empty
+// answer with no error). Only what the edit brings: a // the loaded project already has is not reported
+test('a root path ending with / and a sub path starting with / are a warning when the edit brings them', () => {
+  const C8O = load();
+  const base = baseFiles();
+  const CONN = '_c8oProject/connectors/jsonplaceholder.yaml';
+  const DEFAULTS = { 'connectors.HttpConnector': { baseDir: '/' }, 'connectors.ProxyHttpConnector': { baseDir: '/' }, 'transactions.JsonHttpTransaction': { subDir: '' } };
+  const unquote = v => (/^'.*'$/.test(v) ? v.slice(1, -1).replace(/''/g, "'") : v);
+  // the loaded project: its objects by QName, a property left out of the files being its class default
+  const beansOf = files => {
+    const out = new Map();
+    const walk = (bean, prefix) => { const q = prefix ? prefix + '.' + bean.name : bean.name; out.set(q, bean); bean.children.forEach(c => walk(c, q)); };
+    walk(C8O.projectSourceSync.parseProject(rel => (rel in files ? files[rel] : null)).project, '');
+    return out;
+  };
+  const engine = loaded => current => {
+    const e = envFrom(C8O, current)(current);
+    return { ...e,
+      classInfo: cls => (e.classInfo(cls) ? { ...e.classInfo(cls), defaults: DEFAULTS[cls] || {} } : null),
+      memoryProperty: (q, prop) => {
+        const bean = loaded ? beansOf(loaded).get(q) : null;
+        if (!bean) return null;
+        if (prop === 'name') return bean.name;
+        return bean.props[prop] ? unquote(String(bean.props[prop].value).trim()) : (DEFAULTS[bean.cls] || {})[prop] ?? null;
+      } };
+  };
+  const slash = r => r.warnings.filter(w => w.rule === 'SRC-DOUBLE-SLASH');
+  const subDirLine = files => [CONN, files[CONN].split('\n').findIndex(l => l.includes('subDir:')) + 1];
+  assert.deepEqual(slash(checkFiles(C8O, base, engine(base))), []);
+  // the e9 shape: no baseDir line (its default /), written over the loaded baseDir ''
+  const e9 = withChange(base, CONN, "baseDir: ''\n", '');
+  let r = checkFiles(C8O, e9, engine(base));
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(slash(r).map(w => [w.file, w.line]), [subDirLine(e9)]);
+  assert.equal(slash(r)[0].message, "Bonjour.jsonplaceholder.getUser: baseDir '/' of Bonjour.jsonplaceholder (its default value) and subDir '/users/{numero}' " +
+    "join as '//users/{numero}': over HTTPS the request goes to another path. Remove one of the two /.");
+  // the connector and its transaction written in the same edit (the project loaded without them)
+  const empty = { 'c8oProject.yaml': base['c8oProject.yaml'].split('\n').filter(l => !/^  ↓/.test(l) && !/^    /.test(l)).join('\n') };
+  assert.equal(slash(checkFiles(C8O, e9, engine(empty))).length, 1);
+  // a root path of its own that ends with /: further in than the start, the request path keeps the double / over HTTPS too
+  const api = withChange(base, CONN, "baseDir: ''", 'baseDir: /api/');
+  assert.equal(slash(checkFiles(C8O, api, engine(base)))[0].message, "Bonjour.jsonplaceholder.getUser: baseDir '/api/' of Bonjour.jsonplaceholder and subDir '/users/{numero}' " +
+    "join as '/api//users/{numero}': the request path keeps the double /. Remove one of the two /.");
+  // a ProxyHttpConnector builds its URL the same way
+  const proxy = withChange(e9, 'c8oProject.yaml', '[connectors.HttpConnector]', '[connectors.ProxyHttpConnector]');
+  assert.equal(slash(checkFiles(C8O, proxy, engine(base))).length, 1);
+  // a symbol: the engine holds the value resolved, the file does not (an old one would look new at every sync); nothing
+  // is said either way
+  const symbol = withChange(base, CONN, "baseDir: ''", 'baseDir: ${api.root}/');
+  assert.deepEqual(slash(checkFiles(C8O, symbol, engine(base))), []);
+  assert.deepEqual(slash(checkFiles(C8O, withChange(symbol, CONN, 'subDir: /users/{numero}', 'subDir: ${api.users}'), engine(base))), []);
+  // the sub path written under a loaded connector that already has the default /
+  const sub = withChange(e9, CONN, 'subDir: /users/{numero}', 'subDir: /people/{numero}');
+  assert.deepEqual(slash(checkFiles(C8O, sub, engine(e9))).map(w => [w.file, w.line]), [subDirLine(sub)]);
+  // one of the two / removed, or a whole URL in the sub path: nothing
+  assert.deepEqual(slash(checkFiles(C8O, withChange(e9, CONN, 'subDir: /users/{numero}', 'subDir: users/{numero}'), engine(base))), []);
+  assert.deepEqual(slash(checkFiles(C8O, withChange(api, CONN, 'baseDir: /api/', 'baseDir: /api'), engine(base))), []);
+  assert.deepEqual(slash(checkFiles(C8O, withChange(e9, CONN, 'subDir: /users/{numero}', 'subDir: https://jsonplaceholder.typicode.com/users/{numero}'), engine(base))), []);
+  // a // the loaded project already has: not reported
+  assert.deepEqual(slash(checkFiles(C8O, e9, engine(e9))), []);
+  assert.deepEqual(slash(checkFiles(C8O, api, engine(api))), []);
+  // no loaded project (a failed reload unloads it) or a check on the files only: nothing
+  assert.deepEqual(slash(checkFiles(C8O, e9, engine(null))), []);
+  assert.deepEqual(slash(checkFiles(C8O, e9, envFrom(C8O, e9))), []);
+});
+
 // an old broken binding the loaded project already has (a library page shipped with one, 07/12): the reload keeps it
 // as today, a warning; the same fault written by the edit is an error
 test('a broken source: binding the loaded project already has is a warning, a new one an error', () => {
@@ -518,6 +586,7 @@ function engineStub({ studio, known }) {
 function loadWith(stub) {
   const sandbox = { Packages: stub.Packages };
   vm.runInNewContext(read('js/yaml_line_check.js'), sandbox);
+  vm.runInNewContext(read('js/http_path.js'), sandbox);
   vm.runInNewContext(read('js/project_source_sync.js'), sandbox);
   return sandbox.C8O;
 }
