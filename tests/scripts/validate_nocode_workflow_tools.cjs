@@ -534,6 +534,16 @@ test('the groups of the dialog that chooses who acts: APIV2_WorkflowPrincipals o
 // The sequences of No Code Studio the role choices read: callable by a signed-in user (not Private), the list of every
 // group for its administrators only, as its sharing dialog decides.
 const formsRoot = process.env.C8OFORMS_PROJECT_ROOT || path.resolve(root, '../C8oForms');
+test('a role held by no group, on a server with many groups: the closest groups first, and how to find the others', { skip }, () => {
+  const many = Array.from({ length: 40 }, (_, i) => 'batch_' + String(i + 1).padStart(3, '0'));
+  const s = server({ c8oforms: c8oforms({ settings: { groups: many.concat(['Line managers', 'Managers', '_C8O_HIDDEN_personal']) } }) });
+  const { workflowKey } = s.call('create', { title: 'Purchases', templateKey: 'sample-approval' });
+  const warning = s.call('get', { workflowKey }).roleWarnings[0];
+  assert.deepEqual([warning.code, warning.roles], ['role_without_group', ['Manager']]);
+  assert.match(warning.message, /The user's groups closest to this role: Line managers, Managers, batch_001, /);
+  assert.match(warning.message, /, … \(42 groups in all; nocode-group-list with name finds any other one\)\./);
+});
+
 test('the role choices read No Code Studio as the user: getCurrentUserSettings, admin_groups_get for an administrator', {
   skip: fs.existsSync(path.join(formsRoot, '_c8oProject/sequences/admin_groups_get.yaml')) ? false : 'set C8OFORMS_PROJECT_ROOT to a C8Oforms tree'
 }, () => {

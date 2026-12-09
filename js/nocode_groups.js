@@ -64,6 +64,28 @@ C8O.nocodeGroups = C8O.nocodeGroups || {};
     return left < right ? -1 : (left > right ? 1 : (a < b ? -1 : (a > b ? 1 : 0)));
   }
 
+  // KEEP IDENTICAL in js/nocode_groups.js and js/nocode_workflow_tools.js (tests/scripts/validate_nocode_groups.cjs).
+  // The group names worth reading first when a server has more than a message can list: the same name in other
+  // capitals, then a name holding one asked or held by it, then a name sharing one of its words (3 letters or more), then
+  // the others, each rank in the order given. wanted: a name or a list of names; max: how many to keep.
+  function closestNames(names, wanted, max) {
+    var asked = (Array.isArray(wanted) ? wanted : [wanted]).map(function (each) { return trimmed(each).toLowerCase(); }).filter(function (each) { return each.length > 0; });
+    var words = [];
+    asked.forEach(function (each) {
+      each.split(/[\s_.,;:\/'"()\[\]-]+/).forEach(function (word) { if (word.length >= 3 && words.indexOf(word) === -1) { words.push(word); } });
+    });
+    function rank(name) {
+      var key = String(name).toLowerCase();
+      if (asked.indexOf(key) !== -1) { return 0; }
+      if (asked.some(function (each) { return key.indexOf(each) !== -1 || each.indexOf(key) !== -1; })) { return 1; }
+      return words.some(function (word) { return key.indexOf(word) !== -1; }) ? 2 : 3;
+    }
+    return names.map(function (name, index) { return { name: name, rank: rank(name), index: index }; })
+      .sort(function (a, b) { return a.rank - b.rank || a.index - b.index; })
+      .slice(0, max).map(function (item) { return item.name; });
+  }
+  api.closestNames = closestNames;
+
   function unique(list) {
     var seen = {};
     return list.filter(function (item) {
@@ -349,6 +371,10 @@ C8O.nocodeGroups = C8O.nocodeGroups || {};
     } else {
       said.push("Only an administrator of No Code Studio creates a group or adds members, in the side menu " + adminPath() + ".");
     }
+    if (out.more) {
+      // a long list read from its start hides the groups sorted after it (a server with many groups made by scripts)
+      said.push("The list stops at " + MAX_LISTED + " groups sorted by name (" + out.more + " more): give name, part of a group name, to find any other one.");
+    }
     out.message = said.join(" ");
     return withLabels(out, seen.admin ? [] : api.ADMIN_PATH, host);
   };
@@ -454,7 +480,8 @@ C8O.nocodeGroups = C8O.nocodeGroups || {};
     var near = principals.groups.filter(function (name) { return name.toLowerCase() === group.toLowerCase(); })[0];
     var groupsSaid = function () {
       var names = principals.groups.filter(businessGroup).sort(caseless);
-      return names.length ? "The groups: " + names.slice(0, 30).join(", ") + (names.length > 30 ? ", …" : "") + " (nocode-group-list)." : "No Code Studio has no group yet.";
+      return names.length ? "The groups" + (names.length > 30 ? " closest to " + group + " (" + names.length + " in all; nocode-group-list with name finds any other one)" : "") +
+        ": " + (names.length > 30 ? closestNames(names, group, 30) : names).join(", ") + (names.length > 30 ? ", …" : "") + " (nocode-group-list)." : "No Code Studio has no group yet.";
     };
     if (create && same) {
       return { answer: { status: "ok", saved: false, created: false, exists: true, group: group,
