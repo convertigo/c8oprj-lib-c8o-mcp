@@ -593,6 +593,10 @@ var ARGUMENT_ALIASES = {
   tools_nocode_baserow_schema_get: { table: "tables", tableId: "tables", tableIds: "tables", table_id: "tables", tableName: "tables", tableNames: "tables", baseId: "base", base_id: "base", databaseId: "base", database_id: "base", database: "base", baseName: "base", databaseName: "base", includeLinked: "linked", linkedTables: "linked", withRows: "rows", includeRows: "rows", data: "rows" },
   // the names of the version history and of the other form tools for the application and the name of its version
   tools_nocode_form_version_create: { formId: "id", form_id: "id", applicationId: "id", appId: "id", label: "name", versionName: "name", version_name: "name", title: "name", version: "name" },
+  // the names of a group (its role in a workflow) and of the users to put in it (js/nocode_groups.js)
+  tools_nocode_group_list: { query: "name", q: "name", search: "name", filter: "name", group: "name", groupName: "name" },
+  tools_nocode_group_create: { group: "name", groupName: "name", group_name: "name", role: "name", roleName: "name", users: "members", emails: "members", member: "members", user: "members", email: "members" },
+  tools_nocode_group_member_add: { name: "group", groupName: "group", group_name: "group", role: "group", roleName: "group", users: "members", emails: "members", member: "members", user: "members", email: "members" },
   tools_nocode_form_list: { query: "name", q: "name", search: "name", filter: "name", text: "name", size: "limit", pageSize: "limit", page_size: "limit", nextCursor: "cursor", pageToken: "cursor", page_token: "cursor", next: "cursor" },
   // a path the agent saw keeps only its file name (js/attachment_read.js)
   tools_nocode_attachment_read: { file: "name", fileName: "name", filename: "name", file_name: "name", attachment: "name", attachmentName: "name", path: "name", sheetName: "sheet", sheet_name: "sheet", tab: "sheet", nextOffset: "offset", next_offset: "offset", start: "offset", cursor: "offset", rows: "limit", size: "limit", pageSize: "limit", page_size: "limit", maxRows: "limit" },
@@ -1212,7 +1216,9 @@ if (methodName === "initialize") {
           // A user who asked to confirm never gets an unconfirmed write.
           var confirmOn = true;
           try {
-            confirmOn = C8O.nocodeWriteConfirm.isOn(context.server, mcpAuthentication.user);
+            // a group change waits for a card whatever the user's choice (js/nocode_groups.js)
+            confirmOn = (C8O.nocodeWriteConfirm.ALWAYS_CONFIRM && C8O.nocodeWriteConfirm.ALWAYS_CONFIRM[targetSequence] === true)
+              || C8O.nocodeWriteConfirm.isOn(context.server, mcpAuthentication.user);
           } catch (_unknownChoice) {}
           if (confirmOn && C8O.nocodeWriteConfirm.WRITE_TOOLS && C8O.nocodeWriteConfirm.WRITE_TOOLS[targetSequence]) {
             heldAnswer = { status: "refused", saved: false, reason: "confirm_unavailable", message: "The confirmation of this change could not be asked: nothing was saved. Tell the user in one sentence." };

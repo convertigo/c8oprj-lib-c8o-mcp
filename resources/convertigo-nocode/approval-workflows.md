@@ -45,6 +45,11 @@ The `roles` of a state (who acts on the step) and of an action (who may perform 
 
 `roleChoices.inUse` gives the people the workflow already names, each with its kind: `group`, `user`, `directory`, `requester`, `anyone`, or `other` (no group the user sees, no role of the directory: check it with the user). Never invent a group: propose those of `roleChoices.groups`, or the name the user gives.
 
+A group the steps need and that does not exist (`roleWarnings` code `role_without_group` in the answers of get, create and update):
+- `nocode-group-list` lists the groups (`canManage`: the user is an administrator of No Code Studio).
+- Only an administrator creates a group or adds members: `nocode-group-create` `{name, members}` and `nocode-group-member-add` `{group, members}` (e-mail addresses). Each always waits for the user's answer on a card, switch on or off: call it once, as for the other writes, without asking in chat first. `not_an_administrator`: tell the user an administrator does it, where the answer says, and give the group and its members.
+- `role_not_declared`: the workflow lists its roles in `roles`; add `{key, label}` there for the group.
+
 Role directory: when the user keeps who holds which role in a table of the no-code database (a column of e-mail addresses, a column of roles, several separated by commas), set `roleDirectory` `{ table: { id }, emailColumn, roleColumn }` with a table of `nocode-baserow-catalog-list` (`includeColumns` with its `tableId` gives the names of its columns). The tool checks it and fills its path and name, and the engine records whose account reads it: never write `owner`. The roles of that table are then given like groups. Tell the user what the answer says: whoever can edit the rows of that table can give themselves a role of the workflow, so only trusted people should edit it.
 
 ### The definition

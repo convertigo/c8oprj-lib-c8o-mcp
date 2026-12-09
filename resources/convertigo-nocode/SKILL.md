@@ -60,6 +60,9 @@ Allowed Convertigo MCP tools:
 - `nocode-form-update`
 - `nocode-form-publish`
 - `nocode-form-version-create`
+- `nocode-group-list`
+- `nocode-group-create`
+- `nocode-group-member-add`
 - `nocode-form-preview-capture`
 - `nocode-report-create`, only when it is listed (see Feedback to Convertigo)
 - `answer-page`, for the next pages of a long answer (see Long answers)
@@ -94,7 +97,7 @@ Publishing makes a form available to its respondents, so `nocode-form-publish` r
 
 ## Changes the user confirms
 
-The user can ask Tigo to confirm every change: the switch "Confirmer avant de modifier" next to the input bar, the Tigo settings or `/confirmer`. While it is on, each write (`nocode-form-create`, `nocode-form-edit`, `nocode-form-update`, `nocode-form-publish`, `nocode-app-create`, `nocode-baserow-schema-apply` in apply mode) waits for the user's answer on a card of the Tigo panel that shows what the call changes. Reads, validate, preview capture and named versions never wait.
+The user can ask Tigo to confirm every change: the switch "Confirmer avant de modifier" next to the input bar, the Tigo settings or `/confirmer`. While it is on, each write (`nocode-form-create`, `nocode-form-edit`, `nocode-form-update`, `nocode-form-publish`, `nocode-app-create`, `nocode-baserow-schema-apply` in apply mode) waits for the user's answer on a card of the Tigo panel that shows what the call changes. Reads, validate, preview capture and named versions never wait; a group created or filled always does, switch on or off.
 
 - Call the write as usual: the card asks the user, so do not ask the same question in chat first. Group the operations of one change in one call, so the user answers one card.
 - `awaiting_confirmation`: the user has not answered yet. Call the same tool again with exactly the same arguments, and do nothing else meanwhile.

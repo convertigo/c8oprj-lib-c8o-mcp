@@ -1,0 +1,43 @@
+accessibility: Private
+comment: |
+  Add members to a group of No Code Studio
+  Adds users of No Code Studio, given by their e-mail addresses, to an existing group, as Add to a group of Administration > Groups does (C8Oforms.admin_user_add_to_group). Only for an administrator of No Code Studio: C8Oforms refuses anyone else, and the answer then says where an administrator does it. Always waits for the user to allow it on a confirmation card of the Tigo panel, whether Confirmer avant de modifier is on or off. Answers who was added and who was already in the group.
+responseTimeout: 120
+↓Run [steps.SimpleStep-1820900000021]: 
+  expression: |
+    'include("js/nocode_forms.js");
+    include("js/nocode_ui_labels.js");
+    include("js/nocode_groups.js");
+    try {
+      result = C8O.nocodeGroups.write(C8O.nocodeGroups.MEMBER_ADD, { group: group, members: members }, { project: project, token: C8O.nocodeForms.callerToken({ token: token }) });
+    } catch (e) {
+      result = { status: "error", saved: false, error: { code: "group_member_add_failed", message: "Unable to add the members through the No Code API: " + (e && e.message ? e.message : e) } };
+    }'
+↓result [steps.JsonToXmlStep-1820900000022]: 
+  jsonObject: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: JS
+        - →→: result
+  key: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: PLAIN
+        - →→: result
+↓project [variables.RequestableVariable-1820900000023]: 
+  comment: C8Oforms project name. Defaults to C8Oforms.
+  description: C8Oforms project name. Defaults to C8Oforms.
+  value: C8Oforms
+↓group [variables.RequestableVariable-1820900000024]: 
+  comment: Name of the group, exactly as nocode-group-list gives it.
+  description: Name of the group, exactly as nocode-group-list gives it.
+  required: true
+↓members [variables.RequestableVariable-1820900000025]: 
+  comment: E-mail addresses of the users of No Code Studio to add (a JSON array, 50 at most).
+  description: E-mail addresses of the users of No Code Studio to add (a JSON array, 50 at most).
+  required: true
+↓token [variables.RequestableVariable-1820900000026]: 
+  comment: No Code Studio bearer token used to authenticate the C8Oforms API calls.
+  description: No Code Studio bearer token used to authenticate the C8Oforms API calls.

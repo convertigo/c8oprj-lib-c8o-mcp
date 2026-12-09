@@ -427,17 +427,27 @@ test('get: the role choices, the groups the user sees (all of them for an admini
   assert.match(roleChoices.users, /e-mail address/);
   assert.equal(roleChoices.directory, null);
   assert.deepEqual(roleChoices.inUse, [{ role: 'initiator', kind: 'requester' }, { role: 'Manager', kind: 'other' }]);
+  // a step names a group nobody created (usage feedback M52): the groups that exist and the tools that list and make one
+  const created = s.call('get', { workflowKey });
+  assert.deepEqual(created.roleWarnings.map(w => [w.code, w.roles]), [['role_without_group', ['Manager']]]);
+  assert.match(created.roleWarnings[0].message, /^None of the groups the user is in is named Manager: nobody holds this role, so its steps wait for nobody\. The user's groups: finance, Managers\./);
+  assert.match(created.roleWarnings[0].message, /nocode-group-list/);
+  assert.match(created.roleWarnings[0].message, /nocode-group-create \(the user allows it on a card\); the user may not see every group\./);
   const d = clone(definition);
   d.states.submitted.roles = ['Managers', 'C8Oreserved_jane@example.com', '*'];
   storeDraft(s, workflowKey, d);
   assert.deepEqual(s.call('get', { workflowKey }).roleChoices.inUse,
     [{ role: 'initiator', kind: 'requester' }, { role: 'Managers', kind: 'group' }, { role: 'jane@example.com', kind: 'user' }, { role: '*', kind: 'anyone' }]);
+  // every role held by a group the user sees; the template declares Manager, not Managers
+  assert.deepEqual(s.call('get', { workflowKey }).roleWarnings.map(w => [w.code, w.roles]), [['role_not_declared', ['Managers']]]);
   assert.deepEqual(s.state.calls.filter(c => c.project === 'C8Oforms').map(c => [c.sequence, c.user]).slice(-1), [['getCurrentUserSettings', MAKER]], 'as the user');
 
   const admin = server({ c8oforms: c8oforms({ settings: { admin: 'true', groups: ['Managers'] } }) });
   const forAdmin = admin.call('create', { title: 'P', templateKey: 'sample-approval' }).roleChoices;
   assert.deepEqual(forAdmin.groups, ['Comptabilité', 'Direction', 'Managers']);
   assert.equal(forAdmin.groupsScope, 'all');
+  const adminWarned = admin.call('get', { workflowKey: admin.call('list', {}).workflows[0].workflowKey }).roleWarnings;
+  assert.match(adminWarned[0].message, /^No group of No Code Studio is named Manager: .*The groups: Comptabilité, Direction, Managers\. .*nocode-group-create \(the user allows it on a card\)\.$/);
   assert.ok(!JSON.stringify(forAdmin).includes('"user":'), 'the members of the groups are not given');
 
   const down = server({ c8oforms: c8oforms({ settings: null }) });
@@ -609,6 +619,9 @@ test('update: =expressions converted, the ones without equivalent kept and named
   assert.equal(plain.status, 'ok');
   assert.equal(plain.converted, undefined);
   assert.equal(plain.message, undefined);
+  // the steps give Managers, which the roles the workflow declares do not list (usage feedback M52): said in roleWarnings
+  assert.deepEqual(plain.roleWarnings.map(w => [w.code, w.roles]), [['role_not_declared', ['Managers']]]);
+  assert.match(plain.roleWarnings[0].message, /add \{key, label\} to roles/);
   assert.match(plain.next, /never =expressions/);
   assert.equal(storedDraft(s, workflowKey).instanceTitle, '{{ title }} for {{ api.workflow.requester }}');
 });

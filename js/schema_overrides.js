@@ -1848,6 +1848,56 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     };
   }
 
+  // The groups of No Code Studio (js/nocode_groups.js): a name, and the users to put in it by their e-mail addresses.
+  function nocodeGroupMembersProperty(required) {
+    return {
+      type: "array",
+      maxItems: 50,
+      items: { type: "string" },
+      description: (required ? "" : "Optional: ") + "the e-mail addresses of users of No Code Studio to put in the group (50 at most), as the user gave them."
+    };
+  }
+
+  function nocodeGroupInputSchema(seq) {
+    var project = nocodeFormsProjectProperty();
+    var token = nocodeFormsTokenProperty();
+    if (seq === "tools_nocode_group_list") {
+      return {
+        type: "object",
+        properties: {
+          project: project,
+          name: { type: "string", description: "Optional: only the groups whose name contains this text (case ignored)." },
+          token: token
+        },
+        additionalProperties: false
+      };
+    }
+    if (seq === "tools_nocode_group_create") {
+      return {
+        type: "object",
+        properties: {
+          project: project,
+          name: { type: "string", maxLength: 100, description: "Name of the new group, exactly as workflow steps will name it in their roles." },
+          members: nocodeGroupMembersProperty(false),
+          token: token
+        },
+        required: ["name"],
+        additionalProperties: false
+      };
+    }
+    return {
+      type: "object",
+      properties: {
+        project: project,
+        group: { type: "string", description: "Name of an existing group, exactly as nocode-group-list gives it." },
+        members: nocodeGroupMembersProperty(true),
+        token: token
+      },
+      required: ["group", "members"],
+      additionalProperties: false
+    };
+  }
+
   function nocodeFormPublishInputSchema() {
     return {
       type: "object",
@@ -3649,6 +3699,9 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     if (seq === "tools_nocode_form_version_create") {
       return nocodeFormVersionCreateInputSchema();
     }
+    if (seq === "tools_nocode_group_list" || seq === "tools_nocode_group_create" || seq === "tools_nocode_group_member_add") {
+      return nocodeGroupInputSchema(seq);
+    }
     if (seq.indexOf("tools_workflow_") === 0 && workflowInputSchema(seq)) {
       return workflowInputSchema(seq);
     }
@@ -3995,6 +4048,9 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     tools_nocode_baserow_rows_delete: true,
     // refused in read-only mode only (C8O.studioWriteConfirm.UNCONFIRMED_WRITES)
     tools_nocode_form_version_create: true,
+    // always held on a card of the Tigo panel (js/nocode_groups.js, js/nocode_write_confirm.js ALWAYS_CONFIRM)
+    tools_nocode_group_create: true,
+    tools_nocode_group_member_add: true,
     tools_nocode_workflow_create: true,
     tools_nocode_workflow_update: true,
     tools_nocode_workflow_form_create: true,

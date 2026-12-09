@@ -202,7 +202,10 @@ test('the No Code wait answers what each No Code write tool declares', () => {
   const host = {
     server: () => ({ get: k => server.has(k) ? server.get(k) : null, set: (k, v) => server.set(k, v) }),
     newMap: () => new FakeMap(), getForm: () => null, now: () => clock.now,
-    sleep: ms => { clock.now += ms; }, uuid: () => 'n' + clock.now
+    sleep: ms => { clock.now += ms; }, uuid: () => 'n' + clock.now,
+    // a group of No Code Studio is planned before its card (js/nocode_groups.js)
+    groupPlan: (sequence, args) => ({ plan: { group: 'Moderators', passKey: 'k', card: { formId: '', formName: 'Moderators', items: [{ action: 'create_group', target: 'Moderators', names: ['alice'] }] } } }),
+    grantPass: () => { throw new Error('no pass while the card waits'); }
   };
   const problems = [];
   let checked = 0;

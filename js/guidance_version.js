@@ -266,7 +266,7 @@ C8O.guidance = C8O.guidance || {};
   var NOCODE_WRITE_TOOLS = {
     "nocode-form-create": true, "nocode-form-edit": true, "nocode-form-update": true, "nocode-form-publish": true,
     "nocode-app-create": true, "nocode-baserow-schema-apply": true, "nocode-baserow-rows-delete": true,
-    "nocode-form-version-create": true
+    "nocode-form-version-create": true, "nocode-group-create": true, "nocode-group-member-add": true
   };
   var NOCODE_NOTICE_KEY = "lib_ConvertigoMCP.noCodeSkillNotices";
   var NOCODE_NOTICE_MAX = 5000;

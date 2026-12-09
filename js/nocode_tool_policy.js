@@ -13,6 +13,8 @@ C8O.nocodeToolPolicy = {
       "tools_nocode_form_create", "tools_nocode_form_edit", "tools_nocode_form_update",
       "tools_nocode_form_publish", "tools_nocode_app_create", "tools_nocode_form_preview_capture",
       "tools_nocode_form_version_create",
+      // the groups of No Code Studio: listed to every user, created and filled by its administrators (js/nocode_groups.js)
+      "tools_nocode_group_list", "tools_nocode_group_create", "tools_nocode_group_member_add",
       "tools_nocode_baserow_catalog_list", "tools_nocode_baserow_rows_list", "tools_nocode_baserow_schema_apply",
       "tools_nocode_baserow_rows_delete",
       "tools_nocode_baserow_schema_get",

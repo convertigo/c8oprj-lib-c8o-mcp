@@ -1,0 +1,38 @@
+accessibility: Private
+comment: |
+  List the groups of No Code Studio
+  Lists the groups of No Code Studio the authenticated user sees, as the Studio shows them when the user chooses the people of a workflow (C8Oforms.APIV2_WorkflowPrincipals: every group to an administrator or to a user who designs workflows), else the groups the user is in. A workflow step names its people by a group name (states.<key>.roles): read the names here before writing a role. Answers the groups (name, member when the user is in it), scope (all or member) and canManage (the user is an administrator of No Code Studio, who may create groups and add members). Changes nothing.
+responseTimeout: 120
+↓Run [steps.SimpleStep-1820900000001]: 
+  expression: |
+    'include("js/nocode_forms.js");
+    include("js/nocode_ui_labels.js");
+    include("js/nocode_groups.js");
+    try {
+      result = C8O.nocodeGroups.list({ name: name }, { project: project, token: C8O.nocodeForms.callerToken({ token: token }) });
+    } catch (e) {
+      result = { status: "error", error: { code: "group_list_failed", message: "Unable to list the groups through the No Code API: " + (e && e.message ? e.message : e) } };
+    }'
+↓result [steps.JsonToXmlStep-1820900000002]: 
+  jsonObject: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: JS
+        - →→: result
+  key: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: PLAIN
+        - →→: result
+↓project [variables.RequestableVariable-1820900000003]: 
+  comment: C8Oforms project name. Defaults to C8Oforms.
+  description: C8Oforms project name. Defaults to C8Oforms.
+  value: C8Oforms
+↓name [variables.RequestableVariable-1820900000004]: 
+  comment: Optional: only the groups whose name contains this text (case ignored).
+  description: Optional: only the groups whose name contains this text (case ignored).
+↓token [variables.RequestableVariable-1820900000005]: 
+  comment: No Code Studio bearer token used to authenticate the C8Oforms API calls.
+  description: No Code Studio bearer token used to authenticate the C8Oforms API calls.

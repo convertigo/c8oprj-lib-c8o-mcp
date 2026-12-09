@@ -718,6 +718,9 @@ if (typeof C8O === "undefined") {
     tools_project_save: nothing,
     // a named version of an application: a version added to its history, the application does not change
     tools_nocode_form_version_create: nothing,
+    // a group of No Code Studio and its members: no project object (js/nocode_groups.js)
+    tools_nocode_group_create: nothing,
+    tools_nocode_group_member_add: nothing,
     tools_project_reload: nothing,
     tools_project_source_sync: nothing,
     tools_mobile_builder_build: nothing,

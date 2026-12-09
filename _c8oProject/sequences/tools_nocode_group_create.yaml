@@ -1,0 +1,42 @@
+accessibility: Private
+comment: |
+  Create a group of No Code Studio
+  Creates a group of No Code Studio, as the button Create a group of Administration > Groups does (C8Oforms.admin_groups_post then admin_group_upsert): the user is its first member, it gives no permission. Optional members (e-mail addresses of users of No Code Studio) are added to it. Only for an administrator of No Code Studio: C8Oforms refuses anyone else, and the answer then says where an administrator does it. Always waits for the user to allow it on a confirmation card of the Tigo panel, whether Confirmer avant de modifier is on or off; a group that exists is not created again. Use it when a workflow step needs a group that does not exist (nocode-group-list).
+responseTimeout: 120
+↓Run [steps.SimpleStep-1820900000011]: 
+  expression: |
+    'include("js/nocode_forms.js");
+    include("js/nocode_ui_labels.js");
+    include("js/nocode_groups.js");
+    try {
+      result = C8O.nocodeGroups.write(C8O.nocodeGroups.CREATE, { name: name, members: members }, { project: project, token: C8O.nocodeForms.callerToken({ token: token }) });
+    } catch (e) {
+      result = { status: "error", saved: false, error: { code: "group_create_failed", message: "Unable to create the group through the No Code API: " + (e && e.message ? e.message : e) } };
+    }'
+↓result [steps.JsonToXmlStep-1820900000012]: 
+  jsonObject: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: JS
+        - →→: result
+  key: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: PLAIN
+        - →→: result
+↓project [variables.RequestableVariable-1820900000013]: 
+  comment: C8Oforms project name. Defaults to C8Oforms.
+  description: C8Oforms project name. Defaults to C8Oforms.
+  value: C8Oforms
+↓name [variables.RequestableVariable-1820900000014]: 
+  comment: Name of the group, as workflow steps will name it (100 characters at most).
+  description: Name of the group, as workflow steps will name it (100 characters at most).
+  required: true
+↓members [variables.RequestableVariable-1820900000015]: 
+  comment: Optional: e-mail addresses of the users of No Code Studio to add to the group (a JSON array, 50 at most).
+  description: Optional: e-mail addresses of the users of No Code Studio to add to the group (a JSON array, 50 at most).
+↓token [variables.RequestableVariable-1820900000016]: 
+  comment: No Code Studio bearer token used to authenticate the C8Oforms API calls.
+  description: No Code Studio bearer token used to authenticate the C8Oforms API calls.

@@ -507,7 +507,9 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
   // What Tigo can give as the people of a step (states.<key>.roles, startRoles, readRoles, on.<action>.roles), and what
   // the workflow already gives, each with its kind: group, user, directory (a role of the role directory), requester,
   // anyone, or other (no group the user sees, no role of the directory).
-  function roleChoicesOf(session, actor, definition) {
+  // withoutDirectory: the roles of the role directory are not read (an update checks its groups only, and says nothing
+  // of a role that may come from the directory).
+  function roleChoicesOf(session, actor, definition, withoutDirectory) {
     var visible = choosableGroups(session, actor);
     var out = {
       groups: visible.groups,
@@ -519,7 +521,7 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
     };
     var directory = isObject(definition) && isObject(definition.roleDirectory) ? definition.roleDirectory : null;
     if (directory !== null && isObject(directory.table) && trimmed(directory.table.id).length) {
-      var read = directoryRoles(session, directory);
+      var read = withoutDirectory === true ? { roles: null, note: "not read" } : directoryRoles(session, directory);
       out.directory = { table: directory.table, emailColumn: directory.emailColumn || null, roleColumn: directory.roleColumn || null, roles: read.roles };
       if (read.note) { out.directory.note = read.note; }
     }
@@ -538,6 +540,55 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
       return { role: role, kind: kind };
     });
     return out;
+  }
+
+  // What the roles of a workflow lack (usage feedback M52, 09/12: a step named a group nobody had created, and the
+  // engine only said it was not declared): the roles no group the user sees holds (nor a user, the requester, anyone or a
+  // role of the role directory), with the groups that exist and the tools that list and create them; and the roles the
+  // engine says the workflow does not declare in its own roles list. [] when nothing is missing.
+  function roleWarningsOf(choices, validation) {
+    var warnings = [];
+    var member = choices.groupsScope === "member";
+    var unread = choices.directory !== null && !Array.isArray(choices.directory.roles);
+    var unknown = (choices.inUse || []).filter(function (item) { return item.kind === "other"; }).map(function (item) { return item.role; });
+    if (unknown.length && !unread) {
+      var names = choices.groups.slice(0, 30).join(", ") + (choices.groups.length > 30 ? ", …" : "");
+      warnings.push({
+        code: "role_without_group",
+        roles: unknown,
+        message: (member ? "None of the groups the user is in is named " : "No group of No Code Studio is named ") + unknown.join(", ") +
+          ": nobody holds " + (unknown.length > 1 ? "these roles" : "this role") + ", so " + (unknown.length > 1 ? "their" : "its") + " steps wait for nobody. " +
+          (choices.groups.length ? (member ? "The user's groups: " : "The groups: ") + names + "." : (member ? "The user is in no group." : "No Code Studio has no group yet.")) +
+          " Write an existing group exactly as nocode-group-list gives it, or have an administrator create it: nocode-group-create (the user allows it on a card)" +
+          (member ? "; the user may not see every group." : ".")
+      });
+    }
+    var undeclared = [];
+    (validation && Array.isArray(validation.warnings) ? validation.warnings : []).forEach(function (issue) {
+      var found = /role '([^']+)' is not declared in 'roles'/.exec(String(isObject(issue) ? issue.message : issue));
+      if (found && undeclared.indexOf(found[1]) === -1) {
+        undeclared.push(found[1]);
+      }
+    });
+    if (undeclared.length) {
+      warnings.push({
+        code: "role_not_declared",
+        roles: undeclared,
+        message: "The workflow declares its roles (roles: [{key, label}]) and not " + undeclared.join(", ") + ": add {key, label} to roles for each " +
+          "(the key is the group name, the label what the screens show), or give its steps a declared role."
+      });
+    }
+    return warnings;
+  }
+
+  // The roles a definition gives that are neither the requester, anyone nor a user: a check of the groups is needed.
+  function namesGroups(definition) {
+    var used = [];
+    roleLists(definition).forEach(function (list) { used = used.concat(roleItems(list.holder[list.key])); });
+    return used.some(function (role) {
+      var key = typeof role === "string" ? role.toLowerCase() : "";
+      return key.length && key !== "initiator" && key !== "*" && reservedLogin(role) === null && !EMAIL.test(role);
+    });
   }
 
   // The table of a role directory in the no-code database of the user, when js/nocode_baserow.js is loaded: the table of
@@ -676,6 +727,10 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
     out.status = "ok";
     out.actor = actor;
     out.roleChoices = roleChoicesOf(session, actor, draft.definition);
+    var roleWarnings = roleWarningsOf(out.roleChoices, out.validation);
+    if (roleWarnings.length) {
+      out.roleWarnings = roleWarnings;
+    }
     return out;
   }
 
@@ -926,6 +981,12 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
       if (directory.changed && directory.directory) {
         out.roleDirectory = { table: directory.directory.table || null, emailColumn: directory.directory.emailColumn || null, roleColumn: directory.directory.roleColumn || null };
         messages.push(directoryRisk(directory.directory));
+      }
+      // the groups its steps name, checked when it names any (one read of No Code Studio)
+      var roleWarnings = namesGroups(next) || (out.validation && (out.validation.warnings || []).length)
+        ? roleWarningsOf(namesGroups(next) ? roleChoicesOf(session, actor, next, true) : { inUse: [], groups: [], directory: null }, out.validation) : [];
+      if (roleWarnings.length) {
+        out.roleWarnings = roleWarnings;
       }
       if (messages.length) {
         out.message = messages.join(" ");
