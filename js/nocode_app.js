@@ -997,7 +997,7 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
   // with lean cells, cells wrapped in { value }: defaultFrom column reads its text whatever the shape.
   function detailField(column, name, listName, app, t) {
     var type = trimmed(column.type);
-    var field = { type: "text", name: name, label: column.name, disabled: true };
+    var field = { type: "text", name: name, label: column.name, disabled: true, style: "st_readonly" };
     var cell = "(fields[" + JSON.stringify(listName) + "] ? fields[" + JSON.stringify(listName) + "][" + JSON.stringify(column.name) + "] : null)";
     if (type === "date") {
       field.type = "datetime";

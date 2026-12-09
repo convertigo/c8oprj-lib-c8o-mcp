@@ -183,8 +183,8 @@ C8O.nocodeAppDesign = C8O.nocodeAppDesign || {};
   };
 
   var STYLE_NAMES = {
-    fr: { section: "Carte de section", dataView: "Carte de données", card: "Carte", panel: "Panneau", hero: "Bandeau d'accueil", toolbar: "Barre de recherche" },
-    en: { section: "Section card", dataView: "Data card", card: "Card", panel: "Panel", hero: "Home banner", toolbar: "Search bar" }
+    fr: { section: "Carte de section", dataView: "Carte de données", card: "Carte", panel: "Panneau", hero: "Bandeau d'accueil", toolbar: "Barre de recherche", readonly: "Valeur affichée" },
+    en: { section: "Section card", dataView: "Data card", card: "Card", panel: "Panel", hero: "Home banner", toolbar: "Search bar", readonly: "Value shown" }
   };
 
   // The named styles of the visible surfaces (sections, lists and charts, cards, the home banner, the search bar): the user
@@ -202,7 +202,9 @@ C8O.nocodeAppDesign = C8O.nocodeAppDesign || {};
       { id: "st_card", name: names.card, boxStyle: { margin: "8px", padding: (t.pad + 4) + "px", border: line, borderRadius: radius, backgroundColor: t.surface, boxShadow: "sm", states: { hover: { borderColor: t.softBorder, boxShadow: "md" } } } },
       { id: "st_panel", name: names.panel, boxStyle: { margin: "8px", padding: t.pad + "px", border: line, borderRadius: radius, backgroundColor: t.surface, boxShadow: "sm", screens: { phone: phone } } },
       { id: "st_hero", name: names.hero, boxStyle: { margin: "0 0 24px 0", padding: "32px", border: "0", borderRadius: radius, backgroundColor: t.brand, screens: { phone: { padding: "20px" } } } },
-      { id: "st_toolbar", name: names.toolbar, boxStyle: { margin: "0 0 16px 0", padding: "12px 12px 0 12px", border: line, borderRadius: radius, backgroundColor: t.surface } }
+      { id: "st_toolbar", name: names.toolbar, boxStyle: { margin: "0 0 16px 0", padding: "12px 12px 0 12px", border: line, borderRadius: radius, backgroundColor: t.surface } },
+      // a value shown, not entered: the field of a detail page reads as text, without the grey of a disabled input
+      { id: "st_readonly", name: names.readonly, componentBoxStyle: { states: { readOnly: { backgroundColor: "transparent", borderColor: "transparent", textColor: t.text, opacity: "1" } } } }
     ];
   };
 

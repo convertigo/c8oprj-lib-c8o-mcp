@@ -1982,7 +1982,7 @@ test('nocode-app-create: the theme of the application, a preset and the brand co
   assert.equal(plain.wallpaper.color, '#F6F7FB');
   assert.equal(plain.config.theme, undefined, 'a white bar is left to the publication: the preview draws its icons white over a white main color');
   assert.match(plain.config.styleSheet, /--ion-color-primary: #4F46E5;/);
-  assert.deepEqual(plain.config.styles.map(style => style.id), ['st_section', 'st_data', 'st_card', 'st_panel', 'st_hero', 'st_toolbar']);
+  assert.deepEqual(plain.config.styles.map(style => style.id), ['st_section', 'st_data', 'st_card', 'st_panel', 'st_hero', 'st_toolbar', 'st_readonly']);
   assert.ok(plain.config.styles.every(style => style.name && (style.boxStyle || style.componentBoxStyle)), 'each named style has a name the Layout panel lists');
   assert.ok(!plain.config.styles.some(style => /^st_role_/.test(style.id)), 'no role style: an edit would give it to the components it adds');
   const brand = planApp(visitsSpec({ theme: { preset: 'institutional', primary: '#E30613' } }), ...noWorkspaceTables);
@@ -2158,6 +2158,14 @@ test('nocode-app-create: the lists keep one line per cell', () => {
   const { form } = planApp(interventionsSpec(), ...noWorkspaceTables);
   assert.equal(byName(form, 'intervention_list').config.gridTruncateText, true);
   assert.equal(byName(form, 'intervention_recent').config.gridTruncateText, true);
+});
+// The detail reads as text: its fields read-only, without the grey of a disabled input.
+test('nocode-app-create: the detail reads as text', () => {
+  const { form } = planApp(interventionsSpec(), ...noWorkspaceTables);
+  assert.equal(byName(form, 'intervention_detail_client').config.style, 'st_readonly');
+  const readOnly = form.config.styles.find(style => style.id === 'st_readonly');
+  const state = clone(readOnly.componentBoxStyle.states.readOnly);
+  assert.deepEqual([state.backgroundColor, state.borderColor, state.opacity], ['transparent', 'transparent', '1']);
 });
 test('nocode-app-create: the month column of the dashboard is a formula of the new table', () => {
   const C8O = api(undefined, ['js/nocode_baserow.js', 'js/nocode_app_design.js', 'js/nocode_app.js']);
