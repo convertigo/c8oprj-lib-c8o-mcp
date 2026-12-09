@@ -533,7 +533,11 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
   // The reduced JSON and the outline of the application, from the entities and the actual columns of their tables.
   // features: what the C8Oforms of the server writes beyond its first contracts (C8O.nocodeForms.servedFeatures).
   function buildReduced(app, model, features) {
-    features = features || {};
+    var served = {};
+    Object.keys(features || {}).forEach(function (key) { served[key] = features[key]; });
+    // the number formats write the separators of the language of the application
+    served.language = app.language;
+    features = served;
     var reduced = {
       name: app.name,
       description: app.description || undefined,
@@ -779,8 +783,8 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
   }
 
   // The config of a grid: one line per cell (a phone keeps its rows short, the whole text shows on hover or focus) and, when
-  // the C8Oforms of the server writes column formats, its numbers in the language of the viewer with up to two decimals
-  // (3 and 1,5 rather than the 3.0 and 1.5 of the database).
+  // the C8Oforms of the server writes column formats, its numbers in the language of the application (3 and 1,5 rather than
+  // the 3.0 and 1.5 of the database).
   function gridLook(names, spec, features) {
     var config = { gridTruncateText: true };
     var formats = numberFormats(names, spec, features);
@@ -789,18 +793,34 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
   }
 
   // config.columnFormats of the number columns among names (an aggregation key sum_<column> counts as its column), or null
-  // when the contract served has no column formats (C8Oforms before contract v91) or no number column is shown.
+  // when the contract served has no column formats (C8Oforms before contract v91) or no number column is shown. A format
+  // names the separators of the language of the application: the save of C8Oforms does not keep an empty format {}. A
+  // column asking two decimals or more keeps them (an amount shows its cents); the others show up to two, without the
+  // trailing zeros.
+  var LANGUAGE_SEPARATORS = { fr: "SPACE_COMMA", de: "PERIOD_COMMA", es: "PERIOD_COMMA", it: "PERIOD_COMMA", pt: "PERIOD_COMMA", nl: "PERIOD_COMMA" };
   function numberFormats(names, spec, features) {
     if (!features || features.columnFormats !== true) { return null; }
-    var types = {};
-    spec.columns.forEach(function (column) { types[trimmed(column.name)] = trimmed(column.type); });
+    var columns = {};
+    spec.columns.forEach(function (column) { columns[trimmed(column.name)] = column; });
+    var separators = LANGUAGE_SEPARATORS[trimmed(features.language).toLowerCase().split(/[-_]/)[0]] || "COMMA_PERIOD";
     var formats = {};
     ensureArray(names).forEach(function (name) {
       var key = trimmed(name);
       var base = /^(sum|avg|min|max)_/.test(key) ? key.substring(key.indexOf("_") + 1) : key;
-      if (NUMERIC_TYPES.indexOf(types[base]) >= 0) { formats[key] = {}; }
+      var column = columns[base];
+      if (!column || NUMERIC_TYPES.indexOf(trimmed(column.type)) < 0) { return; }
+      var format = { separators: separators };
+      var decimals = columnDecimals(spec, column);
+      if (decimals >= 2) { format.decimals = Math.min(decimals, 6); }
+      formats[key] = format;
     });
     return Object.keys(formats).length ? formats : null;
+  }
+  // The decimals a number column asks: those of its spec, else those of its Baserow column, else none.
+  function columnDecimals(spec, column) {
+    var field = spec.fieldSpecs ? spec.fieldSpecs[trimmed(column.name).toLowerCase()] : null;
+    if (field && field.decimals != null) { return Number(field.decimals); }
+    return column.number_decimal_places != null ? Number(column.number_decimal_places) : 0;
   }
 
   // The names of the data views of a dashboard, in the order of the page: a save reads them again.

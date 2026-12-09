@@ -2141,13 +2141,23 @@ test('nocode-app-create: the dashboard of an empty table gives way to one card w
   assert.match(pageOf(form, 'Tableau de bord').styleSheet, /\.c8o-gallery-empty:not\(\.c8o-gallery-loading\) \{ display: none; \}/);
   assert.match(JSON.stringify(result.pages), /intervention_board_empty: shown while the table has no row/);
 });
-// Numbers in the language of the viewer where the served contract writes column formats (C8Oforms contract v91): 3 and
-// 1,5 rather than the 3.0 and 1.5 of the database; nothing for an older contract.
-test('nocode-app-create: numbers in the language of the viewer when the contract writes column formats', () => {
+// Numbers in the language of the application where the served contract writes column formats (C8Oforms contract v91):
+// 3 and 1,5 rather than the 3.0 and 1.5 of the database, an amount with its cents; nothing for an older contract. The
+// save of C8Oforms drops an empty format {} (bench 09/12): every format names its separators.
+test('nocode-app-create: numbers in the language of the application when the contract writes column formats', () => {
   const served = planApp(interventionsSpec(), ...noWorkspaceTables).form;
-  assert.deepEqual(clone(byName(served, 'intervention_list').config.columnFormats), { 'Durée': {} });
-  assert.deepEqual(clone(byName(served, 'intervention_recent').config.columnFormats), { 'Durée': {} });
-  assert.deepEqual(clone(byName(served, 'intervention_breakdown').config.columnFormats), { 'sum_Durée': {} });
+  assert.deepEqual(clone(byName(served, 'intervention_list').config.columnFormats), { 'Durée': { separators: 'SPACE_COMMA' } });
+  assert.deepEqual(clone(byName(served, 'intervention_recent').config.columnFormats), { 'Durée': { separators: 'SPACE_COMMA' } });
+  assert.deepEqual(clone(byName(served, 'intervention_breakdown').config.columnFormats), { 'sum_Durée': { separators: 'SPACE_COMMA' } });
+  const amounts = interventionsSpec(true, { language: 'en' });
+  amounts.entities[0].fields[3] = { name: 'Amount', type: 'number', decimals: 2 };
+  const english = planApp(amounts, ...noWorkspaceTables).form;
+  assert.deepEqual(clone(byName(english, 'intervention_list').config.columnFormats), { Amount: { separators: 'COMMA_PERIOD', decimals: 2 } }, 'an amount keeps its cents');
+  for (const item of [served, english].flatMap(form => form.formulaire)) {
+    for (const format of Object.values((item.config && item.config.columnFormats) || {})) {
+      assert.ok(Object.keys(format).length > 0, item.name + ': no empty format');
+    }
+  }
   const older = planApp(interventionsSpec(), [], { workspaces: [{ id: 10, name: 'Team', bases: [] }], features: {} });
   assert.equal(older.result.status, 'ok', JSON.stringify(older.result));
   assert.equal(byName(older.form, 'intervention_list').config.columnFormats, undefined, 'a C8Oforms before contract v91 gets no column format');
