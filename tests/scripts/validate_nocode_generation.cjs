@@ -1977,6 +1977,7 @@ test('nocode-app-create: the theme of the application, a preset and the brand co
   const plain = planApp(visitsSpec(), ...noWorkspaceTables).form;
   assert.equal(plain.thumbnail.color.toUpperCase(), '#4F46E5', 'the clean preset by default, like a new NGX application');
   assert.equal(plain.wallpaper.color, '#F6F7FB');
+  assert.equal(plain.config.theme, undefined, 'a white bar is left to the publication: the preview draws its icons white over a white main color');
   assert.match(plain.config.styleSheet, /--ion-color-primary: #4F46E5;/);
   assert.deepEqual(plain.config.styles.map(style => style.id), ['st_section', 'st_data', 'st_card', 'st_panel', 'st_hero', 'st_toolbar']);
   assert.ok(plain.config.styles.every(style => style.name && style.boxStyle), 'each named style has a name the Layout panel lists');
@@ -2026,6 +2027,7 @@ test('nocode-app-create: the options of a new choice column take the colors of t
     ['success', 'info', 'warning', 'danger', 'muted', 'success', 'info', 'warning', 'danger', 'muted', null]);
   assert.equal(design.tone('Nouveautés'), 'warning', 'a word start matches');
   assert.equal(design.tone('Inactivité'), null, 'a word inside another does not');
+  assert.deepEqual(['Oui', 'Non', 'Yes', 'No', 'Nouveau', 'Nord'].map(design.tone), ['success', 'muted', 'success', 'muted', 'warning', null], 'a yes/no answer, as a whole word');
   assert.ok(design.isStatus('Statut', ['A', 'B']), 'a column named so');
   assert.ok(design.isStatus('Étape', ['A', 'B']));
   assert.ok(design.isStatus('Avancement des travaux', ['A', 'B']));
@@ -2067,7 +2069,7 @@ test('nocode-app-create: a dashboard composed from the columns: KPI, a card per 
   const vars = breakdown.sources['lib_BaseRow.formssource_GetTableData'].vars;
   assert.equal(vars.forms_tableGroupBy.str, 'Statut');
   assert.equal(vars.forms_tableAggregations.str, 'count=Interventions,sum:Durée=Durée');
-  assert.match(breakdown.config.galleryTemplate.str, /\{\{value: Statut\}\}.*\{\{value: count\}\}.*Durée : \{\{value: sum_Durée\}\}/);
+  assert.match(breakdown.config.galleryTemplate.str, /\{\{value: Statut\}\}.*\{\{value: count\}\}.*<div>Durée<\/div><div>\{\{value: sum_Durée\}\}/);
   assert.equal(breakdown.config.galleryPaging, 'all', 'every group, the KPI add them up');
   const rule = breakdown.config.formatRules[0];
   assert.deepEqual(rule.apply, { to: 'card' });
@@ -2099,6 +2101,16 @@ test('nocode-app-create: a dashboard composed from the columns: KPI, a card per 
   const refreshed = flowOf(form, 'save_intervention').elements.filter(e => e.type === 'refresh_grid').map(e => byId(form, e.config.targetGrid).name);
   assert.deepEqual(refreshed, ['intervention_list', 'intervention_breakdown', 'intervention_chart_type', 'intervention_chart_month', 'intervention_recent']);
   assert.ok(JSON.stringify(result).length < 4500, JSON.stringify(result).length + ' characters');
+});
+test('nocode-app-create: without another choice column the chart shares the first number out by the status', () => {
+  const spec = interventionsSpec();
+  spec.entities[0].fields = spec.entities[0].fields.filter(f => f.name !== 'Type');
+  const { form, validation } = planApp(spec, ...noWorkspaceTables);
+  assert.deepEqual(validation.warnings.filter(w => w.code !== 'baserow_identity_pending_creation').map(w => w.code), []);
+  const chart = byName(form, 'intervention_chart_statut');
+  const vars = chart.sources['lib_BaseRow.formssource_GetTableData'].vars;
+  assert.equal(vars.forms_tableAggregations.str, 'sum:Durée=Durée');
+  assert.equal(chart.config.label, 'Durée par statut');
 });
 test('nocode-app-create: the month column of the dashboard is a formula of the new table', () => {
   const C8O = api(undefined, ['js/nocode_baserow.js', 'js/nocode_app_design.js', 'js/nocode_app.js']);

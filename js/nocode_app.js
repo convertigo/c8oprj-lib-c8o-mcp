@@ -155,6 +155,7 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
         kpiOpen: "À traiter",
         kpiOpenHint: function (values) { return values.map(lowerFirst).join(", "); },
         byColumn: function (column) { return capitalize(many) + " par " + lowerFirst(column); },
+        sumBy: function (number, column) { return capitalize(number) + " par " + lowerFirst(column); },
         byMonth: capitalize(many) + " par mois",
         groupHint: function (column) { return column + " : "; },
         recentTitle: (fem ? "Dernières " : "Derniers ") + many,
@@ -206,6 +207,7 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
       kpiOpen: "To handle",
       kpiOpenHint: function (values) { return values.map(lowerFirst).join(", "); },
       byColumn: function (column) { return capitalize(many) + " by " + lowerFirst(column); },
+      sumBy: function (number, column) { return capitalize(number) + " by " + lowerFirst(column); },
       byMonth: capitalize(many) + " by month",
       groupHint: function (column) { return column + ": "; },
       recentTitle: "Latest " + many,
@@ -726,7 +728,7 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
           actionLayout(claim(k + "_form_actions", "the actions"), formButtons)
         ], [
           k + "_form_main: " + spec.inputs.map(function (input) { return input.name === input.column.name ? input.name : input.name + " -> " + input.column.name; }).join(", "),
-          "save_" + k + ": " + (spec.explicitSave ? "forms_AddRowFromData" : "forms_AddRow") + " on " + spec.tableLabel + ", toast, " + (screens.list ? "refresh " + listName + ", " : "") + "reset, " + (backPage ? "back to " + backPage : "stay")
+          "save_" + k + ": " + (spec.explicitSave ? "forms_AddRowFromData" : "forms_AddRow") + " on " + spec.tableLabel + ", toast, " + (screens.list ? "refresh " + listName + ", " : "") + (boardNames && boardNames.length ? "refresh the dashboard, " : "") + "reset, " + (backPage ? "back to " + backPage : "stay")
         ]);
       }
 
@@ -850,7 +852,7 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
       var b = board.breakdown;
       title(k + "_breakdown_title", t.byColumn(b.column));
       var config = {
-        galleryTemplate: { str: D.groupTemplate(theme, b.column, "count", b.hintKey, b.hintColumn ? t.groupHint(b.hintColumn) : ""), html: true, type: "html" },
+        galleryTemplate: { str: D.groupTemplate(theme, b.column, "count", b.hintKey, b.hintColumn || ""), html: true, type: "html" },
         galleryPaging: "all",
         cardsPerLine: cardsPerLine(b.values.length), cardsPerLineTablet: Math.min(cardsPerLine(b.values.length), 2), cardsPerLinePhoneL: 2, cardsPerLinePhoneP: 2
       };
@@ -868,14 +870,14 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
     board.charts.forEach(function (chart) {
       var name = claim(k + "_chart_" + (chart.kind === "month" ? "month" : slug(chart.column)), "a chart");
       var item = { type: "chart", name: name, label: chart.label, config: { type: chart.chart, height: "300" },
-        source: { table: spec.table, columns: [chart.column], groupBy: chart.column, aggregations: "count=" + t.kpiCount } };
+        source: { table: spec.table, columns: chart.aggregation ? [chart.column, chart.aggregation.split(":")[1].split("=")[0]] : [chart.column], groupBy: chart.column, aggregations: chart.aggregation || "count=" + t.kpiCount } };
       if (chart.kind === "month") {
         item.source.sort = chart.column;
         item.source.filter = { column: chart.column, operator: "not_empty" };
         item.xAxis = { format: "month_short" };
       }
       charts.push(surface(item, "st_data"));
-      notes.push(name + ": " + chart.chart + " by " + (chart.kind === "month" ? "month (formula column " + chart.column + ")" : chart.column));
+      notes.push(name + ": " + chart.chart + (chart.aggregation ? " of " + chart.aggregation.split("=")[0] : "") + " by " + (chart.kind === "month" ? "month (formula column " + chart.column + ")" : chart.column));
     });
     if (charts.length > 1) {
       charts.forEach(function (chart) { chart.style = "st_panel"; delete chart.boxStyle; });
@@ -1138,7 +1140,10 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
     if (!out.given && board.charts !== false) {
       var other = choices.filter(function (item) { return !group || item.name !== group.name; })[0];
       var by = other || group;
-      if (by) {
+      if (by && by === group && numbers.length) {
+        // the cards already count the rows by that column: the chart shares the first number out instead
+        out.charts.push({ kind: "category", column: by.name, values: optionValues(by), status: by === status, chart: "donut", label: t.sumBy(numbers[0].name, by.name), aggregation: "sum:" + numbers[0].name + "=" + numbers[0].name.replace(/[,=<>]/g, " ") });
+      } else if (by) {
         out.charts.push({ kind: "category", column: by.name, values: optionValues(by), status: by === status, chart: "donut", label: t.byColumn(by.name) });
       }
       if (monthColumn) {

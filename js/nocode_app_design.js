@@ -155,14 +155,19 @@ C8O.nocodeAppDesign = C8O.nocodeAppDesign || {};
 
   // The root of the reduced form: main color (the bar), page background, thumbnail, style sheet and named styles.
   D.root = function (t, lang) {
-    return {
-      themeColor: t.barColor,
-      themeTextColor: t.barText,
+    var root = {
       backgroundColor: t.background,
       thumbnailColor: t.brand,
       styleSheet: D.styleSheet(t),
       config: { styles: D.namedStyles(t, lang) }
     };
+    // A white bar stays the bar of the publication: C8Oforms 2.4 draws the icons of the bar of the preview white over a
+    // white main color.
+    if (t.bar !== "surface") {
+      root.themeColor = t.barColor;
+      root.themeTextColor = t.barText;
+    }
+    return root;
   };
 
   // The Ionic primary color of the application: inputs, radios, the date picker, the chosen card of a list, the pager.
@@ -253,11 +258,14 @@ C8O.nocodeAppDesign = C8O.nocodeAppDesign || {};
       "<div style=\"font-size:0.85rem;color:" + t.muted + "\">{{value: Hint}}</div></div>";
   };
 
-  // The HTML of a card of the breakdown (one group of rows): the value of the group, its count, the total of a number.
-  D.groupTemplate = function (t, column, countKey, hintKey, hintPrefix) {
-    return "<div style=\"font-size:0.95rem;font-weight:600;color:" + t.text + "\">{{value: " + column + "}}</div>" +
-      "<div style=\"margin:6px 0 0 0;font-size:1.6rem;line-height:1.1;font-weight:700;color:" + t.primary + "\">{{value: " + countKey + "}}</div>" +
-      (hintKey ? "<div style=\"margin:2px 0 0 0;font-size:0.85rem;color:" + t.muted + "\">" + escapeHtml(hintPrefix || "") + "{{value: " + hintKey + "}}</div>" : "");
+  // The HTML of a card of the breakdown (one group of rows): the value of the group and its count on one line, the total
+  // of a number under them. The viewer draws a choice as its colored pill and aligns a number on the right: each line is
+  // a flex row that keeps them apart.
+  D.groupTemplate = function (t, column, countKey, hintKey, hintLabel) {
+    var row = "display:flex;align-items:center;justify-content:space-between;gap:8px";
+    return "<div style=\"" + row + "\"><div style=\"font-weight:600;color:" + t.text + "\">{{value: " + column + "}}</div>" +
+      "<div style=\"font-size:1.6rem;line-height:1.1;font-weight:700;color:" + t.primary + "\">{{value: " + countKey + "}}</div></div>" +
+      (hintKey ? "<div style=\"" + row + ";margin:8px 0 0 0;font-size:0.85rem;color:" + t.muted + "\"><div>" + escapeHtml(hintLabel || "") + "</div><div>{{value: " + hintKey + "}}</div></div>" : "");
   };
 
   // The look of the cards of a card list, from the theme.
@@ -281,6 +289,8 @@ C8O.nocodeAppDesign = C8O.nocodeAppDesign || {};
       "cancel", "archived", "draft", "abandoned", "inactive", "on hold", "suspended"]
   };
   var TONE_ORDER = ["muted", "danger", "success", "info", "warning"];
+  // Short answers compared as whole words (a yes/no column becomes Oui/Non or Yes/No).
+  var TONE_ANSWERS = { oui: "success", yes: "success", non: "muted", no: "muted" };
   // Baserow option colors of each tone (light ones: the list shows them as pills).
   var OPTION_COLORS = { success: "light-green", danger: "light-red", info: "light-blue", warning: "light-orange", muted: "light-gray" };
   var NEUTRAL_COLORS = ["light-blue", "light-purple", "light-cyan", "light-pink", "light-brown", "light-yellow", "light-gray"];
@@ -295,6 +305,7 @@ C8O.nocodeAppDesign = C8O.nocodeAppDesign || {};
   D.tone = function (value) {
     var text = " " + fold(value) + " ";
     if (text.trim() === "") { return null; }
+    if (TONE_ANSWERS[text.trim()]) { return TONE_ANSWERS[text.trim()]; }
     for (var o = 0; o < TONE_ORDER.length; o++) {
       var words = TONE_WORDS[TONE_ORDER[o]];
       for (var w = 0; w < words.length; w++) {
