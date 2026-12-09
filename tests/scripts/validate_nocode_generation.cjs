@@ -1809,6 +1809,7 @@ function planApp(spec, tables = [TICKETS], options = {}) {
       return { status: 'ok', schema, actions: schema.tables.filter(t => t.id == null).map(t => ({ type: 'create_table', table: t.name })), created: {} };
     }
   });
+  if (options.features) C8O.nocodeForms.servedFeatures = () => options.features;
   let compiled = null;
   const compile = C8O.nocodeForms.compile;
   C8O.nocodeForms.compile = (reduced, o) => (compiled = compile(reduced, o));
@@ -2139,6 +2140,18 @@ test('nocode-app-create: the dashboard of an empty table gives way to one card w
   assert.ok(!/"different"|"equals"/.test(condition(byName(form, 'intervention_breakdown'))), 'the breakdown stays on the page: it is the source of the state');
   assert.match(pageOf(form, 'Tableau de bord').styleSheet, /\.c8o-gallery-empty:not\(\.c8o-gallery-loading\) \{ display: none; \}/);
   assert.match(JSON.stringify(result.pages), /intervention_board_empty: shown while the table has no row/);
+});
+// Numbers in the language of the viewer where the served contract writes column formats (C8Oforms contract v91): 3 and
+// 1,5 rather than the 3.0 and 1.5 of the database; nothing for an older contract.
+test('nocode-app-create: numbers in the language of the viewer when the contract writes column formats', () => {
+  const served = planApp(interventionsSpec(), ...noWorkspaceTables).form;
+  assert.deepEqual(clone(byName(served, 'intervention_list').config.columnFormats), { 'Durée': {} });
+  assert.deepEqual(clone(byName(served, 'intervention_recent').config.columnFormats), { 'Durée': {} });
+  assert.deepEqual(clone(byName(served, 'intervention_breakdown').config.columnFormats), { 'sum_Durée': {} });
+  const older = planApp(interventionsSpec(), [], { workspaces: [{ id: 10, name: 'Team', bases: [] }], features: {} });
+  assert.equal(older.result.status, 'ok', JSON.stringify(older.result));
+  assert.equal(byName(older.form, 'intervention_list').config.columnFormats, undefined, 'a C8Oforms before contract v91 gets no column format');
+  assert.equal(byName(older.form, 'intervention_breakdown').config.columnFormats, undefined);
 });
 test('nocode-app-create: the month column of the dashboard is a formula of the new table', () => {
   const C8O = api(undefined, ['js/nocode_baserow.js', 'js/nocode_app_design.js', 'js/nocode_app.js']);

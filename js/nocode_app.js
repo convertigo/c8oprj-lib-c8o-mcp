@@ -531,7 +531,9 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
   }
 
   // The reduced JSON and the outline of the application, from the entities and the actual columns of their tables.
-  function buildReduced(app, model) {
+  // features: what the C8Oforms of the server writes beyond its first contracts (C8O.nocodeForms.servedFeatures).
+  function buildReduced(app, model, features) {
+    features = features || {};
     var reduced = {
       name: app.name,
       description: app.description || undefined,
@@ -685,7 +687,7 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
         var source = { table: spec.table, columns: spec.gridColumns, hidden: spec.gridColumns.filter(function (column) { return listColumns.indexOf(column) < 0; }) };
         if (conditions.length) { source.filter = conditions.length > 1 ? { all: conditions } : conditions[0]; }
         if (trimmed(list.sort).length) { source.sort = trimmed(list.sort); }
-        fields.push(surface({ type: "grid", name: claim(listName, "the list"), returned_value: "row_selected", AutoSizeColumns: false, source: source }, "st_data", "0 0 16px 0"));
+        fields.push(surface({ type: "grid", name: claim(listName, "the list"), returned_value: "row_selected", AutoSizeColumns: false, source: source, config: gridLook(listColumns, spec, features) }, "st_data", "0 0 16px 0"));
         notes.push(listName + ": " + spec.tableLabel + ", columns " + listColumns.join(", ") + (source.hidden.length ? " (hidden for the detail: " + source.hidden.join(", ") + ")" : "") + (source.sort ? ", sort " + source.sort : ""));
         fields.push(flat({ type: "description", name: claim(k + "_empty", "the empty state"), description: "<p style=\"margin:0;color:" + app.theme.muted + "\">" + escapeHtml(t.empty(!!screens.form)) + "</p>" }));
         var listButtons = [];
@@ -742,7 +744,7 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
 
       if (screens.dashboard) {
         var board = spec.dashboard;
-        var built = dashboardFields(app, board, spec, k, t, claim, boardNames, { formFlow: flows.form, formTitle: screens.form ? titles.form : "" });
+        var built = dashboardFields(app, board, spec, k, t, claim, boardNames, { features: features, formFlow: flows.form, formTitle: screens.form ? titles.form : "" });
         if (homeTitle) { built.fields.push(actionLayout(claim(k + "_dashboard_actions", "the actions"), [homeButton("dashboard")])); }
         page(titles.dashboard, "dashboard", { title: titles.dashboard, subtitle: trimmed(screens.dashboard.subtitle) || (board.given ? t.chartLabel(board.given.groupBy) + "." : t.dashboardSubtitle) }, built.fields, built.notes, built.page);
       }
@@ -774,6 +776,30 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
     }
     paintButtons(reduced.pages, D, theme);
     return { reduced: reduced, outline: outline };
+  }
+
+  // The config of a grid: when the C8Oforms of the server writes column formats, its numbers in the language of the viewer
+  // with up to two decimals (3 and 1,5 rather than the 3.0 and 1.5 of the database).
+  function gridLook(names, spec, features) {
+    var config = {};
+    var formats = numberFormats(names, spec, features);
+    if (formats) { config.columnFormats = formats; }
+    return config;
+  }
+
+  // config.columnFormats of the number columns among names (an aggregation key sum_<column> counts as its column), or null
+  // when the contract served has no column formats (C8Oforms before contract v91) or no number column is shown.
+  function numberFormats(names, spec, features) {
+    if (!features || features.columnFormats !== true) { return null; }
+    var types = {};
+    spec.columns.forEach(function (column) { types[trimmed(column.name)] = trimmed(column.type); });
+    var formats = {};
+    ensureArray(names).forEach(function (name) {
+      var key = trimmed(name);
+      var base = /^(sum|avg|min|max)_/.test(key) ? key.substring(key.indexOf("_") + 1) : key;
+      if (NUMERIC_TYPES.indexOf(types[base]) >= 0) { formats[key] = {}; }
+    });
+    return Object.keys(formats).length ? formats : null;
   }
 
   // The names of the data views of a dashboard, in the order of the page: a save reads them again.
@@ -827,7 +853,7 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
     return cases.length ? [{ id: "tone_" + slug(column), name: name, enabled: true, kind: "cases", apply: { to: "card" }, cases: cases }] : [];
   }
 
-  // The components of a dashboard page and the outline of what they show. options: { formFlow, formTitle }.
+  // The components of a dashboard page and the outline of what they show. options: { features, formFlow, formTitle }.
   // A dashboard with a breakdown knows whether its table has rows: a hidden field reads the groups of the breakdown
   // (empty, loading or data). On an empty table the KPI read 0 and the rest gives way to one card saying the dashboard
   // fills in from the first record, with the button of the entry form; the breakdown stays on the page (hidden, it would
@@ -895,6 +921,8 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
       };
       var rules = b.status ? toneRules(b.column, b.values, app.language === "fr" ? "Couleur de " + lowerFirst(b.column) : lowerFirst(b.column) + " colors") : [];
       if (rules.length) { config.formatRules = rules; }
+      var hintFormats = b.hintKey ? numberFormats([b.hintKey], spec, opts.features) : null;
+      if (hintFormats) { config.columnFormats = hintFormats; }
       fields.push(gallery(claim(breakdownName, "the breakdown"), config, { table: spec.table, columns: b.columns, groupBy: b.column, aggregations: b.aggregations.join(",") }));
       notes.push(breakdownName + ": a card per " + b.column + " (" + b.aggregations.map(function (item) { return item.split("=")[0]; }).join(", ") + "), the source of the KPI");
     }
@@ -927,7 +955,11 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
       title(k + "_recent_title", board.recent.label, board.recent.hint);
       var source = { table: spec.table, columns: board.recent.columns };
       if (board.recent.sort) { source.sort = board.recent.sort; }
-      var recentConfig = { gridRowsPerPage: 5, gridToolbarEnabled: false, gridFiltersEnabled: false, gridFooterEnabled: false };
+      var recentConfig = gridLook(board.recent.columns, spec, opts.features);
+      recentConfig.gridRowsPerPage = 5;
+      recentConfig.gridToolbarEnabled = false;
+      recentConfig.gridFiltersEnabled = false;
+      recentConfig.gridFooterEnabled = false;
       fields.push(whenRows(surface({ type: "grid", name: claim(k + "_recent", "the latest rows"), AutoSizeColumns: false, source: source, config: recentConfig }, "st_data")));
       notes.push(k + "_recent: the 5 latest" + (board.recent.sort ? " by " + board.recent.sort : "") + ", columns " + board.recent.columns.join(", "));
     }
@@ -1341,9 +1373,9 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
         if (model[entity.key].skipped.length) { tableSummary.notEntered = model[entity.key].skipped; }
         result.baserow.tables.push(tableSummary);
       });
-      var built = buildReduced(app, model);
-      result.pages = built.outline.pages;
       var formOptions = { project: opts.project, token: opts.token };
+      var built = buildReduced(app, model, C8O.nocodeForms.servedFeatures ? C8O.nocodeForms.servedFeatures(formOptions) : {});
+      result.pages = built.outline.pages;
       if (!apply) {
         var compiled = C8O.nocodeForms.compile(built.reduced, formOptions);
         result.validation = compactValidation(compiled && compiled.validation, placeholderId < -1);
