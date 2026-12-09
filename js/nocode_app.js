@@ -15,6 +15,19 @@ if (typeof C8O === "undefined") {
 C8O.nocodeApp = C8O.nocodeApp || {};
 
 (function () {
+  // The names of No Code Studio in its five languages (js/nocode_ui_labels.js, usage feedback M44): an English name in
+  // a message, its labels in uiLabels for the agent to say the user's one.
+  function noCodeUiLabels(answer, ids) {
+    try {
+      if (typeof C8O.nocodeUiLabels === "undefined" || typeof C8O.nocodeUiLabels.withLabels !== "function") {
+        include("js/nocode_ui_labels.js");
+      }
+      return C8O.nocodeUiLabels.withLabels(answer, ids);
+    } catch (_noLabels) {
+      return answer;
+    }
+  }
+
   var FIELD_TYPES = ["text", "long_text", "number", "date", "boolean", "single_select", "email", "phone_number", "url", "link_row", "rating"];
   var FIELD_TYPE_ALIASES = { string: "text", textarea: "long_text", integer: "number", decimal: "number", amount: "number", datetime: "date", select: "single_select", choice: "single_select", checkbox: "boolean", bool: "boolean", phone: "phone_number", tel: "phone_number", link: "link_row", relation: "link_row" };
   // Computed or managed by Baserow: shown in lists and details, never entered.
@@ -344,7 +357,7 @@ C8O.nocodeApp = C8O.nocodeApp || {};
         // the rule nocode-baserow-schema-apply follows too (C8O.nocodeBaserow.defaultWorkspace)
         var choice = C8O.nocodeBaserow.defaultWorkspace(catalog, user);
         if (choice.error) {
-          return { error: { code: choice.error.code, message: choice.error.code === "workspace_required" ? "The user has several Baserow workspaces: give baserow.baseId (an existing base) or baserow.workspaceId with baserow.baseName (a new base)." : "The user has no Baserow workspace: ask them to open the No Code Studio data tab once.", workspaces: choice.error.workspaces } };
+          return { error: { code: choice.error.code, message: choice.error.code === "workspace_required" ? "The user has several Baserow workspaces: give baserow.baseId (an existing base) or baserow.workspaceId with baserow.baseName (a new base)." : "The user has no Baserow workspace: ask them to open Home (Database) in the side menu of No Code Studio once.", workspaces: choice.error.workspaces }, ui: choice.error.code === "workspace_required" ? [] : ["homeDatabase"] };
         }
         workspace = choice.workspace;
       }
@@ -843,7 +856,7 @@ C8O.nocodeApp = C8O.nocodeApp || {};
         columnsByEntity[entity.key] = readColumns(entity.tableId);
       });
       var target = destination(app, catalog, user);
-      if (target.error) { return { status: "error", saved: false, error: target.error }; }
+      if (target.error) { return noCodeUiLabels({ status: "error", saved: false, error: target.error }, target.ui || []); }
       var schema = buildSchema(app, catalog, target, columnsByEntity);
       result.baserow = { base: { id: target.base.id, name: target.base.name, created: false }, tables: [] };
       var applied = null;

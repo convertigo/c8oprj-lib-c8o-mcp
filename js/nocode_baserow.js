@@ -17,6 +17,19 @@ if (typeof C8O === "undefined") {
 C8O.nocodeBaserow = C8O.nocodeBaserow || {};
 
 (function () {
+  // The names of No Code Studio in its five languages (js/nocode_ui_labels.js, usage feedback M44): an English name in
+  // a message, its labels in uiLabels for the agent to say the user's one.
+  function noCodeUiLabels(answer, ids) {
+    try {
+      if (typeof C8O.nocodeUiLabels === "undefined" || typeof C8O.nocodeUiLabels.withLabels !== "function") {
+        include("js/nocode_ui_labels.js");
+      }
+      return C8O.nocodeUiLabels.withLabels(answer, ids);
+    } catch (_noLabels) {
+      return answer;
+    }
+  }
+
   function trimmed(value) {
     return value == null ? "" : String(value).trim();
   }
@@ -2615,10 +2628,10 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
       // Writes go with the user's own Baserow account, never the admin account lib_BaseRow falls back to.
       var bearer = editorBaserowBearer();
       if (apply && !bearer.length) {
-        return failedPlan(plan, {
+        return noCodeUiLabels(failedPlan(plan, {
           code: "baserow_account_unavailable",
-          message: "The Baserow account of the authenticated No Code user could not be opened, so nothing was changed. Ask the user to open the No Code Studio data tab once, then retry."
-        });
+          message: "The Baserow account of the authenticated No Code user could not be opened, so nothing was changed. Ask the user to open Home (Database) in the side menu of No Code Studio once, then retry."
+        }), ["homeDatabase"]);
       }
       if (schema.baseId != null && !findByIdOrName(catalog.bases, schema.baseId, null)) {
         return failedPlan(plan, {
@@ -2643,15 +2656,15 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
           !findByIdOrName(catalog.bases, null, schema.baseName)) {
         var choice = C8O.nocodeBaserow.defaultWorkspace(catalog, authentication.user);
         if (choice.error) {
-          return failedPlan(plan, {
+          return noCodeUiLabels(failedPlan(plan, {
             code: choice.error.code,
             message: choice.error.code === "workspace_required"
               ? "Nothing was changed: the schema names no workspace for the new base " + schema.baseName + " and the user has several " +
                 "Baserow workspaces. Ask the user which one (workspaces lists them), then give workspaceId with baseName."
-              : "Nothing was changed: the user has no Baserow workspace for the new base " + schema.baseName + ". Ask them to open the " +
-                "No Code Studio data tab once, then retry; this tool does not create a workspace on its own.",
+              : "Nothing was changed: the user has no Baserow workspace for the new base " + schema.baseName + ". Ask them to open " +
+                "Home (Database) in the side menu of No Code Studio once, then retry; this tool does not create a workspace on its own.",
             workspaces: choice.error.workspaces
-          });
+          }), choice.error.code === "workspace_required" ? [] : ["homeDatabase"]);
         }
         chosenWorkspace = choice.workspace;
         pushAction(plan, "workspace_chosen", "The schema names no workspace: the new base goes to " + choice.reason + ".",
@@ -3273,7 +3286,7 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
       }
       var bearer = editorBaserowBearer();
       if (!bearer.length) {
-        return answer("unauthorized", "baserow_account_unavailable", "The Baserow account of the authenticated No Code user could not be opened, so no row was read. Ask the user to open the No Code Studio data tab once, then retry.");
+        return noCodeUiLabels(answer("unauthorized", "baserow_account_unavailable", "The Baserow account of the authenticated No Code user could not be opened, so no row was read. Ask the user to open Home (Database) in the side menu of No Code Studio once, then retry."), ["homeDatabase"]);
       }
       table = tableRef.id != null ? { id: tableRef.id } : rowsTableFromCatalog(tableRef.path);
       if (tableRef.id != null && tableRef.path.length) {
@@ -3476,7 +3489,7 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
       }
       var bearer = editorBaserowBearer();
       if (!bearer.length) {
-        return answer("unauthorized", "baserow_account_unavailable", "The Baserow account of the authenticated No Code user could not be opened, so nothing was deleted. Ask the user to open the No Code Studio data tab once, then retry.");
+        return noCodeUiLabels(answer("unauthorized", "baserow_account_unavailable", "The Baserow account of the authenticated No Code user could not be opened, so nothing was deleted. Ask the user to open Home (Database) in the side menu of No Code Studio once, then retry."), ["homeDatabase"]);
       }
       table = tableRef.id != null ? { id: tableRef.id } : rowsTableFromCatalog(tableRef.path);
       var tableFields;
@@ -3857,7 +3870,7 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
       return schemaGetAnswer("error", "describe_unavailable", "The lib_BaseRow of this server cannot read a schema (mode describe): it needs " + SCHEMA_GET_LIB + ". Read the tables with nocode-baserow-catalog-list (includeColumns) instead.");
     }
     if (code === "baserow_account_unavailable") {
-      return schemaGetAnswer("unauthorized", "baserow_account_unavailable", "The Baserow account of the authenticated No Code user could not be opened, so nothing was read. Ask the user to open the No Code Studio data tab once, then retry.");
+      return noCodeUiLabels(schemaGetAnswer("unauthorized", "baserow_account_unavailable", "The Baserow account of the authenticated No Code user could not be opened, so nothing was read. Ask the user to open Home (Database) in the side menu of No Code Studio once, then retry."), ["homeDatabase"]);
     }
     if (described && described.refused === true && SCHEMA_GET_LIMITS[code]) {
       var limit = { refused: true, next: SCHEMA_GET_LIMITS[code] };

@@ -266,7 +266,7 @@ test('publishing never changes the access of a published form', () => {
   assert.equal(result.status, 'refused');
   assert.equal(result.error.code, 'access_change_not_supported');
   assert.equal(result.access, 'authenticated');
-  assert.match(result.error.message, /Manage access rights/);
+  assert.match(result.error.message, /Share the application/);
   assert.ok(!h.state.calls.includes('APIV2_Publish'));
 });
 

@@ -33,7 +33,8 @@ const tools = [
   'nocode-form-get', 'nocode-form-list', 'nocode-form-contract-get', 'nocode-form-compile', 'nocode-attachment-read',
   'nocode-form-validate', 'nocode-form-create', 'nocode-form-edit', 'nocode-form-update', 'nocode-form-publish', 'nocode-app-create', 'nocode-form-preview-capture',
   'nocode-baserow-catalog-list', 'nocode-baserow-rows-list', 'nocode-baserow-rows-delete', 'nocode-baserow-schema-apply', 'nocode-baserow-schema-get',
-  'nocode-form-version-create'
+  'nocode-form-version-create',
+  'nocode-group-list', 'nocode-group-create', 'nocode-group-member-add'
 ];
 
 test('every supported NoCode tool passes both profile and token dispatch restrictions', () => {

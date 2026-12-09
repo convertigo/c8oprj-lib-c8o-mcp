@@ -50,7 +50,16 @@ C8O.nocodeWriteConfirm = C8O.nocodeWriteConfirm || {};
     tools_nocode_workflow_create: "nocode-workflow-create",
     tools_nocode_workflow_update: "nocode-workflow-update",
     tools_nocode_workflow_form_create: "nocode-workflow-form-create",
-    tools_nocode_workflow_publish: "nocode-workflow-publish"
+    tools_nocode_workflow_publish: "nocode-workflow-publish",
+    tools_nocode_group_create: "nocode-group-create",
+    tools_nocode_group_member_add: "nocode-group-member-add"
+  };
+  // A group of No Code Studio and its members (js/nocode_groups.js, usage feedback M52): every create or add waits for
+  // the user's answer on a card, whether the user's choice is on or off, and "allow all for this turn" does not pass it.
+  // The call is planned before the card (host.groupPlan): a refusal, or nothing to change, is answered at once.
+  api.ALWAYS_CONFIRM = {
+    tools_nocode_group_create: true,
+    tools_nocode_group_member_add: true
   };
   // Never part of what a call changes: the credential, the reveal hint, what the router adds.
   var IGNORED_ARGUMENTS = { token: true, reveal: true, confirmId: true, conversationId: true, browserDebugPort: true, _showExperimental: true, __nolog: true, _nextCursor: true, _progressToken: true, _meta: true };
@@ -553,7 +562,7 @@ C8O.nocodeWriteConfirm = C8O.nocodeWriteConfirm || {};
       if (!conversationId.length) {
         return change.refused("cannot_ask");
       }
-      if (granted(store, conversationId, user, now)) {
+      if (change.ignoreGrant !== true && granted(store, conversationId, user, now)) {
         return null;
       }
       var described = change.describe() || {};
@@ -630,11 +639,55 @@ C8O.nocodeWriteConfirm = C8O.nocodeWriteConfirm || {};
     }
   };
 
+  // A group of No Code Studio: planned first (what is refused or already done is answered at once, without a card), then
+  // always on a card; allowed, it leaves the pass the tool writes with (js/nocode_groups.js grantPass, consumePass).
+  function runAlwaysConfirmed(sequence, args, who, host) {
+    var tool = api.WRITE_TOOLS[sequence];
+    var user = api.owner(who && who.user);
+    var planned = typeof host.groupPlan === "function" ? host.groupPlan(sequence, args) : null;
+    if (!planned || (!planned.answer && !planned.plan)) {
+      return { status: "refused", saved: false, reason: "confirm_unavailable", tool: tool, message: "The confirmation of this change could not be asked: nothing was saved. Tell the user in one sentence." };
+    }
+    if (planned.answer) {
+      return planned.answer;
+    }
+    var plan = planned.plan;
+    var answer = api.hold({
+      sequence: sequence,
+      tool: tool,
+      user: user,
+      conversationId: who && who.conversationId,
+      fingerprint: api.fingerprint(sequence, args),
+      targetKey: plan.group,
+      ignoreGrant: true,
+      on: function () {
+        return true;
+      },
+      describe: function () {
+        return plan.card;
+      },
+      refused: function (reason) {
+        return reason === "cannot_ask" && typeof host.groupCannotAsk === "function" ? host.groupCannotAsk(tool) : refused(tool, reason);
+      },
+      awaiting: function (request, now) {
+        return awaiting(tool, request, now);
+      }
+    }, host);
+    if (answer === null) {
+      host.grantPass(plan.passKey);
+    }
+    return answer;
+  }
+
   // null: the call goes on. Otherwise what the agent gets instead of the tool's answer.
   // who: {user (the authenticated No Code user), conversationId (X-Convertigo-Conversation-Id)}.
-  // host: server() -> {get, set}, newMap(), getForm(id, project) -> the saved form or null, now(), sleep(ms), uuid().
+  // host: server() -> {get, set}, newMap(), getForm(id, project) -> the saved form or null, now(), sleep(ms), uuid();
+  // for a group: groupPlan(sequence, args), grantPass(key), groupCannotAsk(tool).
   api.run = function (sequence, args, who, host) {
     args = args || {};
+    if (api.ALWAYS_CONFIRM[sequence] === true) {
+      return runAlwaysConfirmed(sequence, args, who, host);
+    }
     if (!api.holds(sequence, args)) {
       return null;
     }
@@ -726,6 +779,25 @@ C8O.nocodeWriteConfirm = C8O.nocodeWriteConfirm || {};
       },
       uuid: function () {
         return String(java.util.UUID.randomUUID());
+      },
+      // A group of No Code Studio (js/nocode_groups.js), read as the user of the token of this call.
+      groupPlan: function (sequence, args) {
+        if (typeof C8O.nocodeGroups === "undefined" || typeof C8O.nocodeGroups.plan !== "function") {
+          include("js/nocode_groups.js");
+        }
+        var project = trimmed(args && args.project) || "C8Oforms";
+        return C8O.nocodeGroups.plan(sequence, args, { project: project, token: trimmed(args && args.token) });
+      },
+      grantPass: function (key) {
+        C8O.nocodeGroups.grantPass(context.server, key, Number(java.lang.System.currentTimeMillis()), function () {
+          return new java.util.concurrent.ConcurrentHashMap();
+        });
+      },
+      groupCannotAsk: function (tool) {
+        if (typeof C8O.nocodeGroups === "undefined" || typeof C8O.nocodeGroups.cannotAsk !== "function") {
+          include("js/nocode_groups.js");
+        }
+        return C8O.nocodeGroups.cannotAsk(tool, C8O.nocodeGroups.javaHost());
       }
     };
   };

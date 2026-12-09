@@ -38,13 +38,26 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
   var KINDS = { start: true, step: true, invite: true };
   var NEW_REQUEST = { fr: "Nouvelle demande", es: "Nueva solicitud", it: "Nuova richiesta", "zh-CN": "新申请" };
 
+  // The names of No Code Studio in its five languages (js/nocode_ui_labels.js, usage feedback M44): an English name in
+  // a message, its labels in uiLabels for the agent to say the user's one.
+  function noCodeUiLabels(answer, ids) {
+    try {
+      if (typeof C8O.nocodeUiLabels === "undefined" || typeof C8O.nocodeUiLabels.withLabels !== "function") {
+        include("js/nocode_ui_labels.js");
+      }
+      return C8O.nocodeUiLabels.withLabels(answer, ids);
+    } catch (_noLabels) {
+      return answer;
+    }
+  }
+
   // Without the engine or the bridge, the workflows of No Code Studio do not exist on this server: the user's
   // administrator loads them, Tigo cannot.
   function unavailable() {
-    return failure("unavailable", "workflows_unavailable",
+    return noCodeUiLabels(failure("unavailable", "workflows_unavailable",
       "This server has no workflows: No Code Studio needs lib_WorkflowEngine, lib_WorkflowEngine_c8oforms and " +
       "lib_WorkflowEngine_ui_ngx for them (its menu Workflows shows when they are loaded). Tell the user to ask their " +
-      "administrator to load them; nothing else can be done here.");
+      "administrator to load them; nothing else can be done here."), ["workflows"]);
   }
 
   var OPTIONS = { nocode: true, missing: unavailable };
@@ -494,7 +507,9 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
   // What Tigo can give as the people of a step (states.<key>.roles, startRoles, readRoles, on.<action>.roles), and what
   // the workflow already gives, each with its kind: group, user, directory (a role of the role directory), requester,
   // anyone, or other (no group the user sees, no role of the directory).
-  function roleChoicesOf(session, actor, definition) {
+  // withoutDirectory: the roles of the role directory are not read (an update checks its groups only, and says nothing
+  // of a role that may come from the directory).
+  function roleChoicesOf(session, actor, definition, withoutDirectory) {
     var visible = choosableGroups(session, actor);
     var out = {
       groups: visible.groups,
@@ -506,7 +521,7 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
     };
     var directory = isObject(definition) && isObject(definition.roleDirectory) ? definition.roleDirectory : null;
     if (directory !== null && isObject(directory.table) && trimmed(directory.table.id).length) {
-      var read = directoryRoles(session, directory);
+      var read = withoutDirectory === true ? { roles: null, note: "not read" } : directoryRoles(session, directory);
       out.directory = { table: directory.table, emailColumn: directory.emailColumn || null, roleColumn: directory.roleColumn || null, roles: read.roles };
       if (read.note) { out.directory.note = read.note; }
     }
@@ -525,6 +540,55 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
       return { role: role, kind: kind };
     });
     return out;
+  }
+
+  // What the roles of a workflow lack (usage feedback M52, 09/12: a step named a group nobody had created, and the
+  // engine only said it was not declared): the roles no group the user sees holds (nor a user, the requester, anyone or a
+  // role of the role directory), with the groups that exist and the tools that list and create them; and the roles the
+  // engine says the workflow does not declare in its own roles list. [] when nothing is missing.
+  function roleWarningsOf(choices, validation) {
+    var warnings = [];
+    var member = choices.groupsScope === "member";
+    var unread = choices.directory !== null && !Array.isArray(choices.directory.roles);
+    var unknown = (choices.inUse || []).filter(function (item) { return item.kind === "other"; }).map(function (item) { return item.role; });
+    if (unknown.length && !unread) {
+      var names = choices.groups.slice(0, 30).join(", ") + (choices.groups.length > 30 ? ", …" : "");
+      warnings.push({
+        code: "role_without_group",
+        roles: unknown,
+        message: (member ? "None of the groups the user is in is named " : "No group of No Code Studio is named ") + unknown.join(", ") +
+          ": nobody holds " + (unknown.length > 1 ? "these roles" : "this role") + ", so " + (unknown.length > 1 ? "their" : "its") + " steps wait for nobody. " +
+          (choices.groups.length ? (member ? "The user's groups: " : "The groups: ") + names + "." : (member ? "The user is in no group." : "No Code Studio has no group yet.")) +
+          " Write an existing group exactly as nocode-group-list gives it, or have an administrator create it: nocode-group-create (the user allows it on a card)" +
+          (member ? "; the user may not see every group." : ".")
+      });
+    }
+    var undeclared = [];
+    (validation && Array.isArray(validation.warnings) ? validation.warnings : []).forEach(function (issue) {
+      var found = /role '([^']+)' is not declared in 'roles'/.exec(String(isObject(issue) ? issue.message : issue));
+      if (found && undeclared.indexOf(found[1]) === -1) {
+        undeclared.push(found[1]);
+      }
+    });
+    if (undeclared.length) {
+      warnings.push({
+        code: "role_not_declared",
+        roles: undeclared,
+        message: "The workflow declares its roles (roles: [{key, label}]) and not " + undeclared.join(", ") + ": add {key, label} to roles for each " +
+          "(the key is the group name, the label what the screens show), or give its steps a declared role."
+      });
+    }
+    return warnings;
+  }
+
+  // The roles a definition gives that are neither the requester, anyone nor a user: a check of the groups is needed.
+  function namesGroups(definition) {
+    var used = [];
+    roleLists(definition).forEach(function (list) { used = used.concat(roleItems(list.holder[list.key])); });
+    return used.some(function (role) {
+      var key = typeof role === "string" ? role.toLowerCase() : "";
+      return key.length && key !== "initiator" && key !== "*" && reservedLogin(role) === null && !EMAIL.test(role);
+    });
   }
 
   // The table of a role directory in the no-code database of the user, when js/nocode_baserow.js is loaded: the table of
@@ -663,6 +727,10 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
     out.status = "ok";
     out.actor = actor;
     out.roleChoices = roleChoicesOf(session, actor, draft.definition);
+    var roleWarnings = roleWarningsOf(out.roleChoices, out.validation);
+    if (roleWarnings.length) {
+      out.roleWarnings = roleWarnings;
+    }
     return out;
   }
 
@@ -914,6 +982,12 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
         out.roleDirectory = { table: directory.directory.table || null, emailColumn: directory.directory.emailColumn || null, roleColumn: directory.directory.roleColumn || null };
         messages.push(directoryRisk(directory.directory));
       }
+      // the groups its steps name, checked when it names any (one read of No Code Studio)
+      var roleWarnings = namesGroups(next) || (out.validation && (out.validation.warnings || []).length)
+        ? roleWarningsOf(namesGroups(next) ? roleChoicesOf(session, actor, next, true) : { inUse: [], groups: [], directory: null }, out.validation) : [];
+      if (roleWarnings.length) {
+        out.roleWarnings = roleWarnings;
+      }
       if (messages.length) {
         out.message = messages.join(" ");
       }
@@ -1097,9 +1171,8 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
         forms: forms,
         validation: validationOf(result.validation),
         next: "Requesters start it from New request in the menu Workflows of No Code Studio (or from its start form); the steps wait in the Inbox " +
-          "of the users of the group of each role. Name these screens as No Code Studio shows them in the user's language: New request is " +
-          "« Nouvelle demande » in French (es « Nueva solicitud », it « Nuova richiesta »), Inbox « À traiter » (es « Por tratar », it « Da gestire »); " +
-          "write these words alone, never followed by their English name. Tell the user who acts at each step: a group of No Code Studio (an administrator puts the right people in it: Settings, Group management), " +
+          "of the users of the group of each role. Name these screens as No Code Studio shows them in the user's language (uiLabels), " +
+          "alone, never followed by their English name. Tell the user who acts at each step: a group of No Code Studio (an administrator puts the right people in it: side menu Administration → Groups), " +
           "a user (by their e-mail address) or a role of the role directory (the rows of its table give it). " +
           "Call the role initiator the requester in the user's language (« le demandeur » in French), never by its key, not even in parentheses. " +
           "Name the workflow, its forms, steps and actions by their titles and labels, never by workflowKey, a form id (published_…) or a key, not even in parentheses."
@@ -1107,7 +1180,7 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
       if (forms.some(function (form) { return !form.published; })) {
         out.message = "The workflow is published, but some of its forms were not: see forms. Publish them with nocode-form-publish, or call again after fixing them.";
       }
-      return out;
+      return noCodeUiLabels(out, ["workflows", "newRequest", "inbox", "administration", "groups"]);
     });
   };
 })(C8O.nocodeWorkflowTools);
