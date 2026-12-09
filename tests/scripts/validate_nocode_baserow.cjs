@@ -394,7 +394,7 @@ function appHarness(options = {}) {
     if (/POST$|TableCreateColumn|TableCreateView/.test(name)) writes.push(name);
     return fake.transport(name, params);
   };
-  const sandbox = load(transport, ['js/nocode_forms.js', 'js/nocode_app.js']);
+  const sandbox = load(transport, ['js/nocode_forms.js', 'js/nocode_app_design.js', 'js/nocode_app.js']);
   return { fake, forms, writes, create: spec => plain(sandbox.C8O.nocodeApp.create(spec, { token: 't' })) };
 }
 const purchases = { name: "Demandes d'achat", baserow: { workspaceId: 10, baseName: 'Achats' }, entities: [{ name: 'demande', plural: 'demandes', feminine: true, table: 'Demandes',

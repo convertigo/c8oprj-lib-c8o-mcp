@@ -1797,7 +1797,7 @@ const TICKETS = { id: 5277, name: 'Tickets', columns: [
 ] };
 function planApp(spec, tables = [TICKETS], options = {}) {
   // as tools_nocode_app_create: js/nocode_baserow.js before js/nocode_app.js; its Baserow calls are faked
-  const C8O = api(undefined, ['js/nocode_baserow.js', 'js/nocode_app.js']);
+  const C8O = api(undefined, ['js/nocode_baserow.js', 'js/nocode_app_design.js', 'js/nocode_app.js']);
   const calls = [];
   Object.assign(C8O.nocodeBaserow, {
     catalogList: () => ({ status: 'ok', authentication: { authenticated: true, user: 'person@example.invalid' },
@@ -1817,6 +1817,7 @@ function planApp(spec, tables = [TICKETS], options = {}) {
 }
 const byName = (form, name) => form.formulaire.find(item => item.name === name);
 const flowOf = (form, id) => form.flows.find(flow => flow.id === id);
+const byId = (form, id) => form.formulaire.find(item => String(item.id) === String(id));
 const pageOf = (form, name) => form.pages.find(page => page.name === name);
 function refTarget(str) {
   const match = /^\$\$START(\d+)\{.*\}END(\d+)\$\$$/.exec(str);
@@ -1937,8 +1938,17 @@ test('nocode-app-create: a home page with an entry form and a history on a new t
   assert.deepEqual(result.baserow.tables.map(t => [t.name, t.created]), [['Visites', true]]);
   assert.deepEqual(form.pages.map(p => [p.name, p.iconName]), [['Accueil', 'home'], ['Historique', 'list'], ['Nouvelle visite', 'add']]);
   buttonsReach(form);
+  // The home page: a banner with the name of the application, then a card per screen (its title, what it is for, a
+  // button), one primary action.
   const home = form.formulaire.filter(i => i.config.page === form.pages[0].pageTechName && i.type === 'button');
-  assert.deepEqual(home.map(b => [b.config.label, b.config.fill]), [['Nouvelle visite', 'solid'], ['Historique', 'outline']], 'one primary action on the home page');
+  assert.deepEqual(home.map(b => [b.config.label, b.config.fill]), [['Ajouter', 'solid'], ['Ouvrir', 'outline']], 'one primary action on the home page');
+  assert.match(byName(form, 'home_hero').config.html, /<h1[^>]*>Suivi des visites<\/h1>/);
+  assert.equal(byName(form, 'home_hero').config.style, 'st_hero');
+  assert.match(byName(form, 'visite_card_form_text').config.html, /Nouvelle visite<\/span><\/div><p[^>]*>Saisir une nouvelle visite\.<\/p>/);
+  assert.match(byName(form, 'visite_card_list_text').config.html, /Historique/);
+  assert.equal(byName(form, 'visite_card_form').config.style, 'st_card');
+  assert.equal(byName(form, 'visite_card_form').parentRef, byName(form, 'home_cards').id);
+  assert.deepEqual(validation.warnings.filter(w => !['baserow_identity_pending_creation'].includes(w.code)).map(w => w.code), [], 'no design warning');
   assert.equal(byName(form, 'Visiteur').config.mandatory, true);
   assert.equal(byName(form, 'Visiteur').config.contextDefault.source, 'user');
   assert.equal(byName(form, 'Date de visite').config.contextDefault.property, 'today');
@@ -1957,6 +1967,204 @@ test('nocode-app-create: a dashboard chart grouped by a column with labelled agg
   assert.equal(chart.config.label, 'Tickets par statut');
   assert.ok(flowOf(form, 'save_ticket').elements.some(e => e.type === 'refresh_grid' && e.config.targetGrid === chart.id), 'a save refreshes the chart too');
   assert.match(JSON.stringify(result.pages), /bar grouped by Statut/);
+});
+// The look: a theme (a preset of ngx-theme-apply, the brand color of the user over it) written as the main color, the page
+// background, the thumbnail, a style sheet for the Ionic primary color and named styles; buttons in the theme's colors.
+const visitsSpec = (extra = {}) => ({ name: 'Suivi des visites', home: true, ...extra, entities: [{ name: 'visite', plural: 'visites', feminine: true,
+  fields: [{ name: 'Visiteur', required: true }, { name: 'Date de visite', type: 'date' }], screens: { form: true, list: true } }] });
+const noWorkspaceTables = [[], { workspaces: [{ id: 10, name: 'Team', bases: [] }] }];
+test('nocode-app-create: the theme of the application, a preset and the brand color, in native styles', () => {
+  const plain = planApp(visitsSpec(), ...noWorkspaceTables).form;
+  assert.equal(plain.thumbnail.color.toUpperCase(), '#4F46E5', 'the clean preset by default, like a new NGX application');
+  assert.equal(plain.wallpaper.color, '#F6F7FB');
+  assert.equal(plain.config.theme, undefined, 'a white bar is left to the publication: the preview draws its icons white over a white main color');
+  assert.match(plain.config.styleSheet, /--ion-color-primary: #4F46E5;/);
+  assert.deepEqual(plain.config.styles.map(style => style.id), ['st_section', 'st_data', 'st_card', 'st_panel', 'st_hero', 'st_toolbar']);
+  assert.ok(plain.config.styles.every(style => style.name && style.boxStyle), 'each named style has a name the Layout panel lists');
+  assert.ok(!plain.config.styles.some(style => /^st_role_/.test(style.id)), 'no role style: an edit would give it to the components it adds');
+  const brand = planApp(visitsSpec({ theme: { preset: 'institutional', primary: '#E30613' } }), ...noWorkspaceTables);
+  assert.equal(brand.result.status, 'ok', JSON.stringify(brand.result));
+  const form = brand.form;
+  assert.equal(form.thumbnail.color, '#E30613');
+  assert.equal(form.config.theme.color, '#E30613', 'an institutional preset colors the bar at the top');
+  assert.equal(form.config.theme.textColor, '#FFFFFF');
+  assert.equal(form.wallpaper.color, '#F3F5F8');
+  const save = byName(form, 'visite_save');
+  assert.equal(save.config.backgroundColor, '#E30613');
+  assert.equal(save.config.color, '#FFFFFF');
+  const cancel = byName(form, 'visite_cancel');
+  assert.equal(cancel.config.color, '#E30613');
+  assert.equal(cancel.config.componentBoxStyle.border, '1px solid #E30613');
+  assert.equal(form.config.styles.find(style => style.id === 'st_section').boxStyle.borderRadius, '6px', 'the radius of the preset');
+  assert.equal(byName(form, 'visite_form_main').config.style, 'st_section');
+  assert.equal(byName(form, 'visite_list').config.style, 'st_data');
+  assert.equal(byName(form, 'visite_search_bar') && byName(form, 'visite_search_bar').config.style, undefined, 'no search asked, no bar');
+  assert.match(byName(form, 'header_visites').config.html, /color:#E30613[^>]*>Suivi des visites<\/p><h2[^>]*>Visites<\/h2>/, 'the head of a page names the application in the brand color');
+  assert.deepEqual(brand.validation.warnings.filter(w => w.code !== 'baserow_identity_pending_creation').map(w => w.code), []);
+  // A brand too light for a text on white is darkened for the texts and buttons; it stays the color of the bar and accents.
+  const light = planApp(visitsSpec({ theme: { preset: 'fresh', primary: '#FFD400' } }), ...noWorkspaceTables).form;
+  assert.equal(light.thumbnail.color, '#FFD400');
+  const darker = byName(light, 'visite_save').config.backgroundColor;
+  assert.notEqual(darker, '#FFD400');
+  assert.equal(light.config.styles.find(style => style.id === 'st_hero').boxStyle.backgroundColor, '#FFD400');
+  const design = api(undefined, ['js/nocode_app_design.js']).nocodeAppDesign;
+  assert.ok(design.contrast(darker, '#FFFFFF') >= 4.5, darker + ' reads on white');
+  const refused = (theme, path, pattern) => {
+    const { result } = planApp(visitsSpec({ theme }), ...noWorkspaceTables);
+    assert.equal(result.status, 'invalid_spec');
+    assert.equal(result.error.path, path);
+    assert.match(result.error.message, pattern);
+  };
+  refused('pastel', 'theme.preset', /clean \(clean and neutral/);
+  refused({ primary: 'rouge' }, 'theme.primary', /#RRGGBB/);
+  refused({ bar: 'blue' }, 'theme.bar', /surface, primary, dark/);
+  assert.equal(planApp(visitsSpec({ theme: 'warm' }), ...noWorkspaceTables).form.thumbnail.color, '#C2410C', 'a preset given by its name');
+});
+// The tones of choice values come from words status vocabularies share, never from one application.
+test('nocode-app-create: the options of a new choice column take the colors of their meaning', () => {
+  const design = api(undefined, ['js/nocode_app_design.js']).nocodeAppDesign;
+  assert.deepEqual(['Terminée', 'En cours', 'Planifiée', 'En retard', 'Annulée', 'Done', 'In progress', 'Pending', 'Overdue', 'Cancelled', 'Rouge'].map(design.tone),
+    ['success', 'info', 'warning', 'danger', 'muted', 'success', 'info', 'warning', 'danger', 'muted', null]);
+  assert.equal(design.tone('Nouveautés'), 'warning', 'a word start matches');
+  assert.equal(design.tone('Inactivité'), null, 'a word inside another does not');
+  assert.deepEqual(['Oui', 'Non', 'Yes', 'No', 'Nouveau', 'Nord'].map(design.tone), ['success', 'muted', 'success', 'muted', 'warning', null], 'a yes/no answer, as a whole word');
+  assert.ok(design.isStatus('Statut', ['A', 'B']), 'a column named so');
+  assert.ok(design.isStatus('Étape', ['A', 'B']));
+  assert.ok(design.isStatus('Avancement des travaux', ['A', 'B']));
+  assert.ok(design.isStatus('Situation', ['Ouverte', 'Clôturée']));
+  assert.ok(!design.isStatus('Catégorie', ['Transport', 'Repas', 'Hébergement']));
+  assert.deepEqual(design.openValues(['Planifiée', 'En cours', 'Terminée', 'Annulée']), ['Planifiée', 'En cours']);
+  const C8O = api(undefined, ['js/nocode_baserow.js', 'js/nocode_app_design.js', 'js/nocode_app.js']);
+  let applied = null;
+  Object.assign(C8O.nocodeBaserow, {
+    catalogList: () => ({ status: 'ok', authentication: { user: 'p@example.invalid' }, workspaces: [{ id: 10, name: 'Team', bases: [] }] }),
+    tableFields: () => ({ fields: [] }),
+    schemaApply: o => { applied = clone(o.schema); return { status: 'ok', schema: o.schema, actions: [], created: {} }; }
+  });
+  C8O.nocodeApp.create({ mode: 'plan', name: 'Interventions', entities: [{ name: 'intervention', feminine: true, fields: ['Client',
+    { name: 'Statut', type: 'single_select', options: ['Planifiée', 'En cours', 'Terminée', 'Annulée', 'Autre'] }] }] }, { token: 't' });
+  assert.deepEqual(applied.tables[0].fields[1].values, [{ value: 'Planifiée', color: 'light-orange' }, { value: 'En cours', color: 'light-blue' },
+    { value: 'Terminée', color: 'light-green' }, { value: 'Annulée', color: 'light-gray' }, { value: 'Autre', color: 'light-blue' }]);
+});
+// A dashboard asked without a chart: composed from the columns of the table. KPI cards over the groups of the status,
+// a card per status, charts by another choice and by month, the latest rows.
+const interventionsSpec = (dashboard = true, extra = {}) => ({ name: 'Suivi des interventions', ...extra, entities: [{ name: 'intervention', feminine: true, fields: [
+  { name: 'Client', required: true }, { name: 'Technicien' }, { name: 'Date', type: 'date', default: 'today' }, { name: 'Durée', type: 'number', decimals: 1 },
+  { name: 'Statut', type: 'single_select', options: ['Planifiée', 'En cours', 'Terminée', 'Annulée'] },
+  { name: 'Type', type: 'single_select', options: ['Installation', 'Dépannage', 'Entretien'] }],
+  screens: { list: { search: ['Client'], filters: ['Statut'] }, form: true, detail: true, dashboard } }] });
+test('nocode-app-create: a dashboard composed from the columns: KPI, a card per status, charts, the latest rows', () => {
+  const { result, form, validation } = planApp(interventionsSpec(), ...noWorkspaceTables);
+  assert.equal(result.status, 'ok', JSON.stringify(result));
+  assert.deepEqual(validation.issues.map(i => i.code), ['missing_baserow_table', 'missing_baserow_table', 'missing_baserow_table', 'missing_baserow_table', 'missing_baserow_table', 'missing_baserow_table', 'missing_baserow_table', 'missing_baserow_table', 'missing_baserow_table', 'missing_baserow_table'].slice(0, validation.issues.length));
+  assert.ok(validation.issues.every(i => i.code === 'missing_baserow_table'), 'only the table the plan has not created yet');
+  assert.deepEqual(validation.warnings.filter(w => w.code !== 'baserow_identity_pending_creation').map(w => w.code + ' ' + w.path), [], 'no design warning');
+  assert.deepEqual(form.pages.map(p => p.name), ['Accueil', 'Interventions', 'Intervention', 'Nouvelle intervention', 'Tableau de bord']);
+  buttonsReach(form);
+  const board = pageOf(form, 'Tableau de bord').pageTechName;
+  const top = form.formulaire.filter(i => i.config.page === board && i.parentRef == null).map(i => i.name);
+  assert.deepEqual(top, ['header_tableau_de_bord', 'intervention_kpis', 'intervention_breakdown_title', 'intervention_breakdown', 'intervention_charts', 'intervention_recent_title', 'intervention_recent', 'intervention_dashboard_actions']);
+  // The breakdown: one card per status with its count and the total of the number; its groups feed the KPI.
+  const breakdown = byName(form, 'intervention_breakdown');
+  const vars = breakdown.sources['lib_BaseRow.formssource_GetTableData'].vars;
+  assert.equal(vars.forms_tableGroupBy.str, 'Statut');
+  assert.equal(vars.forms_tableAggregations.str, 'count=Interventions,sum:Durée=Durée');
+  assert.match(breakdown.config.galleryTemplate.str, /\{\{value: Statut\}\}.*\{\{value: count\}\}.*<div>Durée<\/div><div>\{\{value: sum_Durée\}\}/);
+  assert.equal(breakdown.config.galleryPaging, 'all', 'every group, the KPI add them up');
+  const rule = breakdown.config.formatRules[0];
+  assert.deepEqual(rule.apply, { to: 'card' });
+  assert.deepEqual(rule.cases.map(c => [c.when.conds[0].val2.str, c.effect.borderColor]), [['Planifiée', 'warning'], ['En cours', 'primary'], ['Terminée', 'success'], ['Annulée', 'muted']]);
+  // The KPI: computed cards read the rows of the breakdown.
+  const kpis = byName(form, 'intervention_kpis');
+  assert.equal(kpis.config.rowsFrom, 'expression');
+  assert.match(kpis.config.rowsExpression.str, /api\.rows\("intervention_breakdown"\)/);
+  assert.deepEqual(kpis.config.columns.map(c => c.name), ['Label', 'Value', 'Hint']);
+  assert.equal(kpis.config.cardsPerLine, 4);
+  assert.match(JSON.stringify(result.pages), /Interventions \(count\), À traiter \(count of Planifiée\|En cours\), Durée \(sum Durée\), Moyenne · durée \(avg Durée\)/);
+  // Charts: by the other choice column and by month (a formula column of the new table), side by side.
+  const byType = byName(form, 'intervention_chart_type');
+  assert.equal(byType.config.type, 'donut');
+  assert.equal(byType.sources['lib_BaseRow.formssource_GetTableData'].vars.forms_tableGroupBy.str, 'Type');
+  const byMonth = byName(form, 'intervention_chart_month');
+  const monthVars = byMonth.sources['lib_BaseRow.formssource_GetTableData'].vars;
+  assert.equal(monthVars.forms_tableGroupBy.str, 'Mois');
+  assert.equal(byMonth.config.type, 'bar');
+  assert.equal(byName(form, 'intervention_charts').childrenRefs.length, 2);
+  assert.equal(byType.config.style, 'st_panel');
+  assert.equal(result.baserow.tables[0].columns.indexOf('Mois'), -1, 'the month column is shown nowhere but in the chart');
+  // The latest rows, newest first, five of them.
+  const recent = byName(form, 'intervention_recent');
+  const recentVars = recent.sources['lib_BaseRow.formssource_GetTableData'].vars;
+  assert.match(JSON.stringify(recentVars.forms_tableSort), /Date/);
+  assert.equal(recent.config.gridRowsPerPage, 5);
+  // A save reads the dashboard again.
+  const refreshed = flowOf(form, 'save_intervention').elements.filter(e => e.type === 'refresh_grid').map(e => byId(form, e.config.targetGrid).name);
+  assert.deepEqual(refreshed, ['intervention_list', 'intervention_breakdown', 'intervention_chart_type', 'intervention_chart_month', 'intervention_recent']);
+  assert.ok(JSON.stringify(result).length < 4500, JSON.stringify(result).length + ' characters');
+});
+test('nocode-app-create: without another choice column the chart shares the first number out by the status', () => {
+  const spec = interventionsSpec();
+  spec.entities[0].fields = spec.entities[0].fields.filter(f => f.name !== 'Type');
+  const { form, validation } = planApp(spec, ...noWorkspaceTables);
+  assert.deepEqual(validation.warnings.filter(w => w.code !== 'baserow_identity_pending_creation').map(w => w.code), []);
+  const chart = byName(form, 'intervention_chart_statut');
+  const vars = chart.sources['lib_BaseRow.formssource_GetTableData'].vars;
+  assert.equal(vars.forms_tableAggregations.str, 'sum:Durée=Durée');
+  assert.equal(chart.config.label, 'Durée par statut');
+});
+test('nocode-app-create: the month column of the dashboard is a formula of the new table', () => {
+  const C8O = api(undefined, ['js/nocode_baserow.js', 'js/nocode_app_design.js', 'js/nocode_app.js']);
+  let applied = null;
+  Object.assign(C8O.nocodeBaserow, {
+    catalogList: () => ({ status: 'ok', authentication: { user: 'p@example.invalid' }, workspaces: [{ id: 10, name: 'Team', bases: [] }] }),
+    tableFields: () => ({ fields: [] }),
+    schemaApply: o => { applied = clone(o.schema); return { status: 'ok', schema: o.schema, actions: [], created: {} }; }
+  });
+  C8O.nocodeApp.create({ mode: 'plan', ...interventionsSpec() }, { token: 't' });
+  assert.deepEqual(applied.tables[0].fields.at(-1), { name: 'Mois', type: 'formula', formula: "datetime_format(field(\"Date\"), 'YYYY-MM')" });
+  C8O.nocodeApp.create({ mode: 'plan', ...interventionsSpec({ month: false }) }, { token: 't' });
+  assert.ok(!applied.tables[0].fields.some(f => f.type === 'formula'), 'month false: no month column, no chart by month');
+});
+test('nocode-app-create: the KPI computed over the groups, whatever the shape of the cells', () => {
+  const { form } = planApp(interventionsSpec(), ...noWorkspaceTables);
+  const expression = byName(form, 'intervention_kpis').config.rowsExpression.str;
+  const kpi = rows => clone(vm.runInNewContext(expression, { api: { rows: () => rows } })).map(r => [r.Label, r.Value, r.Hint]);
+  const groups = [{ Statut: 'Planifiée', count: 2, sum_Durée: 3 }, { Statut: { id: 1, value: 'En cours', color: 'light-blue' }, count: 1, sum_Durée: 1.5 },
+    { Statut: [{ id: 3, value: 'Terminée' }], count: '4', sum_Durée: '10' }, { Statut: { value: { id: 4, value: 'Annulée' } }, count: { value: 1 }, sum_Durée: { value: null } }];
+  assert.deepEqual(kpi(groups), [['Interventions', '8', 'au total'], ['À traiter', '3', 'planifiée, en cours'], ['Durée', '14,5', 'au total'], ['Moyenne · durée', '1,8', 'par intervention']]);
+  assert.deepEqual(kpi([]), [['Interventions', '0', 'au total'], ['À traiter', '0', 'planifiée, en cours'], ['Durée', '0', 'au total'], ['Moyenne · durée', '-', 'par intervention']], 'no row yet');
+});
+test('nocode-app-create: the KPI and the chart the agent gives replace the composed ones', () => {
+  const given = planApp(interventionsSpec({ kpis: [{ label: 'Terminées', value: 'count', values: ['Terminée'], hint: 'ce mois-ci' }, 'max:Durée'], groupBy: 'Type', chart: 'bar' }), ...noWorkspaceTables);
+  assert.equal(given.result.status, 'ok', JSON.stringify(given.result));
+  assert.deepEqual(given.validation.warnings.filter(w => w.code !== 'baserow_identity_pending_creation').map(w => w.code), []);
+  const expression = byName(given.form, 'intervention_kpis').config.rowsExpression.str;
+  const rows = clone(vm.runInNewContext(expression, { api: { rows: () => [{ Statut: 'Terminée', count: 2, max_Durée: 4 }, { Statut: 'En cours', count: 3, max_Durée: 6 }] } }));
+  assert.deepEqual(rows.map(r => [r.Label, r.Value, r.Hint]), [['Terminées', '2', 'ce mois-ci'], ['Maximum · durée', '6', '']]);
+  assert.equal(byName(given.form, 'intervention_breakdown').sources['lib_BaseRow.formssource_GetTableData'].vars.forms_tableAggregations.str, 'count=Interventions,max:Durée=Maximum · durée,sum:Durée=Durée', 'the total on the cards of the breakdown');
+  assert.equal(byName(given.form, 'intervention_chart').config.type, 'bar', 'the chart of the agent');
+  assert.equal(byName(given.form, 'intervention_chart_month'), undefined, 'instead of the composed ones');
+  const none = planApp(interventionsSpec({ kpis: false, recent: false }), ...noWorkspaceTables).form;
+  assert.equal(byName(none, 'intervention_kpis'), undefined);
+  assert.equal(byName(none, 'intervention_recent'), undefined);
+  const refused = (dashboard, pattern) => {
+    const { result } = planApp(interventionsSpec(dashboard), ...noWorkspaceTables);
+    assert.equal(result.status, 'invalid_spec', JSON.stringify(result));
+    assert.match(result.error.path, /^entities\[0\]\.screens\.dashboard\.kpis/);
+    assert.match(result.error.message, pattern);
+  };
+  refused({ kpis: ['median:Durée'] }, /count, sum:Column/);
+  refused({ kpis: ['sum:Client'] }, /needs a number column/);
+  refused({ kpis: ['count', 'count', 'count', 'count', 'count'] }, /at most 4/);
+});
+test('nocode-app-create: a dashboard on an existing table without a choice column shows its latest rows', () => {
+  const notes = { id: 61, name: 'Notes', columns: [{ name: 'Titre', type: 'text', primary: true }, { name: 'Texte', type: 'long_text' }, { name: 'Le', type: 'date' }] };
+  const { result, form, validation } = planApp({ name: 'Carnet', entities: [{ name: 'note', feminine: true, table: 61, screens: { list: true, dashboard: true } }] }, [notes]);
+  assert.equal(result.status, 'ok', JSON.stringify(result));
+  assert.deepEqual(validation.warnings.filter(w => w.code !== 'baserow_identity_pending_creation').map(w => w.code), []);
+  const board = pageOf(form, 'Tableau de bord').pageTechName;
+  assert.deepEqual(form.formulaire.filter(i => i.config.page === board && i.parentRef == null).map(i => i.name), ['header_tableau_de_bord', 'note_recent_title', 'note_recent', 'note_dashboard_actions']);
+  assert.match(byName(form, 'note_recent_title').config.html, /Dernières notes/);
 });
 test('nocode-app-create: inputs named after their columns, an explicit mapping when two tables share a column name', () => {
   const clients = { id: 40, name: 'Clients', columns: [{ name: 'Nom', type: 'text', primary: true }, { name: 'Ville', type: 'text' }] };

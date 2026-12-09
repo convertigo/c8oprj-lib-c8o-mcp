@@ -1484,6 +1484,24 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
             language: { type: "string", enum: ["fr", "en"], default: "fr", description: "Language of the labels, buttons and messages." },
             description: { type: "string", description: "Optional one-line description, shown under the name on the home page." },
             mode: { type: "string", enum: ["apply", "plan"], default: "apply", description: "apply creates the tables, the fields and the form; plan answers the same outline and writes nothing." },
+            theme: {
+              description: "The look of the application: a preset name, or { preset, primary } with the user's brand color (from their charter, logo or site; a color too light for a text is darkened for the texts and buttons). It sets the bar at the top, the page background, the thumbnail, the buttons, the inputs and named styles the user changes in one place. Default clean.",
+              oneOf: [
+                { type: "string", enum: ["clean", "fresh", "warm", "institutional", "modern", "dense"] },
+                {
+                  type: "object",
+                  properties: {
+                    preset: { type: "string", enum: ["clean", "fresh", "warm", "institutional", "modern", "dense"], description: "clean: neutral indigo (default); fresh: teal green, field, health, education; warm: terracotta, retail, hospitality, events; institutional: deep blue-grey, colored top bar; modern: violet product look; dense: compact data screens, dark top bar." },
+                    primary: { type: "string", description: "The brand color, #RRGGBB." },
+                    background: { type: "string", description: "The page background, #RRGGBB (default: the preset's)." },
+                    radius: { type: "integer", description: "Corner radius of the cards in pixels, 0 to 24 (default: the preset's)." },
+                    density: { type: "string", enum: ["comfortable", "compact"] },
+                    bar: { type: "string", enum: ["surface", "primary", "dark"], description: "The bar at the top: white, the brand color or dark." }
+                  },
+                  additionalProperties: false
+                }
+              ]
+            },
             home: { description: "true or { title, subtitle }: a home page with a button per screen. Added by default when the application has several entities or a dashboard; without it the list is the first page and opens the form and the detail.", oneOf: [{ type: "boolean" }, { type: "object", additionalProperties: true }] },
             baserow: {
               type: "object",
@@ -1529,7 +1547,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
                       list: screen("true or { title, subtitle, columns: at most 5 columns shown, search: [text columns] or true, filters: [single select columns, at most 2], sort: \"Column\" or \"-Column\" }. The search bar stays visible; the search is an OR across its columns, ANDed with the filters."),
                       form: screen("true or { title, subtitle }: entry page whose save adds a row, shows a toast, refreshes the list, empties the page and goes back."),
                       detail: screen("true or { title, subtitle }: read-only page of the row selected in the list (needs list)."),
-                      dashboard: screen("{ title, groupBy: column, aggregations: [\"count\", \"sum:Amount\", \"avg:Amount=Average amount\"], chart: bar | line | area | pie | donut }: a chart of the rows grouped by a column, with named series.")
+                      dashboard: screen("true or { title, subtitle, kpis, breakdown, groupBy, aggregations, chart, month, recent }. true composes it from the columns: KPI cards (the count, the rows still to handle by their status, totals and the average of the numbers), a card per value of the status with its count, a chart by another choice column and one by month of the first date, the latest rows. kpis replaces the KPI: [{ label, value: \"count\" | \"sum:Column\" | \"avg:Column\" | \"min:Column\" | \"max:Column\", values: [values of the breakdown column counted], hint }], at most 4, false for none. breakdown: the single select column the cards and the KPI group by (default: the status). groupBy, aggregations [\"count\", \"sum:Amount=Total amount\"] and chart (bar | line | area | pie | donut) replace the charts by your own. month: false (no chart by month), recent: false (no latest rows).")
                     },
                     additionalProperties: false
                   }
