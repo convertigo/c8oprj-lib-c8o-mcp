@@ -1393,14 +1393,18 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
         // The Assistant opens the saved form in the No Code Studio editor from these.
         result.form = { _id: String(saved.form._id), _rev: String(saved.form._rev || saved.rev || ""), name: saved.form.name };
       }
-      if (saved && saved.bindingFinalization) { result.bindings = saved.bindingFinalization; }
+      // the bindings in one word when they are ready, their recovery otherwise
+      if (saved && saved.bindingFinalization) { result.bindings = saved.bindingFinalization.status === "ready" ? { status: "ready" } : saved.bindingFinalization; }
+      // what Baserow did is in tables (created or reused) and in the base: the list of its actions is for a plan
+      if (result.baserow && result.saved !== false) { delete result.baserow.actions; }
       result.validation = compactValidation(saved && saved.validation);
       if (saved && saved.repairs) { result.repairs = saved.repairs; }
       if (saved && saved.error) { result.error = saved.error; }
       if (result.saved && result.status === "ok") {
-        result.next = "The application is saved, read back and validated (validation above): tell the user what it made without reading the form again, " +
-          "with the names No Code Studio shows them (the application, its pages, tables, fields and buttons), never the form id, its rev or a " +
-          "technical name, not even in parentheses, unless they ask for it. Change it with nocode-form-edit on id " + result.id + "; never call nocode-app-create again for this application.";
+        result.next = "Done: saved, read back and validated by this call. Do not read it again or capture its preview in this turn (no nocode-form-get, " +
+          "answer-page or nocode-form-preview-capture for it): tell the user now what it made, from pages and tables above, with the names No Code " +
+          "Studio shows (application, pages, tables, fields, buttons), never an id, a rev or a technical name unless they ask. Later changes: " +
+          "nocode-form-edit on id " + result.id + ", never nocode-app-create again.";
       } else if (result.saved) {
         result.next = "The form is saved but not finished: follow bindings.recovery on id " + result.id + "; never call nocode-app-create again for this application.";
       } else {

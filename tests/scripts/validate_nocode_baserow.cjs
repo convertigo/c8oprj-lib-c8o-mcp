@@ -409,6 +409,11 @@ test('nocode-app-create creates the base, the table and its fields, then the bou
   assert.equal(r.saved, true);
   assert.equal(r.bindings.status, 'ready');
   assert.equal(r.validation.issueCount, 0, JSON.stringify(r.validation));
+  // A short, directive answer: what was made and the next step, no list of Baserow actions, no reason to read it again.
+  assert.deepEqual(r.bindings, { status: 'ready' });
+  assert.equal(r.baserow.actions, undefined, 'the actions of Baserow are for a plan');
+  assert.match(r.next, /^Done: saved, read back and validated by this call\. Do not read it again or capture its preview in this turn/);
+  assert.ok(JSON.stringify(r).length < 2600, JSON.stringify(r).length + ' characters');
   assert.equal(r.baserow.base.created, true);
   const table = h.fake.state.tables.find(t => t.name === 'Demandes');
   assert.ok(table, 'the table exists in Baserow');

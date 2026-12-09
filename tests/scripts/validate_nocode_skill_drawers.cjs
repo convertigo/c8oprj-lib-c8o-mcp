@@ -76,7 +76,9 @@ const DRAWER_BUDGET = 12000;
 // change always waiting for a card, and how a workflow gets the group of a role (approval-workflows.md).
 // Then the look of a new application (09/12): the user's brand color and a preset in the theme of nocode-app-create,
 // and the dashboard it composes from the columns (workflow-new.md step 0).
-const SKILL_TEXT_SHA256 = '1bd91bfc6a7b0b13255e64cba44bc1493ddda50b534117b0e1e0cf2947701e64';
+// Then the measure of 09/12 on MCP 0.3.0-beta.77: no read-back or capture after nocode-app-create, a declined capture not
+// asked again in the conversation (workflow-new.md step 0, generation-quality.md, checks.md).
+const SKILL_TEXT_SHA256 = 'b23eefe348ad74c3fb0a9f9700db0b8c42f5a95f261b046822374bc9f8edd38d';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);
@@ -155,7 +157,9 @@ test('a write is told with the names No Code Studio shows, never an id, a rev, a
   assert.match(readSkillFile('workflow-new.md'), /Then read `status`, `saved`, `id`, `rev`, `validation` and `next` after a create or an edit/);
   assert.doesNotMatch(readSkillFile('workflow-new.md'), /bindings\): report it,/);
   const app = fs.readFileSync(path.join(root, 'js/nocode_app.js'), 'utf8');
-  assert.match(app, /tell the user what it made without reading the form again, " \+\s+"with the names No Code Studio shows them \(the application, its pages, tables, fields and buttons\), never the form id, its rev or a " \+\s+"technical name, not even in parentheses, unless they ask for it\./);
+  // after the measure of 09/12 on MCP 0.3.0-beta.77 (an agent read the application back over 14 calls): shorter, directive
+  assert.match(app, /Do not read it again or capture its preview in this turn \(no nocode-form-get, " \+\s+"answer-page or nocode-form-preview-capture for it\): tell the user now what it made/);
+  assert.match(app, /with the names No Code " \+\s+"Studio shows \(application, pages, tables, fields, buttons\), never an id, a rev or a technical name unless they ask\./);
   assert.doesNotMatch(app, /report this outline to the user/);
 });
 
