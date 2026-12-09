@@ -37,7 +37,7 @@ C8O.skillPackage = C8O.skillPackage || {};
   var HARNESSES = {
     codex: { id: "codex", setup: "_setupCodex", skillsDir: "~/.codex/skills/", note: "The folder is $CODEX_HOME/skills/ when CODEX_HOME is set." },
     claude: { id: "claude", setup: "_setupClaude", skillsDir: "~/.claude/skills/", note: "A project-level install goes in .claude/skills/ of the project instead." },
-    vibe: { id: "vibe", setup: "_setupVibe", skillsDir: "~/.vibe/skills/", note: "When ~/.vibe/config.toml has an enabled_skills list, add the skill's name to it." },
+    vibe: { id: "vibe", setup: "_setupVibe", skillsDir: "~/.vibe/skills/", note: "Without an enabled_skills line in ~/.vibe/config.toml every skill is already enabled: do not add one. With an enabled_skills list, add the skill's name to it and keep the other names." },
     generic: { id: "generic", setup: "", skillsDir: "", note: "Write the folder where your agent loads its skills (a folder per skill holding its SKILL.md)." }
   };
   api.HARNESSES = HARNESSES;
@@ -476,7 +476,8 @@ C8O.skillPackage = C8O.skillPackage || {};
       steps.push(harness.note);
     }
     if (harness.setup.length) {
-      steps.push("The setup " + harness.setup + " of this MCP also installs the skill (with the MCP configuration): either way gives the same files.");
+      steps.push("The setup " + harness.setup + " of this MCP also installs the skill (with the MCP configuration): either way gives the same files." +
+        (harness.id === "vibe" ? " It adds its own skill to an enabled_skills list that exists and never adds such a line." : ""));
     }
     return steps;
   }
