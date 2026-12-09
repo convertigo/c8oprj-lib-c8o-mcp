@@ -30,7 +30,7 @@ Recommended variables for benchmark and skill-adjustment loops:
 
 `replaceConfig=true` is intended for isolated homes. It writes a deterministic `config.toml`, an `AGENTS.md`, and the `convertigo-vibe-generalist` skill. Do not use it on a personal Vibe home unless replacing that configuration is intentional.
 
-For a personal Vibe home, omit `replaceConfig` so the setup patches missing Convertigo entries and leaves existing skill filters intact.
+For a personal Vibe home, omit `replaceConfig` so the setup patches missing Convertigo entries and keeps the user's skills: it never adds an `enabled_skills` line (without one, Vibe enables every skill), and it adds `convertigo-vibe-generalist` to a non-empty list the user keeps, the other names kept.
 
 ## Mandatory Vibe bootstrap
 1. Use the `convertigo-vibe-generalist` skill.

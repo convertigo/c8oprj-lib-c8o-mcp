@@ -170,10 +170,15 @@ def run_case(
     )
 
     config_text = load_text(config_path)
+    # replaceConfig writes an isolated home with the Convertigo skill alone; a user's home gets no new enabled_skills
+    # line (without one, Vibe enables every skill), and keeps the list it has
+    if replace_config:
+        contains_lines(config_text, ['enabled_skills = ["convertigo-vibe-generalist"]'])
+    elif "enabled_skills" not in (initial_config or ""):
+        assert_true("enabled_skills" not in config_text, "A user's home without enabled_skills must stay without it")
     contains_lines(
         config_text,
         [
-            'enabled_skills = ["convertigo-vibe-generalist"]',
             "[[mcp_servers]]",
             'name = "Convertigo"',
             f'url = "{configured_mcp_url(resolved_mcp_url)}"',
