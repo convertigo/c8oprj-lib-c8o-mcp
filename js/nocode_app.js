@@ -14,6 +14,12 @@ if (typeof C8O === "undefined") {
 
 C8O.nocodeApp = C8O.nocodeApp || {};
 
+// The look of the applications (themes, named styles, tones), loaded with this file: a creation may run in a thread of its
+// own (js/nocode_form_write_job.js).
+if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function") {
+  include("js/nocode_app_design.js");
+}
+
 (function () {
   // The names of No Code Studio in its five languages (js/nocode_ui_labels.js, usage feedback M44): an English name in
   // a message, its labels in uiLabels for the agent to say the user's one.
@@ -45,9 +51,21 @@ C8O.nocodeApp = C8O.nocodeApp || {};
   // value is empty, so an empty choice or search keeps every row.
   var CHOICE_FILTER_OPERATOR = "single_select_equal";
   var SEARCH_OPERATOR = "contains";
-  var SEARCH_BAR_STYLE = { margin: "0 0 16px 0", padding: "12px 12px 0 12px", border: "1px solid #E2E8F0", borderRadius: "12px", backgroundColor: "#FFFFFF" };
-  var THUMBNAIL_COLOR = "#2563EB";
-  var BACKGROUND_COLOR = "#F8FAFC";
+  var KPI_OPERATORS = ["count", "sum", "avg", "min", "max"];
+  var KPI_LIMIT = 4;
+  // A block that draws nothing around its content: an action group, a row of cards, a card list of KPI.
+  var BARE_BLOCK = { margin: "0 0 16px 0", padding: "0", border: "0", backgroundColor: "transparent" };
+  // The row of cards that line up with the blocks above and below (styleRendering.cardsInLayout): the cards carry an 8px
+  // margin, the row takes it back.
+  var CARD_ROW = { margin: "0 -8px 16px -8px", padding: "0", border: "0", backgroundColor: "transparent" };
+
+  // The look of the application: js/nocode_app_design.js (themes, named styles, tones of the choice values).
+  function design() {
+    if (typeof C8O.nocodeAppDesign === "undefined" || typeof C8O.nocodeAppDesign.tokens !== "function") {
+      include("js/nocode_app_design.js");
+    }
+    return C8O.nocodeAppDesign;
+  }
 
   function trimmed(value) {
     return value == null ? "" : String(value).trim();
@@ -125,7 +143,27 @@ C8O.nocodeApp = C8O.nocodeApp || {};
         applyFlow: "Appliquer les filtres",
         open: function (title) { return "Afficher " + lowerFirst(title); },
         aggregation: { count: "Nombre de " + many, sum: "Total ", avg: "Moyenne ", min: "Minimum ", max: "Maximum " },
-        yesNo: ["Oui", "Non"]
+        yesNo: ["Oui", "Non"],
+        dashboardSubtitle: "Les chiffres clés des " + many + ".",
+        kpiCount: capitalize(many),
+        kpiCountHint: "au total",
+        kpiSumHint: "au total",
+        kpiAvg: function (column) { return "Moyenne · " + lowerFirst(column); },
+        kpiAvgHint: "par " + one,
+        kpiMin: function (column) { return "Minimum · " + lowerFirst(column); },
+        kpiMax: function (column) { return "Maximum · " + lowerFirst(column); },
+        kpiOpen: "À traiter",
+        kpiOpenHint: function (values) { return values.map(lowerFirst).join(", "); },
+        byColumn: function (column) { return capitalize(many) + " par " + lowerFirst(column); },
+        byMonth: capitalize(many) + " par mois",
+        groupHint: function (column) { return column + " : "; },
+        recentTitle: (fem ? "Dernières " : "Derniers ") + many,
+        recentHint: function (hasDate) { return hasDate ? (fem ? "Les plus récentes en premier." : "Les plus récents en premier.") : "Un aperçu de la liste."; },
+        cardList: "Consulter, rechercher et filtrer les " + many + ".",
+        cardForm: (fem ? "Saisir une nouvelle " : (VOWEL.test(one) ? "Saisir un nouvel " : "Saisir un nouveau ")) + one + ".",
+        cardDashboard: "Les chiffres clés et les graphiques des " + many + ".",
+        openPage: "Ouvrir",
+        addRecord: "Ajouter"
       };
     }
     return {
@@ -156,7 +194,27 @@ C8O.nocodeApp = C8O.nocodeApp || {};
       applyFlow: "Apply the filters",
       open: function (title) { return "Open " + lowerFirst(title); },
       aggregation: { count: "Number of " + many, sum: "Total ", avg: "Average ", min: "Minimum ", max: "Maximum " },
-      yesNo: ["Yes", "No"]
+      yesNo: ["Yes", "No"],
+      dashboardSubtitle: "The key figures of the " + many + ".",
+      kpiCount: capitalize(many),
+      kpiCountHint: "in all",
+      kpiSumHint: "in all",
+      kpiAvg: function (column) { return "Average · " + lowerFirst(column); },
+      kpiAvgHint: "per " + one,
+      kpiMin: function (column) { return "Minimum · " + lowerFirst(column); },
+      kpiMax: function (column) { return "Maximum · " + lowerFirst(column); },
+      kpiOpen: "To handle",
+      kpiOpenHint: function (values) { return values.map(lowerFirst).join(", "); },
+      byColumn: function (column) { return capitalize(many) + " by " + lowerFirst(column); },
+      byMonth: capitalize(many) + " by month",
+      groupHint: function (column) { return column + ": "; },
+      recentTitle: "Latest " + many,
+      recentHint: function (hasDate) { return hasDate ? "The most recent first." : "A glimpse of the list."; },
+      cardList: "Browse, search and filter the " + many + ".",
+      cardForm: "Enter a new " + one + ".",
+      cardDashboard: "The key figures and charts of the " + many + ".",
+      openPage: "Open",
+      addRecord: "Add"
     };
   }
 
@@ -257,6 +315,16 @@ C8O.nocodeApp = C8O.nocodeApp || {};
       if (seen[key]) { fail(path + ".fields[" + f + "].name", "two fields are named " + field.name); }
       seen[key] = true;
     });
+    // A dashboard the tool composes counts the rows by month of their first date: Baserow groups by a value, so a new
+    // table gets a formula column holding the month of that date (YYYY-MM), shown nowhere else.
+    var board = entity.screens.dashboard;
+    var date = entity.fields.filter(function (field) { return field.type === "date"; })[0];
+    if (board && !trimmed(board.groupBy).length && board.month !== false && entity.tableName && date) {
+      var monthName = language === "fr" ? "Mois" : "Month";
+      if (seen[monthName.toLowerCase()]) { monthName += " (" + date.name + ")"; }
+      if (seen[monthName.toLowerCase()]) { fail(path + ".fields", "the month of " + date.name + " needs a column of its own: rename the field " + monthName); }
+      entity.monthField = { name: monthName, from: date.name, formula: "datetime_format(field(" + JSON.stringify(date.name) + "), 'YYYY-MM')" };
+    }
     return entity;
   }
 
@@ -275,6 +343,7 @@ C8O.nocodeApp = C8O.nocodeApp || {};
       description: trimmed(raw.description),
       language: language,
       mode: mode,
+      theme: design().normalizeTheme(raw.theme, fail),
       baserow: raw.baserow && typeof raw.baserow === "object" ? raw.baserow : {},
       entities: entities.map(function (entity, e) { return normalizeEntity(entity, e, language); })
     };
@@ -369,7 +438,8 @@ C8O.nocodeApp = C8O.nocodeApp || {};
 
   function schemaField(field, app) {
     var out = { name: field.name, type: field.type };
-    if (field.type === "single_select") { out.values = field.options; }
+    // the options in the colors of their meaning (done green, late red...) rather than Baserow's colors in turn
+    if (field.type === "single_select") { out.values = design().optionsWithColors(field.options); }
     if (field.type === "link_row") { out.targetTable = field.targetTableName; }
     if (field.type === "number") { out.baserowOptions = { number_decimal_places: field.decimals || 0 }; }
     if (field.type === "date") { out.baserowOptions = { date_format: app.language === "fr" ? "EU" : "US", date_include_time: false }; }
@@ -390,7 +460,9 @@ C8O.nocodeApp = C8O.nocodeApp || {};
       });
       if (entity.tableId == null) {
         var primary = entity.fields.filter(function (field) { return field.type === "text"; })[0];
-        tables.push({ name: entity.tableName, primaryField: primary.name, fields: entity.fields.map(function (field) { return schemaField(field, app); }) });
+        var fields = entity.fields.map(function (field) { return schemaField(field, app); });
+        if (entity.monthField) { fields.push({ name: entity.monthField.name, type: "formula", formula: entity.monthField.formula }); }
+        tables.push({ name: entity.tableName, primaryField: primary.name, fields: fields });
         return;
       }
       var known = {};
@@ -420,7 +492,24 @@ C8O.nocodeApp = C8O.nocodeApp || {};
   function actionLayout(name, buttons) {
     var size = buttons.length >= 3 ? 4 : (buttons.length === 2 ? 6 : 12);
     var sizes = buttons.map(function () { return size; });
-    return { type: "layout", name: name, cols: cols(sizes), tablet: cols(sizes), phoneL: cols([12]), phoneP: cols([12]), children: buttons };
+    return { type: "layout", name: name, cols: cols(sizes), tablet: cols(sizes), phoneL: cols([12]), phoneP: cols([12]), children: buttons,
+      boxStyle: { margin: "8px 0 24px 0", padding: "0", border: "0", backgroundColor: "transparent" },
+      layoutChildrenStyle: { "default": { margin: "0", padding: "4px", border: "0", backgroundColor: "transparent" } } };
+  }
+
+  // A visible surface of the theme (a section, a list, a chart): its named style, and its margin on its own box style
+  // (the spacing C8Oforms checks; the named style gives the padding, the border and the background).
+  function surface(item, style, margin) {
+    item.style = style;
+    // a section passes its config to the layout it becomes, not its style (C8Oforms 2.4 sectionToLayout)
+    if (item.type === "section") { item.config = { style: style }; }
+    item.boxStyle = { margin: margin || "0 0 24px 0" };
+    return item;
+  }
+  // A block that draws nothing around it (a text, a title).
+  function flat(item, margin) {
+    item.boxStyle = { margin: margin || "0 0 16px 0", padding: "0", border: "0", backgroundColor: "transparent" };
+    return item;
   }
 
   function button(name, label, icon, variant, flow, extra) {
@@ -440,12 +529,15 @@ C8O.nocodeApp = C8O.nocodeApp || {};
       description: app.description || undefined,
       language: app.language,
       navigationMode: "custom",
-      thumbnailColor: THUMBNAIL_COLOR,
-      backgroundColor: BACKGROUND_COLOR,
       pages: [],
       flows: []
     };
     if (!reduced.description) { delete reduced.description; }
+    var D = design();
+    var theme = app.theme;
+    // the main color, the page background, the thumbnail, the style sheet and the named styles of the theme
+    var root = D.root(theme, app.language);
+    Object.keys(root).forEach(function (key) { reduced[key] = root[key]; });
     var outline = { pages: [] };
     var global = appTexts(app.language);
     var multiple = app.entities.length > 1;
@@ -457,10 +549,18 @@ C8O.nocodeApp = C8O.nocodeApp || {};
       usedNames[key] = true;
       return key;
     }
+    // The head of a page: the name of the application over the title and the subtitle, in the colors of the theme (the
+    // name the compiler gives a page header, header_<page>).
+    function head(title, subtitle) {
+      var base = "header_" + trimmed(title).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+      var name = base;
+      for (var n = 2; usedNames[name]; n++) { name = base + "_" + n; }
+      return { type: "description", name: claim(name, "the head of a page"), description: D.pageHead(theme, app.name, title, subtitle), boxStyle: { margin: "0 0 20px 0", padding: "0", border: "0", backgroundColor: "transparent" } };
+    }
     function page(title, kind, header, fields, notes) {
       if (usedPages[title.toLowerCase()]) { fail("", "two pages would be named " + title + ": give the screens a title"); }
       usedPages[title.toLowerCase()] = true;
-      reduced.pages.push({ name: title, iconName: PAGE_ICONS[kind], header: header, fields: fields });
+      reduced.pages.push({ name: title, iconName: PAGE_ICONS[kind], fields: [head(header.title, header.subtitle)].concat(fields) });
       outline.pages.push({ name: title, kind: kind, components: notes });
     }
     function flow(id, name, elements) {
@@ -482,7 +582,8 @@ C8O.nocodeApp = C8O.nocodeApp || {};
     Object.keys(inputNames).forEach(function (name) { claim(name, "an input"); });
 
     var homeTitle = app.home ? (trimmed(app.home.title) || global.homeTitle) : null;
-    var homeButtons = [];
+    // the cards of the home page: { name, title, text, button }
+    var homeCards = [];
 
     app.entities.forEach(function (entity) {
       var spec = model[entity.key];
@@ -497,6 +598,8 @@ C8O.nocodeApp = C8O.nocodeApp || {};
       };
       var listName = k + "_list";
       var chartName = k + "_chart";
+      // the data views of the dashboard, read again after a save
+      var boardNames = screens.dashboard ? dashboardNames(k, spec.dashboard) : null;
       var flows = {};
       SCREENS.forEach(function (screen) {
         if (screens[screen]) { flows[screen] = flow("open_" + k + "_" + screen, t.open(titles[screen]), [{ type: "push_page", targetPage: titles[screen] }]); }
@@ -505,9 +608,14 @@ C8O.nocodeApp = C8O.nocodeApp || {};
       var backPage = screens.list ? titles.list : homeTitle;
       function homeButton(where) { return button(claim(k + "_" + where + "_home", "a button"), global.home, "home", "ghost", "open_home"); }
 
-      if (screens.form) { homeButtons.push(button(claim(k + "_home_form", "a button"), titles.form, "add", "primary", flows.form)); }
-      if (screens.list) { homeButtons.push(button(claim(k + "_home_list", "a button"), titles.list, "list", "secondary", flows.list)); }
-      if (screens.dashboard) { homeButtons.push(button(claim(k + "_home_dashboard", "a button"), titles.dashboard, "stats-chart", "secondary", flows.dashboard)); }
+      // A card per screen on the home page: its title, what it is for, a button that opens it.
+      function homeCard(screen, text, icon, variant) {
+        var opener = button(claim(k + "_home_" + screen, "a button"), screen === "form" ? t.addRecord : t.openPage, icon, variant, flows[screen]);
+        homeCards.push({ name: k + "_card_" + screen, title: titles[screen], text: text, button: opener });
+      }
+      if (screens.form) { homeCard("form", t.cardForm, "add", "primary"); }
+      if (screens.list) { homeCard("list", t.cardList, "list", "secondary"); }
+      if (screens.dashboard) { homeCard("dashboard", t.cardDashboard, "stats-chart", "secondary"); }
 
       if (screens.list) {
         var list = screens.list;
@@ -558,16 +666,18 @@ C8O.nocodeApp = C8O.nocodeApp || {};
             ] };
           }
           bar.sticky = "always";
-          bar.boxStyle = SEARCH_BAR_STYLE;
+          // the look of the named style st_toolbar of the theme; the margin given keeps the role spacing off
+          bar.style = "st_toolbar";
+          bar.boxStyle = { margin: "0 0 16px 0" };
           fields.push(bar);
           notes.push(k + "_search_bar: always visible" + (searchColumns.length ? ", search in " + searchColumns.join(" OR ") : "") + (filterColumns.length ? ", filter by " + filterColumns.join(", ") + " (applied by its " + t.apply + " button)" : ""));
         }
         var source = { table: spec.table, columns: spec.gridColumns, hidden: spec.gridColumns.filter(function (column) { return listColumns.indexOf(column) < 0; }) };
         if (conditions.length) { source.filter = conditions.length > 1 ? { all: conditions } : conditions[0]; }
         if (trimmed(list.sort).length) { source.sort = trimmed(list.sort); }
-        fields.push({ type: "grid", name: claim(listName, "the list"), returned_value: "row_selected", AutoSizeColumns: false, source: source });
+        fields.push(surface({ type: "grid", name: claim(listName, "the list"), returned_value: "row_selected", AutoSizeColumns: false, source: source }, "st_data", "0 0 16px 0"));
         notes.push(listName + ": " + spec.tableLabel + ", columns " + listColumns.join(", ") + (source.hidden.length ? " (hidden for the detail: " + source.hidden.join(", ") + ")" : "") + (source.sort ? ", sort " + source.sort : ""));
-        fields.push({ type: "description", name: claim(k + "_empty", "the empty state"), description: "<p style=\"margin:0;color:#64748B\">" + escapeHtml(t.empty(!!screens.form)) + "</p>" });
+        fields.push(flat({ type: "description", name: claim(k + "_empty", "the empty state"), description: "<p style=\"margin:0;color:" + app.theme.muted + "\">" + escapeHtml(t.empty(!!screens.form)) + "</p>" }));
         var listButtons = [];
         if (screens.form) { listButtons.push(button(claim(k + "_list_new", "a button"), titles.form, "add", "primary", flows.form)); }
         if (screens.detail) { listButtons.push(button(claim(k + "_list_detail", "a button"), t.openDetail, "document-text", screens.form ? "secondary" : "primary", flows.detail, { disabledIf: { field: listName, operator: "is_empty" } })); }
@@ -584,7 +694,7 @@ C8O.nocodeApp = C8O.nocodeApp || {};
           return detailField(column, claim(k + "_detail_" + slug(column.name), "a detail field"), listName, app, t);
         });
         page(titles.detail, "detail", { title: titles.detail, subtitle: trimmed(screens.detail.subtitle) || t.detailSubtitle }, [
-          { type: "section", name: claim(k + "_detail_main", "the detail section"), title: t.section, columns: 2, fields: detailFields },
+          surface({ type: "section", name: claim(k + "_detail_main", "the detail section"), title: t.section, columns: 2, fields: detailFields }, "st_section"),
           actionLayout(claim(k + "_detail_actions", "the actions"), [button(claim(k + "_detail_back", "a button"), t.back, "arrow-back", "secondary", flows.list)])
         ], [k + "_detail_main: " + spec.detailColumns.map(function (column) { return column.name; }).join(", ") + ", read from the row selected in " + listName]);
       }
@@ -602,7 +712,7 @@ C8O.nocodeApp = C8O.nocodeApp || {};
         }
         var saveElements = [save, { type: "toast", message: t.saved, color: "success", duration: 3, position: "bottom" }];
         if (screens.list) { saveElements.push({ type: "refresh_grid", targetGrid: listName }); }
-        if (screens.dashboard) { saveElements.push({ type: "refresh_grid", targetGrid: chartName }); }
+        if (boardNames) { boardNames.forEach(function (name) { saveElements.push({ type: "refresh_grid", targetGrid: name }); }); }
         saveElements.push({ type: "reset_fields", scope: "page", targetPage: titles.form });
         if (backPage) { saveElements.push({ type: "push_page", targetPage: backPage }); }
         var cancelElements = [{ type: "reset_fields", scope: "page", targetPage: titles.form }];
@@ -612,7 +722,7 @@ C8O.nocodeApp = C8O.nocodeApp || {};
           button(claim(k + "_cancel", "a button"), t.cancel, "close", "secondary", flow("cancel_" + k, t.cancelFlow, cancelElements))
         ];
         page(titles.form, "form", { title: titles.form, subtitle: trimmed(screens.form.subtitle) || t.formSubtitle }, [
-          { type: "section", name: claim(k + "_form_main", "the form section"), title: t.section, columns: 2, fields: inputs },
+          surface({ type: "section", name: claim(k + "_form_main", "the form section"), title: t.section, columns: 2, fields: inputs }, "st_section"),
           actionLayout(claim(k + "_form_actions", "the actions"), formButtons)
         ], [
           k + "_form_main: " + spec.inputs.map(function (input) { return input.name === input.column.name ? input.name : input.name + " -> " + input.column.name; }).join(", "),
@@ -622,28 +732,186 @@ C8O.nocodeApp = C8O.nocodeApp || {};
 
       if (screens.dashboard) {
         var board = spec.dashboard;
-        var chart = { type: "chart", name: claim(chartName, "the chart"), label: t.chartLabel(board.groupBy), config: { type: board.chart, height: "320" }, source: { table: spec.table, columns: board.columns, groupBy: board.groupBy, aggregations: board.aggregations.join(",") } };
-        var boardFields = [chart];
-        if (homeTitle) { boardFields.push(actionLayout(claim(k + "_dashboard_actions", "the actions"), [homeButton("dashboard")])); }
-        page(titles.dashboard, "dashboard", { title: titles.dashboard, subtitle: trimmed(screens.dashboard.subtitle) || t.chartLabel(board.groupBy) + "." }, boardFields,
-          [chartName + ": " + board.chart + " grouped by " + board.groupBy + ", " + board.aggregations.join(", ")]);
+        var built = dashboardFields(app, board, spec, k, t, claim, boardNames);
+        if (homeTitle) { built.fields.push(actionLayout(claim(k + "_dashboard_actions", "the actions"), [homeButton("dashboard")])); }
+        page(titles.dashboard, "dashboard", { title: titles.dashboard, subtitle: trimmed(screens.dashboard.subtitle) || (board.given ? t.chartLabel(board.given.groupBy) + "." : t.dashboardSubtitle) }, built.fields, built.notes);
       }
     });
 
     if (homeTitle) {
-      if (homeButtons.length > 1) {
-        // One primary action on the home page.
-        var primary = false;
-        homeButtons.forEach(function (item) { if (item.variant === "primary") { if (primary) { item.variant = "secondary"; } primary = true; } });
-      }
+      // One primary action on the home page.
+      var primary = false;
+      homeCards.forEach(function (card) { if (card.button.variant === "primary") { if (primary) { card.button.variant = "secondary"; } primary = true; } });
       reduced.flows.push({ id: "open_home", name: global.homeFlow, elements: [{ type: "push_page", targetPage: homeTitle }] });
       if (usedPages[homeTitle.toLowerCase()]) { fail("home.title", "the home page and another page are both named " + homeTitle); }
-      reduced.pages.unshift({ name: homeTitle, iconName: PAGE_ICONS.home, header: { title: app.name, subtitle: trimmed(app.home.subtitle) || app.description || global.homeSubtitle }, fields: [
-        actionLayout(claim("home_actions", "the home actions"), homeButtons)
-      ] });
-      outline.pages.unshift({ name: homeTitle, kind: "home", components: ["home_actions: " + homeButtons.map(function (item) { return item.label; }).join(", ")] });
+      var homeFields = [{ type: "description", name: claim("home_hero", "the home banner"), description: D.heroHtml(theme, app.name, trimmed(app.home.subtitle) || app.description || global.homeSubtitle), style: "st_hero", boxStyle: { margin: "0 0 24px 0" } }];
+      // rows of at most three cards on a computer, two on a tablet, one on a phone
+      for (var r = 0; r < homeCards.length; r += 3) {
+        var row = homeCards.slice(r, r + 3);
+        var size = row.length === 3 ? 4 : (row.length === 2 ? 6 : (homeCards.length > 3 ? 4 : 12));
+        homeFields.push({ type: "layout", name: claim(r ? "home_cards_" + (r / 3 + 1) : "home_cards", "the home cards"),
+          cols: cols(row.map(function () { return size; })), tablet: cols(row.length > 1 ? row.map(function () { return 6; }) : [12]), phoneL: cols([12]), phoneP: cols([12]),
+          boxStyle: CARD_ROW, layoutChildrenStyle: { "default": { margin: "0", padding: "0" } },
+          children: row.map(function (card) {
+            card.button.boxStyle = { margin: "0", padding: "0", border: "0", backgroundColor: "transparent" };
+            return { type: "layout", name: claim(card.name, "a home card"), cols: cols([12]), tablet: cols([12]), phoneL: cols([12]), phoneP: cols([12]), style: "st_card",
+              layoutChildrenStyle: { "default": { margin: "0", padding: "0", border: "0", backgroundColor: "transparent" } },
+              children: [{ type: "description", name: claim(card.name + "_text", "a home card"), description: D.cardHtml(theme, card.title, card.text), boxStyle: { margin: "0 0 16px 0", padding: "0", border: "0", backgroundColor: "transparent" } }, card.button] };
+          }) });
+      }
+      reduced.pages.unshift({ name: homeTitle, iconName: PAGE_ICONS.home, fields: homeFields });
+      outline.pages.unshift({ name: homeTitle, kind: "home", components: ["home_hero: " + app.name, "home_cards: " + homeCards.map(function (card) { return card.title + " (" + card.button.label + ")"; }).join(", ")] });
     }
+    paintButtons(reduced.pages, D, theme);
     return { reduced: reduced, outline: outline };
+  }
+
+  // The names of the data views of a dashboard, in the order of the page: a save reads them again.
+  function dashboardNames(k, board) {
+    var names = [];
+    if (board.breakdown) { names.push(k + "_breakdown"); }
+    if (board.given) { names.push(k + "_chart"); }
+    board.charts.forEach(function (chart) { names.push(k + "_chart_" + (chart.kind === "month" ? "month" : slug(chart.column))); });
+    if (board.recent) { names.push(k + "_recent"); }
+    return names;
+  }
+
+  function cardsPerLine(count) {
+    return count >= 4 ? 4 : Math.max(1, count);
+  }
+
+  // The rows of the KPI cards, computed in the viewer from the groups of the breakdown card list (api.rows): the count and
+  // the totals of each group added up, an average as a total over a count, a minimum or a maximum over the groups. A cell
+  // comes as a value or as { value } (a choice as { id, value, color }).
+  function kpiExpression(listName, breakdown, kpis, language) {
+    var locale = language === "fr" ? "fr-FR" : "en-US";
+    function values(kpi) { return kpi.values && kpi.values.length ? JSON.stringify(kpi.values) : "null"; }
+    var rows = kpis.map(function (kpi) {
+      var digits = kpi.column && breakdown.decimals[kpi.column] != null ? breakdown.decimals[kpi.column] : 2;
+      var value;
+      if (kpi.op === "count") { value = "fmt(total(pick(" + values(kpi) + "), 'count'), 0)"; }
+      else if (kpi.op === "sum") { value = "fmt(total(pick(" + values(kpi) + "), " + JSON.stringify(kpi.key) + "), " + digits + ")"; }
+      else if (kpi.op === "avg") { value = "(l => { const c = total(l, 'count'); return fmt(c ? total(l, " + JSON.stringify(kpi.key) + ") / c : null, " + Math.max(1, digits) + "); })(pick(" + values(kpi) + "))"; }
+      else { value = "(l => fmt(l.length ? Math." + kpi.op + "(...l) : null, " + digits + "))(pick(" + values(kpi) + ").map(r => raw(r[" + JSON.stringify(kpi.key) + "])).filter(v => v !== null && v !== '' && isFinite(Number(v))).map(Number))"; }
+      return "  { Label: " + JSON.stringify(kpi.label) + ", Value: " + value + ", Hint: " + JSON.stringify(kpi.hint || "") + " }";
+    });
+    return "(() => {\n" +
+      "const rows = api.rows(" + JSON.stringify(listName) + ") || [];\n" +
+      "const raw = c => (c != null && typeof c === 'object' && !Array.isArray(c) && 'value' in c) ? c.value : c;\n" +
+      "const text = c => { c = raw(c); if (Array.isArray(c)) { c = raw(c[0]); } return c == null ? '' : String(typeof c === 'object' ? (c.value == null ? '' : c.value) : c); };\n" +
+      "const num = c => { const n = Number(raw(c)); return isFinite(n) ? n : 0; };\n" +
+      "const fmt = (n, d) => (n == null || !isFinite(n)) ? '-' : Number(n).toLocaleString(" + JSON.stringify(locale) + ", { maximumFractionDigits: d });\n" +
+      "const pick = v => v ? rows.filter(r => v.indexOf(text(r[" + JSON.stringify(breakdown.column) + "])) >= 0) : rows;\n" +
+      "const total = (l, key) => l.reduce((s, r) => s + num(r[key]), 0);\n" +
+      "return [\n" + rows.join(",\n") + "\n];\n})()";
+  }
+
+  // The colors of the values of a status on the cards of the breakdown: a done value green, a late one red...
+  function toneRules(column, values, name) {
+    var D = design();
+    var cases = values.filter(function (value) { return D.tone(value); }).map(function (value) {
+      var tone = D.tone(value);
+      return { when: { condVisible: "and", conds: [{ subject: "row", operator: "equals", val1: { column: column }, val2: { type: "text", str: value } }], groups: [] },
+        effect: { borderColor: tone === "info" ? "primary" : tone } };
+    });
+    return cases.length ? [{ id: "tone_" + slug(column), name: name, enabled: true, kind: "cases", apply: { to: "card" }, cases: cases }] : [];
+  }
+
+  // The components of a dashboard page and the outline of what they show.
+  function dashboardFields(app, board, spec, k, t, claim, names) {
+    var D = design();
+    var theme = app.theme;
+    var fields = [];
+    var notes = [];
+    var look = D.cardsLook(theme);
+    function bare(margin) { return { margin: margin || "0 0 16px 0", padding: "0", border: "0", backgroundColor: "transparent" }; }
+    function title(name, text, hint) {
+      fields.push({ type: "description", name: claim(name, "a title"), description: D.sectionTitle(theme, text, hint), boxStyle: bare("8px 0 12px 0") });
+    }
+    function gallery(name, config, source) {
+      var item = { type: "gallery", name: name, boxStyle: bare("0 0 16px 0"), config: config };
+      Object.keys(look).forEach(function (key) { config[key] = look[key]; });
+      if (source) { item.source = source; }
+      return item;
+    }
+    var breakdownName = k + "_breakdown";
+    if (board.kpis.length) {
+      var n = cardsPerLine(board.kpis.length);
+      fields.push(gallery(claim(k + "_kpis", "the KPI"), {
+        rowsFrom: "expression",
+        rowsExpression: { str: kpiExpression(breakdownName, board.breakdown, board.kpis, app.language), type: "ts" },
+        columns: [{ name: "Label" }, { name: "Value" }, { name: "Hint" }],
+        galleryTemplate: { str: D.kpiTemplate(theme), html: true, type: "html" },
+        cardsPerLine: n, cardsPerLineTablet: Math.min(n, 2), cardsPerLinePhoneL: Math.min(n, 2), cardsPerLinePhoneP: Math.min(n, 2)
+      }));
+      notes.push(k + "_kpis: " + board.kpis.map(function (kpi) { return kpi.label + " (" + kpi.op + (kpi.column ? " " + kpi.column : "") + (kpi.values && kpi.values.length ? " of " + kpi.values.join("|") : "") + ")"; }).join(", "));
+    }
+    if (board.breakdown) {
+      var b = board.breakdown;
+      title(k + "_breakdown_title", t.byColumn(b.column));
+      var config = {
+        galleryTemplate: { str: D.groupTemplate(theme, b.column, "count", b.hintKey, b.hintColumn ? t.groupHint(b.hintColumn) : ""), html: true, type: "html" },
+        galleryPaging: "all",
+        cardsPerLine: cardsPerLine(b.values.length), cardsPerLineTablet: Math.min(cardsPerLine(b.values.length), 2), cardsPerLinePhoneL: 2, cardsPerLinePhoneP: 2
+      };
+      var rules = b.status ? toneRules(b.column, b.values, app.language === "fr" ? "Couleur de " + lowerFirst(b.column) : lowerFirst(b.column) + " colors") : [];
+      if (rules.length) { config.formatRules = rules; }
+      fields.push(gallery(claim(breakdownName, "the breakdown"), config, { table: spec.table, columns: b.columns, groupBy: b.column, aggregations: b.aggregations.join(",") }));
+      notes.push(breakdownName + ": a card per " + b.column + " (" + b.aggregations.map(function (item) { return item.split("=")[0]; }).join(", ") + "), the source of the KPI");
+    }
+    var charts = [];
+    if (board.given) {
+      var g = board.given;
+      charts.push(surface({ type: "chart", name: claim(k + "_chart", "the chart"), label: t.chartLabel(g.groupBy), config: { type: g.chart, height: "320" }, source: { table: spec.table, columns: g.columns, groupBy: g.groupBy, aggregations: g.aggregations.join(",") } }, "st_data"));
+      notes.push(k + "_chart: " + g.chart + " grouped by " + g.groupBy + ", " + g.aggregations.join(", "));
+    }
+    board.charts.forEach(function (chart) {
+      var name = claim(k + "_chart_" + (chart.kind === "month" ? "month" : slug(chart.column)), "a chart");
+      var item = { type: "chart", name: name, label: chart.label, config: { type: chart.chart, height: "300" },
+        source: { table: spec.table, columns: [chart.column], groupBy: chart.column, aggregations: "count=" + t.kpiCount } };
+      if (chart.kind === "month") {
+        item.source.sort = chart.column;
+        item.source.filter = { column: chart.column, operator: "not_empty" };
+        item.xAxis = { format: "month_short" };
+      }
+      charts.push(surface(item, "st_data"));
+      notes.push(name + ": " + chart.chart + " by " + (chart.kind === "month" ? "month (formula column " + chart.column + ")" : chart.column));
+    });
+    if (charts.length > 1) {
+      charts.forEach(function (chart) { chart.style = "st_panel"; delete chart.boxStyle; });
+      fields.push({ type: "layout", name: claim(k + "_charts", "the charts"), cols: cols(charts.map(function () { return 6; })), tablet: cols(charts.map(function () { return 6; })), phoneL: cols([12]), phoneP: cols([12]),
+        boxStyle: CARD_ROW, layoutChildrenStyle: { "default": { margin: "0", padding: "0" } }, children: charts });
+    } else if (charts.length) {
+      fields.push(charts[0]);
+    }
+    if (board.recent) {
+      title(k + "_recent_title", board.recent.label, board.recent.hint);
+      var source = { table: spec.table, columns: board.recent.columns };
+      if (board.recent.sort) { source.sort = board.recent.sort; }
+      fields.push(surface({ type: "grid", name: claim(k + "_recent", "the latest rows"), AutoSizeColumns: false, source: source,
+        config: { gridRowsPerPage: 5, gridToolbarEnabled: false, gridFiltersEnabled: false, gridFooterEnabled: false } }, "st_data"));
+      notes.push(k + "_recent: the 5 latest" + (board.recent.sort ? " by " + board.recent.sort : "") + ", columns " + board.recent.columns.join(", "));
+    }
+    return { fields: fields, notes: notes };
+  }
+
+  // The colors of the theme on every button that has a variant, unless a color was written for it.
+  function paintButtons(pages, D, theme) {
+    function visit(list) {
+      ensureArray(list).forEach(function (item) {
+        if (!item || typeof item !== "object") { return; }
+        if (item.type === "button" && item.variant) {
+          var colors = D.button(theme, item.variant);
+          Object.keys(colors).forEach(function (key) {
+            if (key === "componentBoxStyle") { item.componentBoxStyle = item.componentBoxStyle || colors.componentBoxStyle; return; }
+            if (item[key] == null) { item[key] = colors[key]; }
+          });
+        }
+        visit(item.children);
+        visit(item.fields);
+      });
+    }
+    pages.forEach(function (page) { visit(page.fields); });
   }
 
   function escapeHtml(value) {
@@ -773,29 +1041,137 @@ C8O.nocodeApp = C8O.nocodeApp || {};
     model.detailColumns.forEach(function (item) { if (gridColumns.indexOf(item.name) < 0) { gridColumns.push(item.name); } });
     model.gridColumns = gridColumns;
     if (entity.screens.dashboard) {
-      var board = entity.screens.dashboard;
-      if (!trimmed(board.groupBy).length) { fail(path + ".dashboard.groupBy", "a dashboard groups the rows by a column, for example the status"); }
-      var groupBy = column(board.groupBy, path + ".dashboard.groupBy").name;
-      var t = entityTexts(app.language, entity, app.entities.length > 1);
-      var chartColumns = [groupBy];
-      var aggregations = ensureArray(board.aggregations || "count").map(function (spec) {
-        var text = trimmed(spec);
-        var label = "";
-        if (text.indexOf("=") >= 0) { label = trimmed(text.substring(text.indexOf("=") + 1)); text = trimmed(text.substring(0, text.indexOf("="))); }
-        var operator = text.indexOf(":") >= 0 ? trimmed(text.substring(0, text.indexOf(":"))).toLowerCase() : text.toLowerCase();
-        if (AGGREGATIONS.indexOf(operator) < 0) { fail(path + ".dashboard.aggregations", "an aggregation is count or sum:Column, avg:, min:, max:, with an optional =Label"); }
-        if (operator === "count") { return "count=" + (label || t.aggregation.count); }
-        var target = column(text.substring(text.indexOf(":") + 1), path + ".dashboard.aggregations");
-        if ((operator === "sum" || operator === "avg") && NUMERIC_TYPES.indexOf(trimmed(target.type)) < 0) { fail(path + ".dashboard.aggregations", operator + " needs a number column, " + target.name + " is a " + target.type); }
-        if (chartColumns.indexOf(target.name) < 0) { chartColumns.push(target.name); }
-        if (/[,=<>]/.test(label)) { fail(path + ".dashboard.aggregations", "a label has no comma, =, < or >"); }
-        return operator + ":" + target.name + "=" + (label || t.aggregation[operator] + lowerFirst(target.name));
-      });
-      var chartType = trimmed(board.chart || board.type || "bar").toLowerCase();
-      if (["bar", "line", "area", "pie", "donut"].indexOf(chartType) < 0) { fail(path + ".dashboard.chart", "chart is bar, line, area, pie or donut"); }
-      model.dashboard = { groupBy: groupBy, aggregations: aggregations, columns: chartColumns, chart: chartType };
+      model.dashboard = dashboardModel(app, entity, model, columns, column, path + ".dashboard");
     }
     return model;
+  }
+
+  // The values of a single select column (its options).
+  function optionValues(item) {
+    return ensureArray(item.select_options || item.selectOptions).map(function (option) { return trimmed(option && typeof option === "object" ? option.value : option); }).filter(function (value) { return value.length; });
+  }
+
+  // What the dashboard of an entity shows, from the actual columns of its table. The agent may give its chart (groupBy,
+  // aggregations, chart) and its KPI (kpis); the rest is composed from the columns:
+  // - the breakdown: a card per value of the status (else of the first choice column) with its count, and the totals of
+  //   the numbers; it is the source of the KPI, computed over its groups (count, sum, avg, min and max by group work on any
+  //   Baserow, a whole-table aggregation needs the c8oforms plugin of Baserow);
+  // - KPI cards: the count, the rows still to handle (a status that is neither done nor set aside), the totals and the
+  //   average of the numbers;
+  // - charts: by another choice column (else by the breakdown) and by month of the first date;
+  // - the latest rows, newest first.
+  function dashboardModel(app, entity, model, columns, column, path) {
+    var board = entity.screens.dashboard;
+    var D = design();
+    var t = entityTexts(app.language, entity, app.entities.length > 1);
+    var out = { charts: [], kpis: [], breakdown: null, recent: null, refresh: [] };
+    if (trimmed(board.groupBy).length) { out.given = givenChart(app, entity, board, column, path, t); }
+    var shown = model.columns.filter(function (item) { return ["file", "password"].indexOf(trimmed(item.type)) < 0; });
+    var selects = shown.filter(function (item) { return trimmed(item.type) === "single_select" && optionValues(item).length; });
+    var boolean = function (item) { var spec = model.fieldSpecs[trimmed(item.name).toLowerCase()]; return !!(spec && spec.fromBoolean); };
+    var choices = selects.filter(function (item) { return !boolean(item); });
+    var flags = selects.filter(boolean);
+    var status = choices.filter(function (item) { return D.isStatus(item.name, optionValues(item)); })[0];
+    // A yes/no column saying a row is done (Validé, Paid): its No is what remains to handle.
+    var doneFlag = flags.filter(function (item) { return D.tone(item.name) === "success"; })[0];
+    var group = board.breakdown != null ? column(board.breakdown, path + ".breakdown") : (status || choices[0] || doneFlag || null);
+    if (group && trimmed(group.type) !== "single_select") { fail(path + ".breakdown", group.name + " is a " + group.type + ": the breakdown groups the rows by a single select column"); }
+    var numbers = shown.filter(function (item) { return NUMERIC_TYPES.indexOf(trimmed(item.type)) >= 0; });
+    var dates = shown.filter(function (item) { return trimmed(item.type) === "date"; });
+    var monthColumn = entity.monthField ? columns.filter(function (item) { return trimmed(item.name).toLowerCase() === entity.monthField.name.toLowerCase(); })[0] : null;
+
+    // KPI: the agent's, else composed. Each is { label, hint, op, column, values }.
+    var kpis = [];
+    if (board.kpis === false) {
+      // no KPI cards
+    } else if (board.kpis != null) {
+      ensureArray(board.kpis).forEach(function (raw, i) {
+        var where = path + ".kpis[" + i + "]";
+        if (typeof raw === "string") { raw = { value: raw }; }
+        if (!raw || typeof raw !== "object") { fail(where, "a KPI is { label, value: count | sum:Column | avg:Column | min:Column | max:Column, values, hint }"); }
+        var text = trimmed(raw.value || raw.aggregation || "count");
+        var op = (text.indexOf(":") >= 0 ? text.substring(0, text.indexOf(":")) : text).toLowerCase();
+        if (KPI_OPERATORS.indexOf(op) < 0) { fail(where + ".value", "value is count, sum:Column, avg:Column, min:Column or max:Column"); }
+        var target = null;
+        if (op !== "count") {
+          target = column(text.substring(text.indexOf(":") + 1), where + ".value");
+          if (NUMERIC_TYPES.indexOf(trimmed(target.type)) < 0) { fail(where + ".value", op + " needs a number column, " + target.name + " is a " + target.type); }
+        }
+        var values = ensureArray(raw.values || raw.where).map(trimmed).filter(function (value) { return value.length; });
+        if (values.length && !group) { fail(where + ".values", "values counts the rows of some values of the breakdown column: the table has no single select column to group by"); }
+        var label = trimmed(raw.label) || (op === "count" ? (values.length ? values.join(", ") : t.kpiCount) : (op === "sum" ? target.name : t["kpi" + capitalize(op)](target.name)));
+        kpis.push({ label: label, hint: trimmed(raw.hint), op: op, column: target && target.name, values: values });
+      });
+    } else if (group) {
+      kpis.push({ label: t.kpiCount, hint: t.kpiCountHint, op: "count" });
+      var open = group === doneFlag ? [t.yesNo[1]] : (group === status ? D.openValues(optionValues(group)) : []);
+      if (open.length && open.length < optionValues(group).length) {
+        kpis.push({ label: t.kpiOpen, hint: group === doneFlag ? group.name + " : " + t.yesNo[1] : t.kpiOpenHint(open), op: "count", values: open });
+      }
+      numbers.slice(0, 2).forEach(function (item) { kpis.push({ label: item.name, hint: t.kpiSumHint, op: "sum", column: item.name }); });
+      if (numbers.length === 1) { kpis.push({ label: t.kpiAvg(numbers[0].name), hint: t.kpiAvgHint, op: "avg", column: numbers[0].name }); }
+    }
+    if (kpis.length > KPI_LIMIT) { fail(path + ".kpis", "a dashboard shows at most " + KPI_LIMIT + " KPI"); }
+    if (kpis.length && !group) { fail(path + ".kpis", "the KPI are computed over the groups of a single select column (breakdown): the table has none"); }
+
+    if (group) {
+      // the aggregations the KPI read, the count first; their keys stay count and <operator>_<column>
+      var aggregations = ["count=" + t.kpiCount];
+      var keys = { count: true };
+      var need = function (op, name) {
+        var key = op + "_" + name;
+        if (!keys[key]) { keys[key] = true; aggregations.push(op + ":" + name + "=" + (op === "sum" ? name : t["kpi" + capitalize(op)](name)).replace(/[,=<>]/g, " ")); }
+        return key;
+      };
+      kpis.forEach(function (kpi) {
+        if (kpi.op === "sum" || kpi.op === "avg") { kpi.key = need("sum", kpi.column); }
+        if (kpi.op === "min" || kpi.op === "max") { kpi.key = need(kpi.op, kpi.column); }
+      });
+      var hint = numbers.length ? need("sum", numbers[0].name) : null;
+      var readColumns = [group.name];
+      kpis.concat(hint ? [{ column: numbers[0].name }] : []).forEach(function (kpi) { if (kpi.column && readColumns.indexOf(kpi.column) < 0) { readColumns.push(kpi.column); } });
+      out.breakdown = { column: group.name, values: optionValues(group), status: group === status, columns: readColumns, aggregations: aggregations, hintKey: hint, hintColumn: hint ? numbers[0].name : null, decimals: {} };
+      numbers.forEach(function (item) { var spec = model.fieldSpecs[trimmed(item.name).toLowerCase()]; out.breakdown.decimals[item.name] = spec && spec.decimals != null ? spec.decimals : (item.number_decimal_places != null ? Number(item.number_decimal_places) : 2); });
+    }
+    out.kpis = kpis;
+
+    if (!out.given && board.charts !== false) {
+      var other = choices.filter(function (item) { return !group || item.name !== group.name; })[0];
+      var by = other || group;
+      if (by) {
+        out.charts.push({ kind: "category", column: by.name, values: optionValues(by), status: by === status, chart: "donut", label: t.byColumn(by.name) });
+      }
+      if (monthColumn) {
+        out.charts.push({ kind: "month", column: monthColumn.name, chart: "bar", label: t.byMonth });
+      }
+    }
+    if (board.recent !== false) {
+      var sortBy = dates[0] ? "-" + dates[0].name : "";
+      out.recent = { columns: model.listColumns.length ? model.listColumns : shown.slice(0, LIST_COLUMN_LIMIT).map(function (item) { return item.name; }), sort: sortBy, label: t.recentTitle, hint: t.recentHint(!!dates[0]) };
+    }
+    return out;
+  }
+
+  // The chart the agent described: a chart of the rows grouped by a column, with named series.
+  function givenChart(app, entity, board, column, path, t) {
+    var groupBy = column(board.groupBy, path + ".groupBy").name;
+    var chartColumns = [groupBy];
+    var aggregations = ensureArray(board.aggregations || "count").map(function (spec) {
+      var text = trimmed(spec);
+      var label = "";
+      if (text.indexOf("=") >= 0) { label = trimmed(text.substring(text.indexOf("=") + 1)); text = trimmed(text.substring(0, text.indexOf("="))); }
+      var operator = text.indexOf(":") >= 0 ? trimmed(text.substring(0, text.indexOf(":"))).toLowerCase() : text.toLowerCase();
+      if (AGGREGATIONS.indexOf(operator) < 0) { fail(path + ".aggregations", "an aggregation is count or sum:Column, avg:, min:, max:, with an optional =Label"); }
+      if (operator === "count") { return "count=" + (label || t.aggregation.count); }
+      var target = column(text.substring(text.indexOf(":") + 1), path + ".aggregations");
+      if ((operator === "sum" || operator === "avg") && NUMERIC_TYPES.indexOf(trimmed(target.type)) < 0) { fail(path + ".aggregations", operator + " needs a number column, " + target.name + " is a " + target.type); }
+      if (chartColumns.indexOf(target.name) < 0) { chartColumns.push(target.name); }
+      if (/[,=<>]/.test(label)) { fail(path + ".aggregations", "a label has no comma, =, < or >"); }
+      return operator + ":" + target.name + "=" + (label || t.aggregation[operator] + lowerFirst(target.name));
+    });
+    var chartType = trimmed(board.chart || board.type || "bar").toLowerCase();
+    if (["bar", "line", "area", "pie", "donut"].indexOf(chartType) < 0) { fail(path + ".chart", "chart is bar, line, area, pie or donut"); }
+    return { groupBy: groupBy, aggregations: aggregations, columns: chartColumns, chart: chartType };
   }
 
   // ---- Tool --------------------------------------------------------------------------------------------------------
@@ -910,6 +1286,7 @@ C8O.nocodeApp = C8O.nocodeApp || {};
             var primaryName = entity.fields.filter(function (item) { return item.type === "text"; })[0].name;
             table = { id: placeholderId--, name: entity.tableName, path: [target.base.workspaceName || "", target.base.name, entity.tableName].join("~>") };
             columns = entity.fields.map(function (field) { return { name: field.name, type: field.type, primary: field.name === primaryName, select_options: (field.options || []).map(function (option) { return { value: option }; }) }; });
+            if (entity.monthField) { columns.push({ name: entity.monthField.name, type: "formula", formula_type: "text", read_only: true }); }
           } else {
             fail("entities[" + app.entities.indexOf(entity) + "].table", "table " + entity.tableName + " was not found after the schema was applied");
           }

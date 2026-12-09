@@ -74,7 +74,9 @@ const DRAWER_BUDGET = 12000;
 // removed to stay within the budget of SKILL.md.
 // Then the groups of No Code Studio (usage feedback M52, 09/12): the nocode-group-* tools allowed in SKILL.md, a group
 // change always waiting for a card, and how a workflow gets the group of a role (approval-workflows.md).
-const SKILL_TEXT_SHA256 = 'fa55881d91fe652c2ce3118997f305d210f0add08887ab40ca396c0fb5ffe432';
+// Then the look of a new application (09/12): the user's brand color and a preset in the theme of nocode-app-create,
+// and the dashboard it composes from the columns (workflow-new.md step 0).
+const SKILL_TEXT_SHA256 = '1bd91bfc6a7b0b13255e64cba44bc1493ddda50b534117b0e1e0cf2947701e64';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);
