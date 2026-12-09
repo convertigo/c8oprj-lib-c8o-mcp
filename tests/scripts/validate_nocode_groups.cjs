@@ -422,3 +422,44 @@ test('the three tools run the module as the engine runs their step, with the cal
     assert.deepEqual(variables, c.vars, sequence);
   }
 });
+
+// ---- a server with many groups (made by scripts, imports or tests): what a cut list says ---------------------------
+
+const MANY = Array.from({ length: 230 }, (_, i) => 'batch_' + String(i + 1).padStart(4, '0'));
+
+test('a list cut at 200 groups says how many more there are and how to find any other one by its name', () => {
+  const crowded = world({ groups: MANY.concat(['Managers', 'Moderators', 'finance']) });
+  const listed = plain(groups.list({}, opts, crowded.host));
+  assert.equal(listed.count, 233);
+  assert.equal(listed.groups.length, 200);
+  assert.equal(listed.more, 33);
+  assert.deepEqual(listed.groups.slice(0, 2).map(g => g.name), ['batch_0001', 'batch_0002'], 'sorted by name, as before');
+  assert.ok(!listed.groups.some(g => g.name === 'Moderators'), 'sorted after the cut');
+  assert.match(listed.message, /The list stops at 200 groups sorted by name \(33 more\): give name, part of a group name, to find any other one\./);
+  assert.deepEqual(plain(groups.list({ name: 'moder' }, opts, crowded.host)).groups, [{ name: 'Moderators' }]);
+  // a short list says nothing of a cut
+  assert.doesNotMatch(plain(groups.list({}, opts, world().host)).message, /stops at/);
+  // no name is hidden for its look: every business group is listed or counted
+  assert.equal(listed.groups.length + listed.more, MANY.length + 3);
+});
+
+test('an unknown group names the closest groups first on a server with many groups, and how to find the others', () => {
+  const crowded = world({ groups: MANY.concat(['Managers', 'Moderators', 'finance']) });
+  const unknown = plain(groups.plan(groups.MEMBER_ADD, { group: 'Moderator', members: ['jane@example.com'] }, opts, crowded.host).answer);
+  assert.equal(unknown.error.code, 'group_not_found');
+  assert.match(unknown.error.message, /^No Code Studio has no group Moderator\. The groups closest to Moderator \(233 in all; nocode-group-list with name finds any other one\): Moderators, batch_0001, /);
+  assert.match(unknown.error.message, /, … \(nocode-group-list\)\. nocode-group-create makes a group\. Nothing was changed\.$/);
+  assert.equal(crowded.writes().length, 0);
+});
+
+test('closestNames ranks the same name, a name holding or held by it, a shared word, then the rest, in their order', () => {
+  const names = ['Achats', 'Direction RH', 'finance', 'Managers', 'RH', 'Service achats Lyon'];
+  assert.deepEqual([...groups.closestNames(names, 'rh', 3)], ['RH', 'Direction RH', 'Achats']);
+  assert.deepEqual([...groups.closestNames(names, 'Service achats Paris', 3)], ['Achats', 'Service achats Lyon', 'Direction RH'], 'a word of 3 letters or more is shared');
+  assert.deepEqual([...groups.closestNames(names, ['Manager', 'Finances'], 6)], ['finance', 'Managers', 'Achats', 'Direction RH', 'RH', 'Service achats Lyon']);
+  assert.deepEqual([...groups.closestNames(names, '', 2)], ['Achats', 'Direction RH'], 'nothing asked: the order given');
+  // KEEP IDENTICAL: the workflow tools name the groups of a role with the same function
+  const body = file => /\n  function closestNames\([\s\S]*?\n  }\n/.exec(read(file))[0];
+  assert.equal(body('js/nocode_workflow_tools.js'), body('js/nocode_groups.js'));
+});
+

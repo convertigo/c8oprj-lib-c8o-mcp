@@ -1633,6 +1633,34 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     };
   }
 
+  // nocode-form-preview-capture (js/nocode_preview_capture.js): captured with the image and its description, pending with a
+  // captureId, unavailable with a reason, or error. Outside Tigo (no_conversation), the viewer of the form on this server.
+  function nocodeFormPreviewCaptureOutputSchema() {
+    var size = openObjectSchema({ width: { type: "integer" }, height: { type: "integer" } });
+    return openObjectSchema({
+      status: { type: "string", description: "captured, pending, unavailable or error (error {code, message})." },
+      reason: { type: "string", description: "unavailable: why (no_conversation, sharing_off, declined, no_page, unsupported, unsupported_browser, render_timeout, capture_failed, unknown_page, timeout)." },
+      captureId: { type: "string" },
+      message: { type: "string" },
+      formId: { type: "string" },
+      page: { type: "string" },
+      device: { type: "string" },
+      path: { type: "string", description: "captured: the PNG in the conversation attachments." },
+      width: { type: "integer" },
+      height: { type: "integer" },
+      description: { type: "string" },
+      model: { type: "string" },
+      usage: openObjectSchema({}),
+      firstUsage: openObjectSchema({}),
+      warning: { type: "string" },
+      descriptionError: { type: "string" },
+      previewUrl: { type: "string", description: "no_conversation: the viewer of the form on this server (the latest saved version, published or not), to open in your own browser signed in as the user." },
+      pageUrl: { type: "string", description: "no_conversation with a page found: that page alone, without the navigation of the application." },
+      viewport: size,
+      error: openObjectSchema({ code: { type: "string" }, message: { type: "string" } })
+    });
+  }
+
   // workflow-* tools (js/workflow_tools.js): the arguments of lib_WorkflowEngine, typed. The definition syntax is in the
   // guide convertigo://guides/workflow-engine (drawers definition and definition-options), not repeated here.
   function workflowInputSchema(seq) {
@@ -3942,6 +3970,9 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     }
     if (seq === "tools_image_describe") {
       return imageDescribeOutputSchema();
+    }
+    if (seq === "tools_nocode_form_preview_capture") {
+      return nocodeFormPreviewCaptureOutputSchema();
     }
     if (seq === "tools_log_view") {
       return logViewOutputSchema();

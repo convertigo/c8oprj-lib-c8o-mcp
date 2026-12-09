@@ -39,6 +39,7 @@ function world(options = {}) {
     sleep: ms => { if (options.play) { options.play(clock.now, store.get('lib_ConvertigoAssistant.hostRequests').get('agent-1')); } clock.now += ms; },
     uuid: () => 'u1'
   };
+  if (options.root !== undefined) host.publicRoot = typeof options.root === 'function' ? options.root : () => options.root;
   return { host, store, clock, described };
 }
 
@@ -242,4 +243,88 @@ test('still cut, or no time left to ask again: the capture says its description 
   assert.equal(failed.description, 'Page 1 :');
   assert.equal(failed.warning, api.CUT_DESCRIPTION_WARNING);
   assert.equal(failed.descriptionError, undefined);
+});
+
+// ---- a client outside Tigo: no conversation, the viewer of the form on this server --------------------------------
+
+const ROOT = 'https://test-nocode.example/convertigo';
+const VIEWER = ROOT + '/projects/C8Oforms/DisplayObjects/mobile/viewer/1792769924346/:edit/:i';
+const PAGED = { status: 'ok', form: { _id: '1792769924346', name: 'Congés', pages: [{ pageTechName: 'Page1', name: 'Accueil' }, { pageTechName: 'Page_2', name: 'Détail du congé' }] }, authentication: { authenticated: true, user: 'gregoryv@convertigo.com' } };
+
+test('an outside client gets no_conversation with the viewer of the form on this server, and nothing is requested', () => {
+  const w = world({ conversation: '', root: ROOT });
+  const answer = api.run({ formId: '1792769924346' }, w.host);
+  assert.deepEqual([answer.status, answer.reason, answer.captureId], ['unavailable', 'no_conversation', ''], 'the answer of existing callers');
+  assert.equal(answer.previewUrl, VIEWER, 'the address the Preview of the No Code Studio toolbar opens');
+  assert.deepEqual({ ...answer.viewport }, { width: 1280, height: 800 });
+  assert.equal(answer.pageUrl, undefined);
+  assert.match(answer.message, /^The call names no Tigo conversation/);
+  assert.match(answer.message, /open previewUrl in it, signed in to No Code Studio as the user/);
+  assert.match(answer.message, /take your own screenshot there/);
+  assert.match(answer.message, /latest saved version of the form, published or not/);
+  assert.match(answer.message, /rely on nocode-form-validate/);
+  assert.equal(w.store.size, 0, 'no request is left for a page');
+  assert.equal(w.described.length, 0);
+});
+
+test('the viewer has one address for every device: mobile gives the phone window to open it in', () => {
+  const answer = api.run({ formId: '1792769924346', device: 'mobile' }, world({ conversation: '', root: ROOT }).host);
+  assert.equal(answer.previewUrl, VIEWER);
+  assert.deepEqual({ ...answer.viewport }, { width: 390, height: 844 }, 'the screen the page captures for a phone');
+});
+
+test('a page found by its pageTechName, its name or its number gives pageUrl, that page alone; an unknown one says so', () => {
+  for (const page of ['Page_2', 'détail du congé', '2', ' 2 ']) {
+    const answer = api.run({ formId: '1792769924346', page }, world({ conversation: '', root: ROOT, form: PAGED }).host);
+    assert.equal(answer.previewUrl, VIEWER, page);
+    assert.equal(answer.pageUrl, VIEWER + '?previewPage=Page_2', page);
+    assert.match(answer.message, /pageUrl opens the page asked alone, without the navigation of the application/);
+  }
+  const first = api.run({ formId: '1792769924346', page: '1' }, world({ conversation: '', root: ROOT, form: PAGED }).host);
+  assert.equal(first.pageUrl, VIEWER + '?previewPage=Page1');
+  for (const page of ['Zzz', '3', '0']) {
+    const unknown = api.run({ formId: '1792769924346', page }, world({ conversation: '', root: ROOT, form: PAGED }).host);
+    assert.equal(unknown.previewUrl, VIEWER, page);
+    assert.equal(unknown.pageUrl, undefined, page);
+    assert.match(unknown.message, /The form has no such page/, page);
+  }
+});
+
+test('the address is built from the server as the caller reaches it, the project and the encoded id; none without a root', () => {
+  const form = { status: 'ok', form: { _id: 'a b/é', name: 'x' }, authentication: { authenticated: true, user: 'u@x.y' } };
+  const answer = api.run({ formId: 'a b/é', project: 'C8Oforms_test' }, world({ conversation: '', root: 'http://10.0.0.5:28080/convertigo//', form }).host);
+  assert.equal(answer.previewUrl, 'http://10.0.0.5:28080/convertigo/projects/C8Oforms_test/DisplayObjects/mobile/viewer/a%20b%2F%C3%A9/:edit/:i');
+  for (const root of [undefined, '', '/convertigo', 'javascript:alert(1)', 'https://x y/convertigo', () => { throw new Error('no request'); }]) {
+    const w = world(root === undefined ? { conversation: '' } : { conversation: '', root });
+    const plain = api.run({ formId: 'f1' }, w.host);
+    assert.deepEqual([plain.status, plain.reason], ['unavailable', 'no_conversation'], String(root));
+    assert.equal(plain.previewUrl, undefined, String(root));
+    assert.equal(plain.message, 'The call names no Tigo conversation, so no page can take the request. Tell the user in one sentence, do not ask for a capture again in this turn, and rely on nocode-form-validate.', String(root));
+  }
+});
+
+test('a form the user cannot read gives no address; a call in a conversation gets none either', () => {
+  const forbidden = api.run({ formId: 'f1' }, world({ conversation: '', root: ROOT, form: { status: 'error', error: { message: 'not allowed' } } }).host);
+  assert.equal(forbidden.error.code, 'forbidden');
+  assert.equal(forbidden.previewUrl, undefined);
+  const tigo = api.run({ formId: 'f1' }, world({ root: ROOT }).host);
+  assert.equal(tigo.status, 'pending');
+  assert.equal(tigo.previewUrl, undefined, 'Tigo captures through the page of the user');
+});
+
+test('the output schema declares the address, the page and the window of an outside client', () => {
+  const sandbox = { C8O: {} };
+  vm.createContext(sandbox);
+  sandbox.include = file => vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), sandbox, { filename: file });
+  sandbox.include('js/schema_overrides.js');
+  const overrides = sandbox.C8O.schemaOverrides;
+  const schema = JSON.parse(JSON.stringify(overrides.decorateOutput('tools_nocode_form_preview_capture', overrides.applyOutput('tools_nocode_form_preview_capture', { type: 'object', properties: {} }, null), null, null)));
+  assert.equal(schema.additionalProperties, true, 'an open object: no answer of the tool is refused by a client');
+  for (const key of ['status', 'reason', 'captureId', 'message', 'previewUrl', 'pageUrl', 'path', 'description', 'width', 'height']) {
+    assert.ok(schema.properties[key], key);
+  }
+  assert.equal(schema.properties.previewUrl.type, 'string');
+  assert.equal(schema.properties.viewport.type, 'object', 'listed slim, as every nested object');
+  const yaml = fs.readFileSync(path.join(root, '_c8oProject/sequences/tools_nocode_form_preview_capture.yaml'), 'utf8');
+  assert.match(yaml, /A client outside Tigo \(no conversation\) gets unavailable no_conversation with previewUrl/);
 });

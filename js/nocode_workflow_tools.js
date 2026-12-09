@@ -397,6 +397,27 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
 
   // The groups of No Code Studio that are no role (lib_WorkflowEngine_c8oforms technicalGroup): personal and publication
   // groups, reserved groups, hashed names; and the roles of the engine, given only by its permissions.
+  // KEEP IDENTICAL in js/nocode_groups.js and js/nocode_workflow_tools.js (tests/scripts/validate_nocode_groups.cjs).
+  // The group names worth reading first when a server has more than a message can list: the same name in other
+  // capitals, then a name holding one asked or held by it, then a name sharing one of its words (3 letters or more), then
+  // the others, each rank in the order given. wanted: a name or a list of names; max: how many to keep.
+  function closestNames(names, wanted, max) {
+    var asked = (Array.isArray(wanted) ? wanted : [wanted]).map(function (each) { return trimmed(each).toLowerCase(); }).filter(function (each) { return each.length > 0; });
+    var words = [];
+    asked.forEach(function (each) {
+      each.split(/[\s_.,;:\/'"()\[\]-]+/).forEach(function (word) { if (word.length >= 3 && words.indexOf(word) === -1) { words.push(word); } });
+    });
+    function rank(name) {
+      var key = String(name).toLowerCase();
+      if (asked.indexOf(key) !== -1) { return 0; }
+      if (asked.some(function (each) { return key.indexOf(each) !== -1 || each.indexOf(key) !== -1; })) { return 1; }
+      return words.some(function (word) { return key.indexOf(word) !== -1; }) ? 2 : 3;
+    }
+    return names.map(function (name, index) { return { name: name, rank: rank(name), index: index }; })
+      .sort(function (a, b) { return a.rank - b.rank || a.index - b.index; })
+      .slice(0, max).map(function (item) { return item.name; });
+  }
+
   function businessGroup(name) {
     var text = trimmed(name);
     return text.length > 0 && text.indexOf("_C8O_HIDDEN_") !== 0 && reservedLogin(text) === null && text.length !== 64 && !ENGINE_ROLES[text.toLowerCase()];
@@ -552,13 +573,13 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
     var unread = choices.directory !== null && !Array.isArray(choices.directory.roles);
     var unknown = (choices.inUse || []).filter(function (item) { return item.kind === "other"; }).map(function (item) { return item.role; });
     if (unknown.length && !unread) {
-      var names = choices.groups.slice(0, 30).join(", ") + (choices.groups.length > 30 ? ", …" : "");
+      var names = (choices.groups.length > 30 ? closestNames(choices.groups, unknown, 30) : choices.groups).join(", ") + (choices.groups.length > 30 ? ", … (" + choices.groups.length + " groups in all; nocode-group-list with name finds any other one)" : "");
       warnings.push({
         code: "role_without_group",
         roles: unknown,
         message: (member ? "None of the groups the user is in is named " : "No group of No Code Studio is named ") + unknown.join(", ") +
           ": nobody holds " + (unknown.length > 1 ? "these roles" : "this role") + ", so " + (unknown.length > 1 ? "their" : "its") + " steps wait for nobody. " +
-          (choices.groups.length ? (member ? "The user's groups: " : "The groups: ") + names + "." : (member ? "The user is in no group." : "No Code Studio has no group yet.")) +
+          (choices.groups.length ? (member ? "The user's groups" : "The groups") + (choices.groups.length > 30 ? " closest to " + (unknown.length > 1 ? "these roles" : "this role") : "") + ": " + names + "." : (member ? "The user is in no group." : "No Code Studio has no group yet.")) +
           " Write an existing group exactly as nocode-group-list gives it, or have an administrator create it: nocode-group-create (the user allows it on a card)" +
           (member ? "; the user may not see every group." : ".")
       });
@@ -755,6 +776,19 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
     return { draft: draft.result };
   }
 
+  // A workflow without start form (startForm.form empty): New request opens no form, and an application that starts the
+  // workflow (its action Start a workflow, in a flow or on Send) is not linked to it. A tester saw it only through a
+  // refusal far from its cause; the draft now says it, with what to set.
+  function startFormWarning(definition, key) {
+    var start = isObject(definition) && isObject(definition.startForm) ? definition.startForm : null;
+    if (start !== null && trimmed(start.form).length) {
+      return null;
+    }
+    return { code: "no_start_form", level: "warning",
+      message: "startForm.form is empty: New request opens no form, and an application whose flow or Send starts this workflow (action Start a workflow, forms_workflow_key " + key +
+        ") is not its start form. Set startForm.form to published_<id of that application> with nocode-workflow-update, then publish the workflow." };
+  }
+
   // The No Code Studio forms of a workflow, as the card of the Workflow Studio checks them (workflow_forms_check).
   function formsOf(session, definition) {
     var checked = session.call("workflow_forms_check", { definition: definition }, BRIDGE);
@@ -843,6 +877,10 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
       }
       var out = draftForNocode(session, actor, read.draft);
       out.forms = formsOf(session, read.draft.definition);
+      var noStartForm = startFormWarning(read.draft.definition, key);
+      if (noStartForm) {
+        out.warnings = (Array.isArray(out.warnings) ? out.warnings : []).concat([noStartForm]);
+      }
       out.next = nextOfDraft(out);
       return out;
     });

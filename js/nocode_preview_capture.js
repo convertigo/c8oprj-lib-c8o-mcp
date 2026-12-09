@@ -57,6 +57,9 @@ if (typeof C8O.tigoServerGatewayKey !== "function") {
  * The image is described for the agent with the key of the user's agent (image-describe): the No Code models do not
  * all see images. The description uses the conversation's model when it reads images (js/conversation_model.js), else
  * image-describe's default, mistral/mistral-large-4. Design: "Capture de l'aperçu No Code par le vrai navigateur" (23/10).
+ * A call without a Tigo conversation (an outside MCP client) still answers unavailable / no_conversation, with the address
+ * of the viewer of the form on this server (previewUrl) for the client to open in its own browser: no browser of the
+ * server ever takes an image.
  * Requires js/nocode_forms.js (form access, No Code token) and js/tools_image_describe.js.
  */
 
@@ -153,6 +156,72 @@ C8O.nocodePreviewCapture = C8O.nocodePreviewCapture || {};
       captureId: captureId || "",
       message: (REASONS[reason] || REASONS.timeout) + " Tell the user in one sentence, do not ask for a capture again in this turn, and rely on nocode-form-validate."
     };
+  }
+
+  // The size of the screen the page captures for each device (C8Oforms capturePreview): the viewer has one address for
+  // every device and lays the form out for the width of the window.
+  var VIEWPORTS = { desktop: { width: 1280, height: 800 }, mobile: { width: 390, height: 844 } };
+  api.VIEWPORTS = VIEWPORTS;
+
+  // The page of the form a capture names (its pageTechName, its name or its number from 1, as nocode-form-get lists
+  // them), or null.
+  api.pageOf = function (form, page) {
+    var wanted = trimmed(page);
+    var pages = form && Array.isArray(form.pages) ? form.pages.filter(function (each) { return each && trimmed(each.pageTechName).length; }) : [];
+    if (!wanted.length || !pages.length) {
+      return null;
+    }
+    var found = pages.filter(function (each) { return trimmed(each.pageTechName) === wanted; })[0] ||
+      pages.filter(function (each) { return trimmed(each.name).toLowerCase() === wanted.toLowerCase(); })[0] || null;
+    if (!found && /^[0-9]{1,4}$/.test(wanted)) {
+      found = pages[Number(wanted) - 1] || null;
+    }
+    return found;
+  };
+
+  // The viewer of the form on this server, for a call without a Tigo conversation (an outside MCP client): the address
+  // the Preview of the No Code Studio toolbar opens, viewer/<id>/:edit/:i under the No Code Studio application
+  // (C8Oforms viewerPage, route viewer/:formId/:edit/:i). It shows the latest saved version of the form, published or
+  // not, with the data and the rights of the user signed in to that browser. With a page found, pageUrl opens it alone
+  // (previewPage, the "Preview this page" of the editor), without the navigation of the application. root: the server
+  // as the caller reaches it (<server>/convertigo); none when unknown.
+  api.previewLinks = function (root, project, form, device, page) {
+    var base = trimmed(root).replace(/\/+$/, "");
+    var formId = trimmed(form && form._id);
+    if (!/^https?:\/\/[^\/\s]+/i.test(base) || /\s/.test(base) || !formId.length) {
+      return null;
+    }
+    var links = {
+      previewUrl: base + "/projects/" + encodeURIComponent(trimmed(project) || "C8Oforms") + "/DisplayObjects/mobile/viewer/" +
+        encodeURIComponent(formId) + "/:edit/:i",
+      viewport: VIEWPORTS[device] || VIEWPORTS.desktop
+    };
+    var pageDef = api.pageOf(form, page);
+    if (pageDef) {
+      links.pageUrl = links.previewUrl + "?previewPage=" + encodeURIComponent(trimmed(pageDef.pageTechName));
+    }
+    return links;
+  };
+
+  // no_conversation: no page of the user can take the request. A client outside Tigo gets the viewer of the form to open
+  // in its own browser; the reason and the status stay those of every unavailable answer.
+  function noConversation(links, page) {
+    var answer = unavailable("no_conversation");
+    if (!links) {
+      return answer;
+    }
+    answer.previewUrl = links.previewUrl;
+    if (links.pageUrl) {
+      answer.pageUrl = links.pageUrl;
+    }
+    answer.viewport = { width: links.viewport.width, height: links.viewport.height };
+    answer.message = REASONS.no_conversation + " This server takes no image itself. If you have a browser, open previewUrl in it, " +
+      "signed in to No Code Studio as the user (the viewer shows only what that user may read), in a window of viewport.width x " +
+      "viewport.height px, and take your own screenshot there: it shows the latest saved version of the form, published or not, as " +
+      "the Preview of No Code Studio does" + (links.pageUrl ? "; pageUrl opens the page asked alone, without the navigation of the application" : "") +
+      "." + (trimmed(page).length && !links.pageUrl ? " " + REASONS.unknown_page : "") +
+      " Without a browser, do not ask for a capture again in this turn and rely on nocode-form-validate.";
+    return answer;
   }
 
   function readRequest(map, id) {
@@ -252,7 +321,7 @@ C8O.nocodePreviewCapture = C8O.nocodePreviewCapture || {};
   };
 
   // host: header(name), server() -> {get(key), set(key, value)}, newMap() -> a ConcurrentHashMap, getForm(id, project, token) -> nocode-form-get
-  // answer, describe({path, question}, user), now(), sleep(ms), uuid().
+  // answer, describe({path, question}, user), now(), sleep(ms), uuid(), publicRoot() -> <server>/convertigo as the caller reaches it.
   api.run = function (params, host) {
     params = params || {};
     // the start of the tool call: the description asks again only within CALL_BUDGET_MS of it
@@ -276,7 +345,13 @@ C8O.nocodePreviewCapture = C8O.nocodePreviewCapture || {};
     // set by the MCP router from X-Convertigo-Conversation-Id
     var conversationId = conversationIdOf(params.conversationId) || conversationIdOf(host.header("X-Convertigo-Conversation-Id"));
     if (!conversationId.length || !user.length) {
-      return unavailable("no_conversation");
+      var root = "";
+      try {
+        root = typeof host.publicRoot === "function" ? trimmed(host.publicRoot()) : "";
+      } catch (_noRoot) {
+        root = "";
+      }
+      return noConversation(api.previewLinks(root, trimmed(params.project) || "C8Oforms", read.form, device, params.page), params.page);
     }
     // context.server has no putIfAbsent: only the first capture of the engine creates the map of the conversations
     var store = host.server();
@@ -398,6 +473,26 @@ C8O.nocodePreviewCapture = C8O.nocodePreviewCapture || {};
       },
       newMap: function () {
         return new java.util.concurrent.ConcurrentHashMap();
+      },
+      // The server as the caller reaches it (<server>/convertigo), as the link of nocode-form-publish: the original URL of
+      // the call (HttpUtils.originalRequestURL follows the public endpoint of the engine and the host headers of its front,
+      // so it holds behind a reverse proxy or an ingress), else the application server URL of the engine.
+      publicRoot: function () {
+        try {
+          if (typeof C8O.nocodePublish === "undefined" || typeof C8O.nocodePublish.linkRoot !== "function") {
+            include("js/nocode_publish.js");
+          }
+          var fromCall = trimmed(C8O.nocodePublish.linkRoot());
+          if (fromCall.length) {
+            return fromCall;
+          }
+        } catch (_noCallRoot) {}
+        try {
+          var EnginePropertiesManager = Packages.com.twinsoft.convertigo.engine.EnginePropertiesManager;
+          return trimmed(EnginePropertiesManager.getProperty(EnginePropertiesManager.PropertyName.APPLICATION_SERVER_CONVERTIGO_URL)).replace(/\/+$/, "");
+        } catch (_noEngineRoot) {
+          return "";
+        }
       },
       getForm: function (id, project, token) {
         return api.formRead(C8O.nocodeForms.authentication, C8O.nocodeForms.get, id, project, token);
