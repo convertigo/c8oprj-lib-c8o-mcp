@@ -42,12 +42,15 @@ if (typeof C8O === "undefined") {
 
   // The exceptions of a Java stack trace, the outer one first: [{exception, message, frames}]. A message can hold
   // several lines (a step error names its step on the second); a frame line starts with a tab and "at ".
+  // A trace written under Windows can end its lines with a space or a lone \r: each line is read without its trailing
+  // blanks, or a "Caused by: java.lang.NullPointerException " with no message was not read as a cause, and the answer
+  // lost the only thing the engine said (feedback group 7c29eb4a, 153 occurrences).
   api.parseTrace = function (trace) {
-    var lines = text(trace).split(/\r?\n/);
+    var lines = text(trace).split(/\r\n|\r|\n/);
     var causes = [];
     var current = null;
     for (var i = 0; i < lines.length; i++) {
-      var line = lines[i];
+      var line = lines[i].replace(/[\s\u00a0]+$/, "");
       var frame = /^\s+at\s+(\S+)/.exec(line);
       if (frame) {
         if (current && current.frames.length < 8) {
@@ -58,7 +61,9 @@ if (typeof C8O === "undefined") {
       if (/^\s+\.\.\.\s+\d+\s+more\s*$/.test(line)) {
         continue;
       }
-      var header = /^(?:Caused by:\s*)?([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+(?:Exception|Error|Throwable)|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+\$[\w$]+)(?::\s?([\s\S]*))?$/.exec(line);
+      // After "Caused by:", any class name (a cause whose class does not end with Exception or Error is still a cause).
+      var header = /^Caused by:\s*([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+)(?::\s?([\s\S]*))?$/.exec(line) ||
+        /^([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+(?:Exception|Error|Throwable)|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+\$[\w$]+)(?::\s?([\s\S]*))?$/.exec(line);
       if (header && (causes.length === 0 || /^Caused by:/.test(line) || (current && current.frames.length > 0))) {
         current = { exception: header[1], message: header[2] === undefined ? "" : header[2], frames: [] };
         causes.push(current);
@@ -90,6 +95,27 @@ if (typeof C8O === "undefined") {
     return t.substring(t.lastIndexOf(".") + 1);
   }
 
+  // The message of a script error, in the three shapes the engine gives (Step.evaluate, Transaction, UIDynamicElement):
+  //   - a thrown error (JavaScriptException): "A Javascript error has occured: Error: <message> (<source>#<line>)";
+  //   - a runtime error (EcmaError: TypeError, ReferenceError...): "A Javascript runtime error has occured at line <n>,
+  //     column <m>: TypeError: <message> (<source>#<line>) \n<source line>";
+  //   - an evaluation error (EvaluatorException: a syntax error, a wrapped Java exception): "A Javascript evaluation
+  //     error has occured: <message>".
+  // {message, line, kind: "thrown"|"runtime"|"evaluation"} or null. A thrown message keeps its lines (a tool's refusal
+  // can hold several); the others stop at the end of their line (the source line after it is code, not a message).
+  api.scriptError = function (value) {
+    var t = String(value === null || value === undefined ? "" : value);
+    var thrown = /A Javascript error has occured: (?:Error: )?([\s\S]*?)(?: \([^()]*#\d+\))?\s*$/.exec(t);
+    if (thrown && text(thrown[1]).length) {
+      return { message: text(thrown[1]), line: 0, kind: "thrown" };
+    }
+    var other = /A Javascript (runtime |evaluation )?error has occured(?: at line (\d+), column \d+)?: (?:Error: |JavaException: )?([^\n]*?)(?: \([^()\n]*#\d+\))?[ \t]*(?:\r?\n[\s\S]*)?$/.exec(t);
+    if (other && text(other[3]).length) {
+      return { message: text(other[3]), line: other[2] ? Number(other[2]) : 0, kind: other[1] ? text(other[1]) : "thrown" };
+    }
+    return null;
+  };
+
   // What an engine message says, step and cause: a script error ("A Javascript [runtime |evaluation ]error has occured"),
   // an SQL cause ("on connection, <cause> in statement ["), a step condition, or the message itself.
   api.readMessage = function (message) {
@@ -106,11 +132,11 @@ if (typeof C8O === "undefined") {
     if (property) {
       out.property = property[1];
     }
-    var script = /A Javascript (?:runtime |evaluation )?error has occured(?: at line (\d+), column \d+)?: (?:Error: |JavaException: )?([\s\S]*?)(?: \([^()\n]*#\d+\))?\s*(?:\n[\s\S]*)?$/.exec(t);
-    if (script && text(script[2]).length) {
+    var script = api.scriptError(t);
+    if (script) {
       out.script = true;
-      out.cause = text(script[2]);
-      out.line = script[1] ? Number(script[1]) : 0;
+      out.cause = script.message;
+      out.line = script.line;
       return out;
     }
     var sql = /on connection, ([\s\S]+?) in statement \[/.exec(t);
@@ -162,8 +188,11 @@ if (typeof C8O === "undefined") {
     var deepest = causes.length ? causes[causes.length - 1] : null;
     if (deepest) {
       out.stepType = objectKind(deepest.frames) || objectKind(root ? root.frames : []);
-      if (!/^com\.twinsoft\.convertigo\.engine\.EngineException$/.test(deepest.exception)) {
-        out.exception = deepest.exception;
+      // The class of the deepest cause that is not the engine's wrapper: an answer always keeps at least it.
+      for (var c = causes.length - 1; c >= 0 && !out.exception; c--) {
+        if (!/^com\.twinsoft\.convertigo\.engine\.EngineException$/.test(causes[c].exception)) {
+          out.exception = causes[c].exception;
+        }
       }
     }
     if (!out.exception && text(e.exception).length && !/EngineException$/.test(text(e.exception))) {

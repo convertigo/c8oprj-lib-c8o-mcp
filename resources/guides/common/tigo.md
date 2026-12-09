@@ -11,7 +11,10 @@ When the user asks to add a reusable prompt, skill or external MCP connection,
 use `tigo-resources`; do not ask them to edit configuration files by hand. Read
 the library first and preserve optimistic revisions. Use a named project for
 shared resources; for the local Studio owner's personal library, pass
-`input.scope: "workspace"`. Explain the scope and removal path. Never alter the
+`input.scope: "workspace"`. Explain the scope and removal path. Pass the `key`
+that `list` and `get` return (`project:<project>:<kind>:<id>` or
+`workspace::<kind>:<id>`), and name a prompt or skill to the user by its title:
+its id (`custom-…` for one made in the Tigo panel) and its key are for the tool. Never alter the
 mandatory managed Convertigo MCP/skill pack.
 
 For a description or documentation link, read the documentation and prepare the

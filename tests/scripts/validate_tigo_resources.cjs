@@ -47,3 +47,26 @@ test('desktop resource proposals preserve the local owner without granting a ser
  for(const desktop of [false,undefined])assert.throws(()=>fixture(auth,{input:{scope:'workspace'}},false,desktop).run(),/local Studio owner/);
  assert.throws(()=>fixture({...auth,kind:'nocode'},{input:{scope:'workspace'}},false,true).run(),/full Convertigo MCP bearer/);
 });
+
+// Feedback group 8e928b72 (Toulouse, 01/12): the agent passed the id of a panel skill (custom-...) as key and read only that
+// the key must belong to the requested scope. The refusal now gives the shape of a key and the key of that id.
+test('a key out of scope is refused with the shape of a key, and the key of a bare id',()=>{
+ const auth={authenticated:true,kind:'token',scope:'mcp:full'};
+ assert.throws(()=>fixture(auth,{key:'custom-mw0fsptm',kind:'skill',action:'get'}).run(),e=>{
+  assert.match(e.message,/^Resource key must belong to the requested project or personal scope: "custom-mw0fsptm" is not a key of project Demo\./);
+  assert.match(e.message,/A key reads project:Demo:<kind>:<id> \(a project; workspace::<kind>:<id> for the personal library of a local Studio, with input\.scope "workspace"\), as list and get return it\./);
+  assert.match(e.message,/If custom-mw0fsptm is the id of a skill, its key is project:Demo:skill:custom-mw0fsptm, or workspace::skill:custom-mw0fsptm for one made in the Tigo panel\./);
+  assert.match(e.message,/A title is never a key: call action list to read the keys\.$/);
+  return true;});
+ assert.throws(()=>fixture(auth,{key:'project:Other:prompt:shared'}).run(),e=>{
+  assert.match(e.message,/"project:Other:prompt:shared" is not a key of project Demo/);
+  assert.doesNotMatch(e.message,/If project:Other/,'a qualified key of another project gets no guessed key');
+  return true;});
+ assert.throws(()=>fixture({authenticated:true,kind:'managed',scope:'mcp:full'},{key:'Page templates',input:{scope:'workspace'}},true).run(),e=>{
+  assert.match(e.message,/"Page templates" is not a key of the personal library\. A key reads workspace::<kind>:<id>/);
+  return true;});
+});
+test('the key argument says its shape in the tool schema',()=>{
+ const schema=fs.readFileSync(path.resolve(__dirname,'../../js/schema_overrides.js'),'utf8');
+ assert.match(schema,/key:\{type:"string",description:"Qualified key returned by list\/get: project:<project>:<kind>:<id>, or workspace::<kind>:<id> for the personal library of a local Studio\. Never a title or a bare id \(custom-\.\.\.\)\."\}/);
+});

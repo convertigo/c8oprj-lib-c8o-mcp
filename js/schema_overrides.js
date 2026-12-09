@@ -3340,7 +3340,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
       return {type:"object",additionalProperties:false,required:["project","action"],properties:{
         project:{type:"string",description:"Exact loaded project name. Personal preferences, secrets, activation and built-ins cannot be changed by this tool."},
         action:{type:"string",enum:["list","get","save","duplicate","delete","readFile","writeFile"]},
-        kind:{type:"string",enum:["prompt","skill","mcp"]},key:{type:"string",description:"Qualified key returned by list/get."},
+        kind:{type:"string",enum:["prompt","skill","mcp"]},key:{type:"string",description:"Qualified key returned by list/get: project:<project>:<kind>:<id>, or workspace::<kind>:<id> for the personal library of a local Studio. Never a title or a bare id (custom-...)."},
         revision:{type:"string",description:"Exact revision returned by get; required for updates, deletes and overwriting a support file."},
         language:{type:"string"},input:{type:"object",additionalProperties:true,description:"save: schemaVersion:1, id, defaultLanguage, translations with title/description/body; skills need SKILL.md frontmatter and optional requiresMcp. MCP: connection with transport http/stdio, url or command/args, env reference names and headers {name:{env,prefix}}. Never include credentials. duplicate: {id}. Support files: {path,content?}, under references/, scripts/ or assets/."}
       }};

@@ -74,6 +74,21 @@ C8O.nocodePreviewCapture = C8O.nocodePreviewCapture || {};
   // requests kept for a conversation after their end (a late pending call can still read them)
   var KEEP_MS = 10 * 60000;
   var DEVICES = { desktop: true, mobile: true };
+  // The description of a capture. Mistral Large 4 reasons before it answers, and with the 2000 tokens image-describe
+  // gives by default it spent almost all of them reasoning: 7 descriptions of 11 were cut after two lines on test-nocode
+  // (feedback group 709ea27f, 08/12). A capture asks DESCRIBE_MAX_TOKENS, and asks once more with DESCRIBE_RETRY_MAX_TOKENS
+  // when the answer is still cut and at least DESCRIBE_RETRY_MIN_LEFT_MS of the tool call is left (the hosts end a tool
+  // call at about 60 s, and the wait for the page counts: CALL_BUDGET_MS from the start of the call).
+  var DESCRIBE_MAX_TOKENS = 6000;
+  var DESCRIBE_RETRY_MAX_TOKENS = 8000;
+  var DESCRIBE_RETRY_MIN_LEFT_MS = 20000;
+  var CALL_BUDGET_MS = 55000;
+  api.DESCRIBE_MAX_TOKENS = DESCRIBE_MAX_TOKENS;
+  api.DESCRIBE_RETRY_MAX_TOKENS = DESCRIBE_RETRY_MAX_TOKENS;
+  api.CUT_DESCRIPTION_WARNING = "The description of this capture was cut before its end (the vision model spent its token budget, " +
+    "mostly reasoning), so it is partial: what it does not mention may still be on the page. Do not conclude from it alone that an " +
+    "element is missing or broken. Capture this page again with a narrower question (question: the texts or the part to check), " +
+    "or check the form with nocode-form-validate.";
 
   var REASONS = {
     sharing_off: "The user did not allow Tigo to see the preview in time (the card \"Autoriser l'aperçu\" in the Tigo panel shares the tab for the session).",
@@ -173,7 +188,7 @@ C8O.nocodePreviewCapture = C8O.nocodePreviewCapture || {};
     });
   }
 
-  function captured(request, host, params) {
+  function captured(request, host, params, startedAt) {
     var result = request.result || {};
     var answer = {
       status: "captured",
@@ -186,11 +201,33 @@ C8O.nocodePreviewCapture = C8O.nocodePreviewCapture || {};
       height: Number(result.height) || 0
     };
     try {
-      var described = host.describe({ path: trimmed(result.absolutePath) || trimmed(result.path), question: api.question(request.device, params.question) }, request.user);
+      var imagePath = trimmed(result.absolutePath) || trimmed(result.path);
+      var question = api.question(request.device, params.question);
+      var described = host.describe({ path: imagePath, question: question, maxTokens: DESCRIBE_MAX_TOKENS }, request.user);
+      var cut = described.truncated === true;
+      if (cut) {
+        var left = Number(startedAt || host.now()) + CALL_BUDGET_MS - host.now();
+        if (left >= DESCRIBE_RETRY_MIN_LEFT_MS) {
+          var first = described;
+          try {
+            var again = host.describe({ path: imagePath, question: question, maxTokens: DESCRIBE_RETRY_MAX_TOKENS, budgetMs: left }, request.user);
+            if (again.truncated !== true || trimmed(again.description).length > trimmed(first.description).length) {
+              described = again;
+            }
+            cut = described.truncated === true;
+            // both calls are counted in the conversation usage (each usage block carries its gateway call id)
+            answer.firstUsage = described === again ? first.usage : again.usage;
+          } catch (_retryFailed) {
+            described = first;
+          }
+        }
+      }
       answer.description = described.description;
       answer.model = described.model;
       answer.usage = described.usage;
-      if (described.warning) {
+      if (cut) {
+        answer.warning = api.CUT_DESCRIPTION_WARNING;
+      } else if (described.warning) {
         answer.warning = described.warning;
       }
     } catch (e) {
@@ -217,6 +254,8 @@ C8O.nocodePreviewCapture = C8O.nocodePreviewCapture || {};
   // answer, describe({path, question}, user), now(), sleep(ms), uuid().
   api.run = function (params, host) {
     params = params || {};
+    // the start of the tool call: the description asks again only within CALL_BUDGET_MS of it
+    var callStartedAt = typeof host.now === "function" ? host.now() : 0;
     var formId = trimmed(params.formId || params.id);
     if (!formId.length) {
       return { status: "error", error: { code: "missing_form", message: "formId is required: the id of the form whose preview to capture." } };
@@ -284,7 +323,7 @@ C8O.nocodePreviewCapture = C8O.nocodePreviewCapture || {};
       }
       if (request.status === "done") {
         map.remove(request.id);
-        return captured(request, host, params);
+        return captured(request, host, params, callStartedAt);
       }
       if (request.status === "failed") {
         map.remove(request.id);

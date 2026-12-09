@@ -923,32 +923,102 @@ C8O.mcpAuth = C8O.mcpAuth || {};
     }
   }
 
-  function validateC8oForms(contextObject, parts, header, payload) {
+  // A redeploy of C8Oforms unloads it for about 46 s, and each check in that time answered 503 at once: two such answers
+  // ended a No Code Tigo turn on test-nocode (08/12, feedback groups 7f60bc15, 0c5117d3...). A check that could not run
+  // is asked again with a backoff (NOCODE_CHECK_PAUSES_MS, 4 s at most so a check sees C8Oforms back within 4 s) until
+  // C8Oforms answers, within a budget that keeps a short tool call under the 60 s some hosts give it and lets a call that
+  // came at the start of a 46 s redeploy through: NOCODE_CHECK_RETRY_MS from the first try of this check, and NOCODE_OUTAGE_RETRY_MS from
+  // the start of the outage this engine saw (kept in the store the server shares, cleared by the first check that runs,
+  // started again after NOCODE_OUTAGE_QUIET_MS without a failed check). Past it, a check answers 503 at once, so a long
+  // outage does not hold every call for its whole budget. A token C8Oforms refused is never asked again.
+  var NOCODE_CHECK_RETRY_MS = 50000;
+  var NOCODE_OUTAGE_RETRY_MS = 60000;
+  var NOCODE_OUTAGE_QUIET_MS = 120000;
+  var NOCODE_CHECK_PAUSES_MS = [500, 1000, 2000, 3000, 4000];
+  var NOCODE_OUTAGE_KEY = "lib_ConvertigoMCP.nocodeCheckOutage";
+
+  // One check by C8Oforms: {result} when C8Oforms answered (accepted or refused), {unavailable: details} when it could
+  // not run (C8Oforms not loaded: "Unknown project "C8Oforms"", or an error document of the engine instead of its answer).
+  function checkC8oFormsOnce(contextObject, parts, header, payload) {
+    var validation;
     try {
-      var validation = callSequence(contextObject, "C8Oforms", "APIV2_McpTokenValidate", {
+      validation = callSequence(contextObject, "C8Oforms", "APIV2_McpTokenValidate", {
         headerJson: JSON.stringify(header),
         payloadJson: JSON.stringify(payload),
         signingInput: parts[0] + "." + parts[1],
         signature: parts[2],
         __nolog: "true"
       });
-      if (validation && String(validation.status) === "ok" && (validation.authenticated === true || String(validation.authenticated) === "true")) {
-        return {
-          status: "ok",
-          authenticated: true,
-          kind: "nocode",
-          scope: trim(validation.payload && validation.payload.scope) || "forms:write",
-          user: trim(validation.user || (validation.payload && validation.payload.user)),
-          payload: validation.payload || payload
-        };
-      }
-      var error = validation && validation.error ? validation.error : {};
-      return invalid(error.code || "invalid_token", error.message || "The C8Oforms MCP token is invalid.");
     } catch (error) {
-      // C8Oforms could not check the token (not loaded while it is deployed or reloaded: "Unknown project "C8Oforms"",
-      // test-nocode 28/10 15:07): it did not refuse it. A 401 made Vibe drop the server for the rest of the session.
-      return unavailable("nocode_token_check_unavailable", "C8Oforms could not check the MCP token just now. The token was not refused: retry the call.",
-        String(error.message || error));
+      return { unavailable: String(error.message || error) };
+    }
+    if (!validation || typeof validation !== "object" || validation.status === undefined || validation.status === null) {
+      var engineError = validation && validation.document && validation.document.error ? validation.document.error :
+        (validation && validation.error) || {};
+      return { unavailable: "C8Oforms gave no answer: " + String(engineError.message || engineError.details || "empty response").substring(0, 300) };
+    }
+    if (String(validation.status) === "ok" && (validation.authenticated === true || String(validation.authenticated) === "true")) {
+      return { result: {
+        status: "ok",
+        authenticated: true,
+        kind: "nocode",
+        scope: trim(validation.payload && validation.payload.scope) || "forms:write",
+        user: trim(validation.user || (validation.payload && validation.payload.user)),
+        payload: validation.payload || payload
+      } };
+    }
+    var error = validation.error ? validation.error : {};
+    return { result: invalid(error.code || "invalid_token", error.message || "The C8Oforms MCP token is invalid.") };
+  }
+
+  // The start of the outage this engine saw, noted at now: {since, last} in the shared store.
+  function noteNocodeOutage(store, now) {
+    var since = now;
+    try {
+      var kept = store ? store.get(NOCODE_OUTAGE_KEY) : null;
+      var record = kept == null ? null : JSON.parse(String(kept));
+      if (record && now - Number(record.last) >= 0 && now - Number(record.last) < NOCODE_OUTAGE_QUIET_MS && Number(record.since) <= now) {
+        since = Number(record.since);
+      }
+      if (store) {
+        store.set(NOCODE_OUTAGE_KEY, JSON.stringify({ since: since, last: now }));
+      }
+    } catch (_ignoreOutageNote) {}
+    return since;
+  }
+
+  function clearNocodeOutage(store) {
+    try {
+      if (store && store.get(NOCODE_OUTAGE_KEY) != null) {
+        store.set(NOCODE_OUTAGE_KEY, null);
+      }
+    } catch (_ignoreOutageClear) {}
+  }
+
+  function validateC8oForms(contextObject, parts, header, payload) {
+    var store = null;
+    try {
+      store = contextObject && contextObject.server ? contextObject.server : null;
+    } catch (_noStore) {}
+    var started = Number(java.lang.System.currentTimeMillis());
+    for (var attempt = 0; ; attempt++) {
+      var checked = checkC8oFormsOnce(contextObject, parts, header, payload);
+      if (!checked.unavailable) {
+        clearNocodeOutage(store);
+        return checked.result;
+      }
+      var now = Number(java.lang.System.currentTimeMillis());
+      var deadline = Math.min(started + NOCODE_CHECK_RETRY_MS, noteNocodeOutage(store, now) + NOCODE_OUTAGE_RETRY_MS);
+      var pause = Math.min(NOCODE_CHECK_PAUSES_MS[Math.min(attempt, NOCODE_CHECK_PAUSES_MS.length - 1)], deadline - now);
+      if (pause < 200) {
+        // C8Oforms could not check the token (not loaded while it is deployed or reloaded): it did not refuse it. A 401
+        // made Vibe drop the server for the rest of the session.
+        var waited = Math.round((now - started) / 1000);
+        return unavailable("nocode_token_check_unavailable", "C8Oforms could not check the MCP token " +
+          (waited >= 1 ? "for " + waited + " s (it is probably being deployed)" : "just now") + ". The token was not refused: retry the call.",
+          checked.unavailable);
+      }
+      java.lang.Thread.sleep(pause);
     }
   }
 

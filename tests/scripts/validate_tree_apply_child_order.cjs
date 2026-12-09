@@ -374,6 +374,66 @@ test('at:self renames only for the exact class, NGX kind included, or a properti
   assert.equal(list.name, 'list');
 });
 
+// Feedback groups 66733d80, a9fee5f9, e6d779c0, 93c1b39b, 4e8e1bb7, d63f9fab, dd793a56 (ACOSS and Toulouse, 27-30/11): at:self
+// on an NGX object was refused up to 11 times in a minute. The tree gave another form of the target's class (the
+// logical id CallSequenceAction, the base class, a label), or another class with no other name, and the answer told the
+// agent to use the target's QName, which it already did.
+function ngxTarget(name, className) {
+  return { className, name, parent: null, children: [],
+    getName() { return this.name; }, setName(n) { this.name = n; }, getParent() { return { getDatabaseObjectChildren: () => ({ size: () => 0 }) }; },
+    getFullQName() { return 'P.App.pg:Form.' + this.name; }, getClass() { return { getName: () => 'x' }; }, equals(o) { return o === this; } };
+}
+
+test('at:self reads the class of an NGX target in every form: logical id, base class, prefix, label', () => {
+  const forms = [
+    ['ngx.components.UIDynamicAction#CallSequenceAction', ['CallSequenceAction', '#CallSequenceAction', 'UIDynamicAction#CallSequenceAction',
+      'com.twinsoft.convertigo.beans.ngx.components.UIDynamicAction#CallSequenceAction', 'UIDynamicAction', 'ngx.components.UIDynamicAction', 'Call Sequence']],
+    ['ngx.components.UIUseVariable#UIUseVariable', ['UIUseVariable', 'ngx.components.UIUseVariable', 'UIUseVariable#UIUseVariable', 'Use Variable']],
+    ['ngx.components.UIControlEvent#UIControlEvent', ['UIControlEvent', 'com.twinsoft.convertigo.beans.ngx.components.UIControlEvent']],
+    ['steps.SimpleStep', ['SimpleStep', 'steps.SimpleStep', 'com.twinsoft.convertigo.beans.steps.SimpleStep', 'Simple Step']],
+  ];
+  for (const [selfClass, treeClasses] of forms) {
+    for (const treeClass of treeClasses) {
+      const target = ngxTarget('CallSoumettre', selfClass);
+      const { calls, result } = runTreeApply({ target: 'P.App.pg:Form.CallSoumettre', at: 'self', tree: { name: 'CallSoumettre', className: treeClass, properties: { comment: 'x' } } }, { target });
+      assert.equal(calls.batch.length, 1, selfClass + ' / ' + treeClass);
+      assert.equal(calls.batch[0].operations[0].type, 'upsertTree');
+      assert.deepEqual(calls.rename, []);
+      assert.doesNotMatch(JSON.stringify(result.warnings || []), /is not the class of/, selfClass + ' / ' + treeClass);
+    }
+  }
+});
+
+test('at:self with another class but no other name and no children patches the target, with a warning', () => {
+  for (const tree of [
+    { name: 'collapsed', className: 'ngx.components.UIDynamicElement#ion-toggle', properties: { comment: 'x' } },
+    { className: 'Variable', properties: { comment: 'x' } },
+  ]) {
+    const target = ngxTarget('collapsed', 'ngx.components.UIUseVariable#UIUseVariable');
+    const { calls, result } = runTreeApply({ target: 'P.App.pg:Form.collapsed', at: 'self', tree }, { target });
+    assert.equal(calls.batch.length, 1);
+    const patch = calls.batch[0].operations[0].patch;
+    assert.equal(patch.className, undefined, 'the class it gave is not kept in the patch');
+    assert.deepEqual(patch.properties, { comment: 'x' });
+    assert.match(JSON.stringify(result.warnings), new RegExp('tree\\.className \\\\"' + tree.className.replace(/[.#]/g, '\\$&') +
+      '\\\\" is not the class of collapsed \\(ngx\\.components\\.UIUseVariable#UIUseVariable\\): it was ignored, and the tree patched collapsed itself'));
+  }
+});
+
+test('at:self refused: the answer says what to remove, and never just to use the QName already used', () => {
+  const target = ngxTarget('Event1', 'ngx.components.UIControlEvent#UIControlEvent');
+  // another class with children: maybe a child sent without at:"inside"
+  assert.throws(() => runTreeApply({ target: 'P.App.pg:Form.Event1', at: 'self', tree: { name: 'Event1', className: 'ngx.components.UIDynamicAction#CallSequenceAction', children: [{ className: 'ngx.components.UIText', name: 't' }] } }, { target }),
+    /but tree names Event1 \(ngx\.components\.UIDynamicAction#CallSequenceAction\), with children\. To patch Event1, remove tree\.className \(or set it to ngx\.components\.UIControlEvent#UIControlEvent\) and keep target\. To create or update a ngx\.components\.UIDynamicAction#CallSequenceAction child, add at:"inside"\./);
+  // no name, another class, children: the answer does not pretend the tree named the target
+  assert.throws(() => runTreeApply({ target: 'P.App.pg:Form.Event1', at: 'self', tree: { className: 'UIText', children: [{ className: 'ngx.components.UIText', name: 't' }] } }, { target }),
+    /but tree has no name \(UIText\), with children\. To patch Event1, remove tree\.className/);
+  // another name and another class: a child
+  assert.throws(() => runTreeApply({ target: 'P.App.pg:Form.Event1', at: 'self', tree: { name: 'Other', className: 'ngx.components.UIText' } }, { target }),
+    /but tree names Other \(ngx\.components\.UIText\)\. To patch Event1, remove tree\.className and tree\.name \(or set them to Event1 and ngx\.components\.UIControlEvent#UIControlEvent\) and keep target\./);
+  assert.equal(target.name, 'Event1');
+});
+
 test('a rename made before a patch that failed is undone', () => {
   const project = build({ className: 'core.Project', name: 'P', children: [{ className: 'sequences.GenericSequence', name: 'S', children: [step('OLD', 'steps.JsonFieldStep')] }] });
   const field = project.children[0].children[0];

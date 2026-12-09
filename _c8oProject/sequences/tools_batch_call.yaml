@@ -1,7 +1,7 @@
 accessibility: Private
 comment: |
   Run a batch of MCP tool calls
-  Supports stop or continue error policy, execution resumption, and deferred save, refresh, or builder finalization for mutation-heavy batches. Large generated batches can be read from a .json file with callsFile (in the temporary folder of the conversation or the projects workspace) instead of being re-typed as calls. Give a call an id to reuse its result later as {"$ref":"<id>.<path>"} or "$ref:<id>.<path>".
+  Supports stop or continue error policy, execution resumption, and deferred save, refresh, or builder finalization for mutation-heavy batches. Large generated batches can be read from a .json file with callsFile (in the temporary folder of the conversation or the projects workspace) instead of being re-typed as calls. Give a call an id to reuse its result later as {"$ref":"<id>.<path>"} or "$ref:<id>.<path>". A batch starts no call after about 40 s, so the client does not end it: the calls left answer not_run and changed nothing; send the same calls again with resumeFrom set to resume.fromOpIndex.
 ↓IncludeHelpers [steps.SimpleStep-1772625431444]: 
   comment: Load shared helpers for generic batch tool calls.
   expression: |

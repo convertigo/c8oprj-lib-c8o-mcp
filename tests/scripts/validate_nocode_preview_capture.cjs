@@ -177,3 +177,69 @@ test('the form is read as nocode-form-get reads it: the document itself, or fetc
   assert.match(require('node:fs').readFileSync(require('node:path').join(root, 'js/nocode_preview_capture.js'), 'utf8'),
     /return api\.formRead\(C8O\.nocodeForms\.authentication, C8O\.nocodeForms\.get, id, project, token\);/);
 });
+
+// Feedback group 709ea27f (test-nocode, 08/12): image-describe was called without maxTokens (2000 by default), and Mistral
+// Large 4 spent almost all of them reasoning: 7 mobile descriptions of 11 were cut after two lines, and the agent read a
+// two-line description as the whole page.
+function cutWorld(answers, options = {}) {
+  const w = world({ play: (now, map) => {
+    const r = requestIn(map);
+    if (r.status === 'pending') set(map, { status: 'taken', takenAt: now });
+    else if (r.status === 'taken' && now >= 1793000000000 + (options.captureMs || 1000)) set(map, { status: 'done', result: { path: 'p.png', absolutePath: '/w/p.png', width: 780, height: 1688 } });
+  } });
+  let call = 0;
+  w.host.describe = (params, user) => {
+    w.described.push({ params, user });
+    const answer = answers[Math.min(call, answers.length - 1)];
+    call++;
+    w.clock.now += answer.ms || 15000;
+    if (answer.throws) throw new Error(answer.throws);
+    return { description: answer.description, model: 'mistral/mistral-large-4', truncated: answer.truncated === true,
+      warning: answer.truncated ? 'The answer was cut at maxTokens; raise maxTokens or ask a narrower question.' : undefined,
+      usage: { tool: 'image-describe', callId: 'c' + call, model: 'mistral/mistral-large-4', inputTokens: 900, outputTokens: 2000, cost: 0.01 } };
+  };
+  return w;
+}
+
+test('a capture asks the description with 6000 tokens', () => {
+  const w = cutWorld([{ description: 'Page 1 : Nom, Prénom, Date, bouton Envoyer' }]);
+  const answer = api.run({ formId: 'f1', device: 'mobile' }, w.host);
+  assert.equal(answer.status, 'captured');
+  assert.equal(w.described.length, 1);
+  assert.equal(w.described[0].params.maxTokens, 6000);
+  assert.equal(answer.warning, undefined);
+});
+
+test('a cut description is asked once more with 8000 tokens and what is left of the call', () => {
+  const w = cutWorld([{ description: 'Page 1 :', truncated: true, ms: 15000 }, { description: 'Page 1 : Nom, Prénom, Date, bouton Envoyer', ms: 12000 }]);
+  const answer = api.run({ formId: 'f1', device: 'mobile' }, w.host);
+  assert.equal(w.described.length, 2);
+  assert.equal(w.described[1].params.maxTokens, 8000);
+  assert.ok(w.described[1].params.budgetMs >= 20000 && w.described[1].params.budgetMs <= 55000, String(w.described[1].params.budgetMs));
+  assert.equal(w.described[1].params.question, w.described[0].params.question);
+  assert.match(answer.description, /bouton Envoyer/);
+  assert.equal(answer.warning, undefined, 'the second answer is whole');
+  assert.equal(answer.usage.callId, 'c2');
+  assert.equal(answer.firstUsage.callId, 'c1', 'both calls are counted in the conversation usage');
+});
+
+test('still cut, or no time left to ask again: the capture says its description is partial, in its own words', () => {
+  const twice = cutWorld([{ description: 'Page 1 :', truncated: true }, { description: 'Page 1 : Nom,', truncated: true }]);
+  const answer = api.run({ formId: 'f1', device: 'mobile' }, twice.host);
+  assert.equal(twice.described.length, 2);
+  assert.equal(answer.description, 'Page 1 : Nom,', 'the longer of the two');
+  assert.equal(answer.warning, api.CUT_DESCRIPTION_WARNING);
+  assert.match(answer.warning, /partial: what it does not mention may still be on the page/);
+  assert.doesNotMatch(answer.warning, /maxTokens/, 'the capture has no maxTokens to raise');
+  // the page took 24 s and the first description 15 s: 16 s left, under the 20 s a second description needs
+  const late = cutWorld([{ description: 'Page 1 :', truncated: true, ms: 15000 }], { captureMs: 24000 });
+  const lateAnswer = api.run({ formId: 'f1', device: 'mobile' }, late.host);
+  assert.equal(late.described.length, 1);
+  assert.equal(lateAnswer.warning, api.CUT_DESCRIPTION_WARNING);
+  // a second description that fails keeps the first
+  const failing = cutWorld([{ description: 'Page 1 :', truncated: true }, { throws: 'gateway down' }]);
+  const failed = api.run({ formId: 'f1', device: 'mobile' }, failing.host);
+  assert.equal(failed.description, 'Page 1 :');
+  assert.equal(failed.warning, api.CUT_DESCRIPTION_WARNING);
+  assert.equal(failed.descriptionError, undefined);
+});

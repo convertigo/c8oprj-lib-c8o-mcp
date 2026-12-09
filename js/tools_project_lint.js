@@ -11,6 +11,7 @@ if (typeof include === "function") {
 // SEQ-SOURCE-MISSING: an IfExist check or a source step without source tests or reads nothing (js/sequence_guards.js).
 if (typeof include === "function") {
   include("js/step_sources.js");
+  include("js/call_variable_values.js");
 }
 (function () {
   C8O.lint = C8O.lint || {};
@@ -1525,6 +1526,25 @@ if (typeof include === "function") {
         }
         var smartScripts = stepSmartScripts(step);
         lintLibraryCode(step, smartScripts.length ? expression + "\n" + smartScripts : expression);
+        // A call variable whose value is the name of a sequence variable sends that name as text (js/call_variable_values.js).
+        if ((className === "TransactionStep" || className === "SequenceStep") && C8O.callVariableValues) {
+          var callVariables = C8O.dbo.getDirectChildren(step);
+          for (var cv = 0; cv < callVariables.length; cv++) {
+            if (!/^Step(?:MultiValued)?Variable$/.test(simpleClassName(callVariables[cv]))) {
+              continue;
+            }
+            var callSource = call(callVariables[cv], "getSourceDefinition");
+            // the saved value too: just after a write, the engine can keep the value flagged null in memory until the
+            // project is loaded again, and then sends it (checked on an 8.5 engine, 09/12)
+            var callValue = str(call(callVariables[cv], "getValueOrNull")) || str(call(callVariables[cv], "getDefaultValue"));
+            var callFinding = C8O.callVariableValues.finding({ qname: qnameOf(callVariables[cv]), variable: str(call(callVariables[cv], "getName")),
+              value: callValue, hasSource: callSource != null && typeof callSource.size === "function" && callSource.size() > 0,
+              callerVariables: Object.keys(variableNames) });
+            if (callFinding) {
+              add(C8O.callVariableValues.RULE, callFinding.severity, callVariables[cv], callFinding.message, callFinding.fix);
+            }
+          }
+        }
         if (className === "TransactionStep") {
           var target = str(call(step, "getSourceTransaction"));
           var targetName = target.substring(target.lastIndexOf(".") + 1);

@@ -445,6 +445,54 @@ if (!(dryRunInput === true || String(dryRunInput) === "true")) {
   }
 }
 
+// How the class a tree gives names the class of the target ("exact", "same" or ""), in every form an agent reads or
+// writes it: with or without the com.twinsoft.convertigo.beans. prefix or the package, an NGX element as
+// <base>#<logical id>, its logical id alone (CallSequenceAction, as palette-list names it), or a label ("Use Variable"
+// for UIUseVariable, "Call Sequence" for CallSequenceAction). "same": the base class of an NGX element of a kind of its
+// own, or a label; "exact": the target's own class. selfClass is the logical class of the target (logicalClassNameForDbo).
+function treeClassMatch(treeClassName, selfClass) {
+  var strip = function (value) {
+    return asTrimmed(value).replace(/^com\.twinsoft\.convertigo\.beans\./, "");
+  };
+  var compact = function (value) {
+    return String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  };
+  var last = function (value) {
+    return String(value || "").split(".").pop();
+  };
+  var tree = strip(treeClassName);
+  var self = strip(selfClass);
+  if (!tree.length) {
+    return "exact";
+  }
+  var treeHash = tree.indexOf("#");
+  var selfHash = self.indexOf("#");
+  var treeBase = treeHash < 0 ? tree : tree.substring(0, treeHash);
+  var treeId = treeHash < 0 ? "" : tree.substring(treeHash + 1);
+  var selfBase = selfHash < 0 ? self : self.substring(0, selfHash);
+  var selfId = selfHash < 0 ? "" : self.substring(selfHash + 1);
+  var selfSimple = last(selfBase);
+  // an NGX element whose logical id is its own class name (UIUseVariable#UIUseVariable) is named whole by its class
+  var kindOfItsOwn = selfId.length > 0 && compact(selfId) !== compact(selfSimple);
+  var baseMatches = treeBase.length > 0 && (compact(treeBase) === compact(selfBase) || compact(last(treeBase)) === compact(selfSimple));
+  if (treeId.length) {
+    var idMatches = compact(treeId) === compact(selfId.length ? selfId : selfSimple);
+    return idMatches && (baseMatches || !treeBase.length) ? "exact" : "";
+  }
+  if (baseMatches) {
+    return kindOfItsOwn ? "same" : "exact";
+  }
+  var treeLast = compact(last(treeBase));
+  if (kindOfItsOwn && treeLast === compact(selfId)) {
+    return "exact";
+  }
+  var labels = [compact(selfSimple).replace(/^ui(?=[a-z])/, "")];
+  if (selfId.length) {
+    labels.push(compact(selfId).replace(/action$/, ""));
+  }
+  return labels.indexOf(treeLast) >= 0 ? "same" : "";
+}
+
 var op = null;
 if (atInput === "self") {
   // at:"self" (the default) patches the target itself. A tree that names another object is almost
@@ -460,27 +508,37 @@ if (atInput === "self") {
     var selfName = String(C8O.dbo.safeName(selfTarget));
     var selfClass = String(C8O.dbo.logicalClassNameForDbo(selfTarget));
     var treeName = asTrimmed(treeObject.name);
-    var treeClass = asTrimmed(treeObject.className).split("#")[0];
-    var selfClassBase = selfClass.split("#")[0];
-    var lastSegment = function (value) {
-      return value.toLowerCase().split(".").pop();
-    };
-    var classDiffers = treeClass.length > 0 && treeClass.toLowerCase() !== selfClassBase.toLowerCase() &&
-      lastSegment(treeClass) !== lastSegment(selfClassBase);
-    if (classDiffers) {
-      throw new Error("at:\"self\" (the default) patches the target itself, " + selfName + " (" + selfClass + "), but tree names " +
-        (treeName || selfName) + (treeClass ? " (" + treeClass + ")" : "") + ". To create or update that child, add at:\"inside\"; " +
-        "to patch an existing object, use its own QName as target. To rename the target, use databaseobject-rename.");
+    var fullTreeClass = asTrimmed(treeObject.className);
+    var classMatch = treeClassMatch(fullTreeClass, selfClass);
+    var treeHasChildren = Array.isArray(treeObject.children) && treeObject.children.length > 0;
+    var namesSelf = !treeName.length || treeName === selfName;
+    if (!classMatch.length) {
+      // Refused 11 times in a minute on NGX objects (feedback groups 66733d80, a9fee5f9, e6d779c0, 93c1b39b...): the tree
+      // gave another form of the class, a label or no name, and the answer said to use the target's QName, which the
+      // agent already did. A tree that names no other object and has no children can only mean the target: its
+      // properties patch it, and the class it gave is ignored with a warning.
+      if (namesSelf && !treeHasChildren) {
+        treeApplyWarnings.push("tree.className \"" + fullTreeClass + "\" is not the class of " + selfName + " (" + selfClass +
+          "): it was ignored, and the tree patched " + selfName + " itself. An at:\"self\" patch needs no className; to create a " +
+          fullTreeClass + " under " + selfName + ", send it with at:\"inside\".");
+        treeObject = JSON.parse(JSON.stringify(treeObject));
+        delete treeObject.className;
+      } else {
+        throw new Error("at:\"self\" (the default) patches the target itself, " + selfName + " (" + selfClass + "), but tree " +
+          (treeName.length ? "names " + treeName : "has no name") + " (" + fullTreeClass + ")" +
+          (treeHasChildren ? ", with children" : "") + ". To patch " + selfName + ", remove tree.className" +
+          (treeName.length && !namesSelf ? " and tree.name" : "") + " (or set " + (treeName.length && !namesSelf ? "them to " + selfName +
+          " and " : "it to ") + selfClass + ") and keep target. To create or update a " + fullTreeClass + " child, add at:\"inside\"." +
+          " To rename the target, use databaseobject-rename.");
+      }
     }
     // Another name on the target itself renames it: an agent sent {name:"total", properties:{...}} on a step named TOTAL
     // four times, was refused each time, then deleted and recreated it (measured run, 17/11). Only when the tree can only
     // mean the target: its exact class (an NGX element with its #kind), or no class and no children (a patch of the
     // target's properties). Anything else that names another object is still refused: a child sent without at:"inside".
     if (treeName.length && treeName !== selfName) {
-      var fullTreeClass = asTrimmed(treeObject.className);
-      var sameFullClass = fullTreeClass.length > 0 && (fullTreeClass.toLowerCase() === selfClass.toLowerCase() ||
-        (fullTreeClass.indexOf("#") < 0 && selfClass.indexOf("#") < 0 && lastSegment(fullTreeClass) === lastSegment(selfClass)));
-      var propertiesOnly = !fullTreeClass.length && !(Array.isArray(treeObject.children) && treeObject.children.length > 0);
+      var sameFullClass = fullTreeClass.length > 0 && classMatch === "exact";
+      var propertiesOnly = !fullTreeClass.length && !treeHasChildren;
       if (!sameFullClass && !propertiesOnly) {
         throw new Error("at:\"self\" (the default) patches the target itself, " + selfName + " (" + selfClass + "), but tree names " +
           treeName + (fullTreeClass ? " (" + fullTreeClass + ")" : "") + ". To create or update that child, add at:\"inside\"; " +

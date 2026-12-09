@@ -147,8 +147,11 @@ C8O.dbo.withStudioLock = function (fn, label, options) {
   var lock = C8O.dbo.studioLock();
   var acquired = false;
   var lockAskedAt = Number(java.lang.System.currentTimeMillis());
+  // inside a batch-call, the wait stops at the batch's deadline (C8O.util.batchBoundedWait)
+  var lockWait = C8O.util && typeof C8O.util.batchBoundedWait === "function" ? C8O.util.batchBoundedWait(STUDIO_LOCK_WAIT_MS) :
+    { waitMs: STUDIO_LOCK_WAIT_MS, cut: false };
   try {
-    acquired = lock.tryLock(STUDIO_LOCK_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS) === true;
+    acquired = lock.tryLock(lockWait.waitMs, java.util.concurrent.TimeUnit.MILLISECONDS) === true;
   } catch (_interrupted) {
     acquired = false;
   }
@@ -157,9 +160,10 @@ C8O.dbo.withStudioLock = function (fn, label, options) {
     try {
       holder = JSON.parse(String(store.get(STUDIO_LOCK_KEY + ".holder") || "null"));
     } catch (_unreadableHolder) {}
-    var busy = new Error("Another write has held the projects of this Studio for more than " + (STUDIO_LOCK_WAIT_MS / 1000) +
+    var busy = new Error("Another write has held the projects of this Studio for more than " + Math.round(lockWait.waitMs / 1000) +
       " s" + (holder ? " (" + holder.what + ", for " + Math.round((Number(java.lang.System.currentTimeMillis()) - Number(holder.since)) / 1000) + " s)" : "") +
-      ": this call waited and changed nothing. Send it again in a moment; if it keeps failing, a Studio dialog may be waiting for an answer.");
+      ": this call waited and changed nothing. Send it again in a moment; if it keeps failing, a Studio dialog may be waiting for an answer." +
+      (lockWait.cut ? " (" + C8O.util.BATCH_WAIT_CUT + ".)" : ""));
     busy.code = C8O.dbo.STUDIO_LOCK_BUSY;
     throw busy;
   }
@@ -168,7 +172,7 @@ C8O.dbo.withStudioLock = function (fn, label, options) {
     // a save that did not end in its call is still writing a project: wait for it in the rest of the lock wait
     var saving = null;
     try {
-      saving = C8O.dbo.awaitPendingSaves(null, STUDIO_LOCK_WAIT_MS - (Number(java.lang.System.currentTimeMillis()) - lockAskedAt));
+      saving = C8O.dbo.awaitPendingSaves(null, lockWait.waitMs - (Number(java.lang.System.currentTimeMillis()) - lockAskedAt));
     } catch (_unreadableSaves) {
       saving = null;
     }
@@ -176,7 +180,8 @@ C8O.dbo.withStudioLock = function (fn, label, options) {
       lock.unlock();
       var savingBusy = new Error("The save of " + saving.project + " has been running for " + Math.round(saving.runningMs / 1000) +
         " s and has not ended: this call waited and changed nothing. The Studio is slow or held (a dialog waiting for an answer, " +
-        "an Engine Log view receiving many lines): look at its window, then send the call again.");
+        "an Engine Log view receiving many lines): look at its window, then send the call again." +
+        (lockWait.cut ? " (" + C8O.util.BATCH_WAIT_CUT + ".)" : ""));
       savingBusy.code = C8O.dbo.STUDIO_LOCK_BUSY;
       throw savingBusy;
     }

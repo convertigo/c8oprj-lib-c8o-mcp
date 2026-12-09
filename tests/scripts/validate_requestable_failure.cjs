@@ -224,3 +224,104 @@ test('requestable-execute wires it, with stepErrorHints as the last fallback wor
   assert.match(dbo, /First run alone, with requestable-execute, each sequence " \+\n\s+"or transaction this sequence calls/);
   assert.match(dbo, /Last resort only, as it changes the project: disable steps from the end/);
 });
+
+// Feedback group 7c29eb4a (reopened, 153 occurrences, Windows Studios among them): a trace written under Windows ends its
+// lines with a space (and \r\n), so "Caused by: java.lang.NullPointerException " was not read as a cause and the answer
+// fell back to "An exception occured while executing step" with nothing else.
+const WINDOWS_NPE = {
+  code: '-1',
+  message: 'An exception occured while executing step',
+  details: '',
+  exception: 'com.twinsoft.convertigo.engine.EngineException',
+  stacktrace: (ENGINE_HEAD +
+    'Caused by: java.lang.NullPointerException\n' +
+    '\tat com.twinsoft.convertigo.beans.steps.JsonToXmlStep.createStepNode(JsonToXmlStep.java:195)\n' +
+    '\t... 7 more\n').replace(/\n/g, ' \r\n'),
+  attr: { project: 'ErrApp', sequence: 'callSqlThenJson', type: 'c8o' }
+};
+
+test('a Windows trace (lines ending with a space, \\r\\n) keeps its cause without a message', () => {
+  const { api, plain } = load();
+  const causes = plain(api.parseTrace(WINDOWS_NPE.stacktrace));
+  assert.deepEqual(causes.map(c => c.exception), ['com.twinsoft.convertigo.engine.EngineException', 'java.lang.NullPointerException']);
+  assert.equal(causes[1].message, '');
+  assert.equal(causes[1].frames[0], 'com.twinsoft.convertigo.beans.steps.JsonToXmlStep.createStepNode(JsonToXmlStep.java:195)');
+  const explained = plain(api.explain(WINDOWS_NPE, api.locate(CALL_SQL_THEN_JSON_STEPS, api.describe(WINDOWS_NPE)), null));
+  assert.match(explained.message, /^Step ErrApp\.sq:callSqlThenJson\.st:useRows \(JsonToXmlStep\) failed: java\.lang\.NullPointerException in JsonToXmlStep\./);
+  assert.equal(explained.failure.exception, 'java.lang.NullPointerException');
+  // a lone \r as line end reads the same
+  assert.deepEqual(plain(api.parseTrace(WINDOWS_NPE.stacktrace.replace(/\r\n/g, '\r'))).map(c => c.exception),
+    ['com.twinsoft.convertigo.engine.EngineException', 'java.lang.NullPointerException']);
+});
+
+test('the answer always keeps at least the exception class', () => {
+  const { api, plain } = load();
+  // a cause whose class does not end with Exception or Error is still a cause
+  const odd = Object.assign({}, WINDOWS_NPE, { stacktrace: ENGINE_HEAD + 'Caused by: com.acme.rules.RuleFault \n\tat com.acme.rules.Check.run(Check.java:12)\n' });
+  assert.equal(plain(api.describe(odd)).exception, 'com.acme.rules.RuleFault');
+  assert.match(plain(api.describe(odd)).cause, /com\.acme\.rules\.RuleFault/);
+  // the deepest cause is the engine's wrapper again: the class below it is kept
+  const wrapped = Object.assign({}, WINDOWS_NPE, { stacktrace: ENGINE_HEAD +
+    'Caused by: java.lang.IllegalStateException \n\tat a.b.C.d(C.java:1)\n' +
+    'Caused by: com.twinsoft.convertigo.engine.EngineException: An exception occured while executing step \n\tat a.b.C.e(C.java:2)\n' });
+  const described = plain(api.describe(wrapped));
+  assert.equal(described.exception, 'java.lang.IllegalStateException');
+  assert.match(plain(api.explain(wrapped, {}, null)).message, /java\.lang\.IllegalStateException/);
+});
+
+// The three shapes of a script error (com.twinsoft.convertigo.beans.core.Step.evaluate of the engine).
+const SCRIPT_SHAPES = [
+  { kind: 'thrown', details: "Unable to evaluate step expression code for 'expression' property or variable.\nStep: \"Sequence_JS (priority:1)\"\n" +
+    'A Javascript error has occured: Error: target: Database object not found: Shop.sq:x. (tools_x#12)', message: 'target: Database object not found: Shop.sq:x.' },
+  { kind: 'runtime', details: "Unable to evaluate step expression code for 'expression' property or variable.\nStep: \"Sequence_JS (priority:1)\"\n" +
+    'A Javascript runtime error has occured at line 42, column 7: TypeError: Cannot read property "length" from undefined (expression#42) \n  var n = rows.length;',
+    message: 'TypeError: Cannot read property "length" from undefined', line: 42 },
+  { kind: 'evaluation', details: "Unable to evaluate step expression code for 'expression' property or variable.\nStep: \"Sequence_JS (priority:1)\"\n" +
+    'A Javascript evaluation error has occured: Wrapped java.lang.NullPointerException (expression#9)', message: 'Wrapped java.lang.NullPointerException' }
+];
+
+test('the three shapes of a script error give their message, never the source line after it', () => {
+  const { api, plain } = load();
+  SCRIPT_SHAPES.forEach(shape => {
+    const read = plain(api.scriptError(shape.details));
+    assert.equal(read.message, shape.message, shape.kind);
+    assert.equal(read.kind, shape.kind);
+    if (shape.line) {
+      assert.equal(read.line, shape.line);
+    }
+    assert.doesNotMatch(read.message, /rows\.length/);
+  });
+  assert.equal(api.scriptError('An exception occured while executing step'), null);
+  assert.equal(api.scriptError(''), null);
+});
+
+test('the MCP endpoint lifts the three shapes of a tool script error (liftToolError)', () => {
+  const endpoint = read('_c8oProject/sequences/mcp_endpoint.yaml');
+  const prologue = endpoint.slice(endpoint.indexOf('    var TOOL_CALL_INTERRUPTED'), endpoint.indexOf('    const Engine'));
+  const ctx = { C8O: {} };
+  vm.createContext(ctx);
+  vm.runInContext(prologue + '\nthis.lift = formatToolErrorObject;', ctx);
+  const { api } = load();
+  SCRIPT_SHAPES.forEach(shape => {
+    const lifted = JSON.parse(JSON.stringify(ctx.lift({ code: '-1', message: 'An exception occured while executing step', details: shape.details })));
+    assert.equal(lifted.message, shape.message, shape.kind);
+    assert.equal(lifted.message, api.scriptError(shape.details).message, 'same reading as js/requestable_failure.js');
+  });
+  const generic = JSON.parse(JSON.stringify(ctx.lift({ code: '-1', message: 'An exception occured while executing step', details: '' })));
+  assert.equal(generic.message, 'An exception occured while executing step');
+});
+
+test('batch-call reads the three shapes in a failed inner call (tools_batch_call.js)', () => {
+  const source = read('js/tools_batch_call.js');
+  const start = source.indexOf('  function extractPayloadFailureMessage(payload)');
+  const end = source.indexOf('  function normalizeCallItem(rawItem)');
+  assert.ok(start > 0 && end > start);
+  const ctx = { C8O: {}, safeString: value => String(value) };
+  ctx.include = file => vm.runInContext(read(file), ctx, { filename: file });
+  vm.createContext(ctx);
+  vm.runInContext(source.slice(start, end) + '\nthis.extract = extractPayloadFailureMessage;', ctx);
+  SCRIPT_SHAPES.forEach(shape => {
+    assert.equal(ctx.extract({ error: { message: 'An exception occured while executing step', details: shape.details } }), shape.message, shape.kind);
+  });
+  assert.equal(ctx.extract({ error: { message: 'Refused', details: 'first line\nsecond' } }), 'Refused: first line');
+});
