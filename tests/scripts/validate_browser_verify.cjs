@@ -253,7 +253,7 @@ test('profiles: defaults, workspace overrides and call limits within bounds', ()
   const C8O = loadAll();
   const sa = C8O.subagents;
   let p = sa.resolveProfile('verifier', {}, {});
-  assert.deepEqual(plain(p), { name: 'verifier', label: 'Vérificateur', runner: 'vision-browser', model: 'mistral/mistral-large-4', readOnly: true, idPrefix: 'verify',
+  assert.deepEqual(plain(p), { name: 'verifier', label: 'Vérificateur', runner: 'vision-browser', model: 'mistral/mistral-large-4', fallbackModel: '', readOnly: true, idPrefix: 'verify',
     limits: { maxSteps: 40, timeBudgetSec: 150, maxCostUsd: 0.5 } });
   p = sa.resolveProfile('Verifier', { maxSteps: '500', maxCostUsd: '0.001' }, { profiles: { verifier: { model: 'other/vision', timeBudgetSec: 200 } } });
   assert.equal(p.model, 'other/vision', 'a workspace setting chooses the model of a profile');

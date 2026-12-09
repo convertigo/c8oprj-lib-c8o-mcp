@@ -45,8 +45,8 @@ responseTimeout: 300
   description: 'Window of the verification: desktop (default, 1280x800), mobile (390x844) or <width>x<height>.'
   value: ''
 ↓model [variables.RequestableVariable-1792270000008]: 
-  comment: 'Vision model of the gateway; default mistral/mistral-large-4.'
-  description: 'Vision model of the gateway; default mistral/mistral-large-4.'
+  comment: 'Vision model of the gateway; default the model of the conversation when it reads images, else mistral/mistral-large-4.'
+  description: 'Vision model of the gateway; default the model of the conversation when it reads images, else mistral/mistral-large-4.'
   value: ''
 ↓reasoning [variables.RequestableVariable-1792270000009]: 
   comment: 'none (default, fast) or high (the model reasons before each step: slower and dearer).'

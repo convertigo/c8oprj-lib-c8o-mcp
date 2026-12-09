@@ -32,8 +32,8 @@ comment: |
   description: 'What to check or describe; defaults to a general screenshot description.'
   value: ''
 ↓model [variables.RequestableVariable-1792260000007]: 
-  comment: 'Vision model of the gateway; default mistral/mistral-large-4.'
-  description: 'Vision model of the gateway; default mistral/mistral-large-4.'
+  comment: 'Vision model of the gateway; default the model of the conversation when it reads images, else mistral/mistral-large-4.'
+  description: 'Vision model of the gateway; default the model of the conversation when it reads images, else mistral/mistral-large-4.'
   value: ''
 ↓maxTokens [variables.RequestableVariable-1792260000008]: 
   comment: 'Answer budget including the model reasoning, 200 to 8000; default 2000.'

@@ -36,6 +36,10 @@ var FINISH_RESERVE_MS = 30000;
 // left until then, a request is not sent with less than MIN_REQUEST_MS left, and the loop still has time to return the
 // partial report before the watchdog.
 var REQUEST_TIMEOUT_MS = 120000;
+// A model taken from the conversation (config.fallbackModel set) gets FALLBACK_REQUEST_TIMEOUT_MS and FALLBACK_ATTEMPTS
+// per request until it has answered: a provider that hangs or fails leaves time for the fallback model.
+var FALLBACK_REQUEST_TIMEOUT_MS = 45000;
+var FALLBACK_ATTEMPTS = 2;
 var GATEWAY_GRACE_MS = 40000;
 var WATCHDOG_GRACE_MS = 60000;
 var MIN_REQUEST_MS = 5000;
@@ -105,6 +109,8 @@ function normalizeConfig(raw) {
   return {
     gatewayUrl: str(raw.gatewayUrl) || DEFAULTS.gatewayUrl,
     model: str(raw.model) || DEFAULTS.model,
+    // the model to go on with when the conversation's model (model) is refused or fails before it answers, else ""
+    fallbackModel: str(raw.fallbackModel) !== (str(raw.model) || DEFAULTS.model) ? str(raw.fallbackModel) : "",
     reasoning: reasoning,
     cdpEndpoint: str(raw.cdpEndpoint),
     launch: raw.launch && typeof raw.launch === "object" ? raw.launch : null,
@@ -304,11 +310,12 @@ function targetProps(extra) {
 // Gateway
 
 // The time a model request may take when leftMs remain before the gateway deadline: 0 when too little is left.
-function requestTimeoutMs(leftMs) {
+function requestTimeoutMs(leftMs, capMs) {
+  var cap = capMs || REQUEST_TIMEOUT_MS;
   if (!isFinite(leftMs)) {
-    return REQUEST_TIMEOUT_MS;
+    return cap;
   }
-  return leftMs < MIN_REQUEST_MS ? 0 : Math.min(REQUEST_TIMEOUT_MS, Math.floor(leftMs));
+  return leftMs < MIN_REQUEST_MS ? 0 : Math.min(cap, Math.floor(leftMs));
 }
 
 function budgetError(detail) {
@@ -341,6 +348,16 @@ function createGateway(config, key, fetchImpl) {
     durationMs: 0
   };
   var reasoning = config.reasoning;
+  // The conversation's model (config.model when config.fallbackModel is set) gives way to the fallback model when the
+  // gateway refuses it (a tier, a key or a team without it: 401, 403, 404...) or fails on it (5xx, 429, no answer). In a
+  // walk only before its first answer: after that the history holds its tool calls, and a failure ends the walk with a
+  // partial report as before. Each call of a design review starts afresh, so any of them may fall back.
+  var fallback = { model: str(config.fallbackModel), from: "", reason: "", answered: false };
+  var fallbackAnyTime = config.mode === "design";
+
+  function fallbackPending(request) {
+    return fallback.model.length > 0 && request.model !== fallback.model && (fallbackAnyTime || !fallback.answered);
+  }
 
   function add(body, headers, started) {
     var u = (body && body.usage) || {};
@@ -372,8 +389,9 @@ function createGateway(config, key, fetchImpl) {
     // The gateway limits requests per minute and per key, a key the main agent shares: on HTTP 429 wait as long as it
     // asks (Retry-After), else longer each time, up to 75 s of waiting in all, instead of failing the verification.
     var waitedMs = 0;
-    for (var attempt = 0; attempt < 6; attempt++) {
-      var timeoutMs = requestTimeoutMs(leftMs());
+    var pending = fallbackPending(request);
+    for (var attempt = 0; attempt < (pending ? FALLBACK_ATTEMPTS : 6); attempt++) {
+      var timeoutMs = requestTimeoutMs(leftMs(), pending ? FALLBACK_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
       if (!timeoutMs) {
         throw budgetError(lastError ? "no time is left to ask the model again after: " + lastError.message : "no time is left for another model request.");
       }
@@ -441,9 +459,41 @@ function createGateway(config, key, fetchImpl) {
         throw new Error("The LLM gateway answered with an unreadable body (HTTP " + response.status + ").");
       }
       add(body, response.headers, started);
+      if (request.model !== fallback.model) {
+        fallback.answered = true;
+      }
       return body;
     }
     throw lastError || new Error("The LLM gateway failed.");
+  }
+
+  // post, and the fallback model once when the conversation's model is refused or fails: effort is the reasoning the
+  // call asked, sent again to the fallback model (a refusal of it by the first model had dropped it).
+  async function send(request, effort) {
+    try {
+      return await post(request);
+    } catch (e) {
+      if (!fallbackPending(request) || (e && e.code === "TIME_BUDGET")) {
+        throw e;
+      }
+      if (!fallback.from.length) {
+        fallback.from = request.model;
+        fallback.reason = redact(str(e && e.message ? e.message : e), key).substring(0, 300);
+        if (typeof config.onFallback === "function") {
+          config.onFallback({ from: fallback.from, to: fallback.model, reason: fallback.reason });
+        }
+      }
+      config.model = fallback.model;
+      usage.model = fallback.model;
+      reasoning = config.reasoning;
+      request.model = fallback.model;
+      if (effort) {
+        request.reasoning_effort = effort;
+      } else {
+        delete request.reasoning_effort;
+      }
+      return post(request);
+    }
   }
 
   return {
@@ -461,10 +511,14 @@ function createGateway(config, key, fetchImpl) {
       if (effort) {
         request.reasoning_effort = effort;
       }
-      return post(request);
+      return send(request, options && options.reasoning ? options.reasoning : config.reasoning);
     },
     spentCost: function () {
       return usage.cost;
+    },
+    // {from, to, reason} once the conversation's model gave way to the fallback model, else null
+    modelFallback: function () {
+      return fallback.from.length ? { from: fallback.from, to: fallback.model, reason: fallback.reason } : null;
     },
     finalUsage: function () {
       var result = {};
@@ -1729,6 +1783,11 @@ async function run(rawConfig, deps) {
     throw new Error("No gateway key.");
   }
   fs.mkdirSync(config.outDir, { recursive: true });
+  // The conversation's model gave way to the fallback model: one line of activity, seen by the calling agent and in Tigo.
+  config.onFallback = function (fallback) {
+    logActivity(config, { id: "M1", at: Date.now(), turn: 0, text: "The model " + fallback.from + " failed (" + cut(fallback.reason, 140) +
+      "): the verification goes on with " + fallback.to + "." });
+  };
   // The finishing pass: the pages by their address at two widths, a scan and one vision call per page (design_review.cjs).
   if (config.mode === "design") {
     return require("./design_review.cjs").runDesign(config, deps, {
@@ -1985,6 +2044,7 @@ async function run(rawConfig, deps) {
       stopReason: reason,
       durationMs: Date.now() - started,
       usage: gateway.finalUsage(),
+      modelFallback: gateway.modelFallback() || undefined,
       trace: trace
     };
     try {

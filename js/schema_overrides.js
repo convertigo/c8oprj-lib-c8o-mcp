@@ -2758,6 +2758,17 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     });
   }
 
+  // The conversation's model gave way to the default one (the gateway refused it or failed before it answered).
+  function modelFallbackSchema() {
+    var schema = closedObjectSchema({
+      from: { type: "string", description: "The conversation's model, tried first." },
+      to: { type: "string", description: "The model that answered instead." },
+      reason: { type: "string" }
+    });
+    schema.description = "Set when the conversation's model was refused or failed and the call went on with the default model.";
+    return schema;
+  }
+
   function subagentActivitySchema() {
     return {
       type: "array",
@@ -2785,6 +2796,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
       modelCalls: { type: "number" },
       actions: { type: "number" },
       durationMs: { type: "number" },
+      modelFallback: modelFallbackSchema(),
       usage: subagentUsageSchema(["subagent-run"])
     });
   }
@@ -2886,6 +2898,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
       modelCalls: { type: "number" },
       browserActions: { type: "number" },
       durationMs: { type: "number" },
+      modelFallback: modelFallbackSchema(),
       usage: subagentUsageSchema(["browser-verify"])
     });
   }
@@ -2915,7 +2928,8 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         bytes: { type: "number" }
       }),
       truncated: { type: "boolean" },
-      warning: { type: "string" }
+      warning: { type: "string" },
+      modelFallback: modelFallbackSchema()
     });
   }
 
@@ -3411,7 +3425,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
             description: "Inputs of the profile. verifier: url (viewerHomeUrl), paths (one plain-language path per user journey), checks (acceptance criteria with exact expected texts), hints (demo accounts, expected values). constructor: project (required, the one project it builds in), qnames (existing objects to use), files (workspace files to read), notes (rules and values that matter). viewport: desktop (default), mobile or <width>x<height>."
           },
           reportFormat: { type: "string", description: "What the report must contain, for example: one line per check with the exact text seen." },
-          model: { type: "string", description: "Gateway model for this run; default the profile model." },
+          model: { type: "string", description: "Gateway model for this run; leave it out. Default: the profile's model; the verifier takes the conversation's model when it reads images." },
           maxSteps: { type: "integer", description: "Model turns of the sub-agent; default and bounds per profile (verifier 40, 6 to 80; constructor 120, 10 to 400)." },
           timeBudgetSec: { type: "integer", description: "Time budget in seconds; default and bounds per profile (verifier 150, 30 to 540; constructor 900, 60 to 3600)." },
           maxCostUsd: { type: "number", description: "Cost budget in USD; default and bounds per profile (verifier 0.5; constructor 1.5)." },
@@ -3466,7 +3480,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
           },
           signInAs: { type: "string", description: "Studio only: an account of the app (its login or e-mail) to sign the browser in as before the walk, without its password (as viewer-sign-in). Needs url. Use it for every page behind the sign-in instead of a password in hints." },
           viewport: { type: "string", description: "Window of the verification: desktop (default, 1280x800), mobile (390x844) or <width>x<height>. The Studio viewer gets its own size back afterwards." },
-          model: { type: "string", default: "mistral/mistral-large-4", description: "Vision model of the Convertigo LLM gateway." },
+          model: { type: "string", description: "Vision model of the Convertigo LLM gateway. Leave it out: the conversation's model when it reads images, else mistral/mistral-large-4." },
           reasoning: { type: "string", enum: ["none", "high"], default: "none", description: "none is fast and cheap; high only for a hard case." },
           maxSteps: { type: "integer", minimum: 6, maximum: 80, default: 40 },
           timeBudgetSec: { type: "integer", minimum: 30, maximum: 540, default: 150, description: "Default 150, or 40 per path when that is more. The sub-agent reports what it has when it runs out." },
@@ -3520,7 +3534,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
           path: { type: "string", description: "PNG, JPEG or WebP file of the Studio workspace, e.g. the file a Playwright screenshot was saved to. Absolute, or relative to the Studio user workspace then to the projects folder." },
           base64: { type: "string", description: "The image as base64 or a data:image/...;base64, URL, instead of path." },
           question: { type: "string", description: "What to check, e.g. Is the Save button visible and aligned with the form? Defaults to a general screenshot description." },
-          model: { type: "string", default: "mistral/mistral-large-4", description: "Vision model of the Convertigo LLM gateway." },
+          model: { type: "string", description: "Vision model of the Convertigo LLM gateway. Leave it out: the conversation's model when it reads images, else mistral/mistral-large-4." },
           maxTokens: { type: "integer", minimum: 200, maximum: 8000, default: 2000, description: "Answer budget, reasoning included; keep the default." },
           reasoning: { type: "string", enum: ["none", "high"], default: "none", description: "none answers at once (about 2 s). high lets the model reason first: 20 to 30 s and about 1500 more tokens, for a hard image only." }
         },

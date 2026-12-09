@@ -120,7 +120,9 @@ if (typeof C8O.tigoStopConversationSubagents !== "function") {
  * - verifier: functional and visual browser proofs, read-only. Runner "vision-browser": a vision model of the gateway
  *   drives the Studio viewer through Playwright over CDP in a Node child process (node/browser_verify_agent.cjs).
  * - constructor: builds sequences, pages and tests through the Convertigo MCP. Runner "vibe-session" (stage 2).
- * A workspace file agents/convertigo/subagent-profiles.json may change a profile's model and limits.
+ * A workspace file agents/convertigo/subagent-profiles.json may change a profile's model and limits. The verifier follows
+ * the conversation's model when the Agent Bridge names one that reads images and that the gateway key may use
+ * (js/conversation_model.js), and goes back to its own model when the gateway refuses that one or fails on it.
  *
  * Every run lives in <user workspace>/subagents/<runId>/: run.json (profile, model, task, process, limits),
  * activity.jsonl (one line per step), agent-output.json (the final JSON line), agent.log, report.json, screenshots.
@@ -130,7 +132,7 @@ if (typeof C8O.tigoStopConversationSubagents !== "function") {
  * Bridge per model and per sub-agent. The gateway key stays server side: it reaches the runner through its environment.
  */
 if (typeof C8O === "undefined") { var C8O = {}; }
-if (typeof include === "function") { include("js/user_key_server_policy.js"); }
+if (typeof include === "function") { include("js/user_key_server_policy.js"); include("js/conversation_model.js"); }
 C8O.subagents = C8O.subagents || {};
 
 (function (api) {
@@ -159,6 +161,7 @@ C8O.subagents = C8O.subagents || {};
       description: "Functional and visual browser proofs on the Studio viewer, with a vision model. Read-only.",
       runner: "vision-browser",
       model: "mistral/mistral-large-4",
+      followsConversation: true,
       readOnly: true,
       idPrefix: "verify",
       limits: { maxSteps: 40, timeBudgetSec: 150, maxCostUsd: 0.5 },
@@ -249,7 +252,11 @@ C8O.subagents = C8O.subagents || {};
     return scaled;
   };
 
-  // The profile with the workspace overrides, then the call's own model and limits within the profile bounds.
+  // The profile with the workspace overrides, then the call's own model and limits within the profile bounds. The model:
+  // the call's, else the workspace's, else for a profile that follows the conversation the vision model the Agent Bridge
+  // published for it (params.conversationModel, set by the tool from the server store, never an argument), else the
+  // profile's. Only a model taken from the conversation has a fallbackModel: the profile's, when the gateway refuses the
+  // conversation's model or fails on it before it answers (node/browser_verify_agent.cjs).
   api.resolveProfile = function (name, params, settings) {
     var key = str(name).toLowerCase() || "verifier";
     var base = api.PROFILES[key];
@@ -265,11 +272,14 @@ C8O.subagents = C8O.subagents || {};
         limit !== "maxCostUsd");
       limits[limit] = numberIn(params && params[limit], fallback, bounds[0], bounds[1], limit, limit !== "maxCostUsd");
     });
+    var chosen = str(params && params.model) || str(override.model);
+    var conversation = !chosen.length && base.followsConversation === true ? str(params && params.conversationModel) : "";
     return {
       name: key,
       label: base.label,
       runner: base.runner,
-      model: str(params && params.model) || str(override.model) || base.model,
+      model: chosen || conversation || base.model,
+      fallbackModel: conversation.length && conversation !== base.model ? base.model : "",
       readOnly: base.readOnly,
       idPrefix: base.idPrefix,
       limits: limits

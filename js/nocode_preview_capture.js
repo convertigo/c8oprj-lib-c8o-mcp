@@ -55,7 +55,8 @@ if (typeof C8O.tigoServerGatewayKey !== "function") {
  * conversation's attachments and marks the request done (or failed with a reason). The tool waits 25 s at most, then
  * answers pending with a captureId the agent gives back to keep waiting. A request nobody took expires after 60 s.
  * The image is described for the agent with the key of the user's agent (image-describe): the No Code models do not
- * see images. Design: "Capture de l'aperçu No Code par le vrai navigateur" (23/10).
+ * all see images. The description uses the conversation's model when it reads images (js/conversation_model.js), else
+ * image-describe's default, mistral/mistral-large-4. Design: "Capture de l'aperçu No Code par le vrai navigateur" (23/10).
  * Requires js/nocode_forms.js (form access, No Code token) and js/tools_image_describe.js.
  */
 
@@ -402,6 +403,11 @@ C8O.nocodePreviewCapture = C8O.nocodePreviewCapture || {};
         return api.formRead(C8O.nocodeForms.authentication, C8O.nocodeForms.get, id, project, token);
       },
       describe: function (params, user) {
+        // the conversation's model when it reads images (the Agent Bridge publishes it, js/conversation_model.js), else
+        // image-describe's default; the capture is asked in the conversation of the request
+        if (C8O.conversationModel && typeof context !== "undefined" && context) {
+          params.conversationModel = C8O.conversationModel.ofContext(context, "");
+        }
         var host = C8O.imageDescribe.javaHost();
         var serverKey = host.readKey;
         // the server's symbol first (a home .env may still hold the key it replaced), then the user's agent key

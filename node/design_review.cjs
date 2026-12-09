@@ -623,6 +623,7 @@ async function runDesign(config, deps, helpers) {
     stopReason: stopReason,
     durationMs: Date.now() - started,
     usage: gateway.finalUsage(),
+    modelFallback: gateway.modelFallback() || undefined,
     trace: []
   };
   try {
