@@ -152,7 +152,8 @@ var SYSTEM_PROMPT = [
   "- Be fast: a few tool calls per path; several independent tool calls may go in one turn. The page snapshot (accessibility tree) comes back after each click, navigation, key press and scroll. Use evaluate only for a value no other tool gives.",
   "- To see what lies below the screen, use scroll, then screenshot. Ionic apps scroll inside ion-content, not the body: a body with overflow hidden and a document as high as the screen are normal, never a defect; a full-page screenshot does not show such content.",
   "- Targets: copy role \"name\" from the snapshot. For a button in one row use row \"exact distinguishing row text\" button \"Save\", or within: row \"text\" with target: button \"Save\". Never substitute a page-wide first button for a failed row target.",
-  "- Every passed check must cite evidenceRefs (A... journal tool IDs, or N... network IDs), observedText copied exactly from those results (or a registered screenshot), and actionRefs for its claimed business actions. State expectedErrorCode for a check that expects a Flow refusal. Unsupported claims are downgraded to not_checked.",
+  "- Every passed check must cite evidenceRefs (A... journal tool IDs, or N... network IDs), observedText copied exactly from those results (or a registered screenshot), and actionRefs for its claimed business actions. Unsupported claims are downgraded to not_checked.",
+  "- A check that expects a refusal or an error message (a wrong password, a forbidden action, a rejected value) passes on that refusal: cite the action that got it in actionRefs and set expectedErrorCode to the code shown under Network in its observation (\"N7 ...: Flow error 1: ...\" gives expectedErrorCode \"1\"), for every check that relies on that action (the page staying on the sign-in too). Without it, an action that received an error proves nothing.",
   "- On each page or state a check depends on: take a screenshot and LOOK at it, run layout_check, and read every visible text. Report as visual defects: texts glued together without a space, overlapping elements, cut or overflowing text, unreadable or low-contrast text, misaligned or broken layout, empty areas where data is expected, error messages or raw technical values shown to the user, and, for French text, every word missing its accent (for example Declarer for Déclarer, selection for sélection, Comptabilite for Comptabilité, a jour for à jour). layout_check lists geometric suspects: a hidden-text entry means a text is covered by another element (a card over a title, a block over a button), report it when the screenshot shows that text missing or partly covered; keep the other suspects a screenshot confirms.",
   "- Also review the look of the pages you saw, as a designer would, and give it as designSuggestions: visual hierarchy (one clear page title, sections and key figures that stand out), alignment (columns, edges, labels and values, buttons), density (cramped or empty areas, row height), contrast (texts, badges and buttons, in the theme shown), consistency (the same colors, radius, spacing and button styles from page to page) and color (a framework default color left as is, colors that mean nothing, status colors that do not match the status). At most 6, the most useful first, each one concrete: what to change and where. A suggestion is advice, never a failure: it does not change a check, the verdict or the visual defects, and it never makes you walk a page again.",
   "- Finish with the finish tool, in the language of the paths: one entry per acceptance check (or per path when there is none), every visual defect seen, and the design suggestions. Keep it short.",
@@ -242,7 +243,7 @@ var TOOLS = [
           evidenceRefs: {type: "array", items: {type: "string"}, description: "Observed tool A... or network N... IDs supporting this check."},
           actionRefs: {type: "array", items: {type: "string"}, description: "Journal IDs of the actions claimed by this check; [] for a display-only check."},
           observedText: {type: "string", description: "Exact excerpt from the cited observation, not a paraphrase."},
-          expectedErrorCode: {type: "string", description: "Only for a check expecting the observed Flow refusal code."}
+          expectedErrorCode: {type: "string", description: "For a check that expects a refusal or an error message: the code of the Flow error its action received, as the Network line of the observation shows it (for example 1). Empty otherwise."}
         },
         required: ["check", "status", "evidence", "evidenceRefs", "actionRefs"]
       }
@@ -315,6 +316,31 @@ function budgetError(detail) {
   var error = new Error("The time budget of the verification is used up: " + detail);
   error.code = "TIME_BUDGET";
   return error;
+}
+
+// The reasoning levels a model of the gateway refuses (HTTP 400 "reasoning_effort none is not supported for this model",
+// Mistral Large 4, measured 08/12): left out at once, the model reasons at its default as after the refusal, instead of
+// one request lost per run. DeepSeek V4.1 Flash takes "none" and keeps it. Same list in js/tools_image_describe.js.
+var REFUSED_REASONING = [{ model: /(?:^|\/)mistral-large-4(?![0-9])/i, levels: ["none"] }];
+
+function refusesReasoning(model, level) {
+  var m = str(model), l = str(level).toLowerCase();
+  return l.length > 0 && REFUSED_REASONING.some(function (entry) { return entry.model.test(m) && entry.levels.indexOf(l) >= 0; });
+}
+
+// The walk's fetch to the gateway, without a reasoning level the model of each request is known to refuse: read on the
+// body sent, so a walk that goes on with another model than config.model (a fallback) follows the rule too.
+function acceptedReasoning(fetchImpl) {
+  return function (url, init) {
+    try {
+      var body = JSON.parse(init && init.body);
+      if (body && body.reasoning_effort && refusesReasoning(body.model, body.reasoning_effort)) {
+        delete body.reasoning_effort;
+        init = Object.assign({}, init, { body: JSON.stringify(body) });
+      }
+    } catch (_notJson) {}
+    return fetchImpl(url, init);
+  };
 }
 
 // config.deadlineAt (ms, optional): no request, retry or wait past it; the run sets it from its time budget.
@@ -1425,6 +1451,33 @@ function recoverCitation(check, observations, cited) {
 // The steps that act on the application like a user; a business action (send, create, delete...) is one of them.
 var INTERACTION_TOOLS = /^(click|press|fill|select|check|download)$/;
 
+// Expected refusals. A check that expects a refusal passes on the Flow error its action received. The verifier was told to
+// state expectedErrorCode and never did: a wrong password refused with "Identifiant ou mot de passe incorrect." left both
+// checks not_checked, for two models, 4 runs out of 4 (measurement 08/12), and the checks did not even name a refusal.
+// Read on the normalized text (normalizeMap: no accents, no punctuation, one space between words).
+var EXPECTS_REFUSAL = /\b(?:refus\w*|reject\w*|denied|deny|forbidden|interdit\w*|bloqu\w*|limit\w*|not allowed|non autorise\w*|unauthori[sz]ed|incorrect\w*|invalid\w*|wrong|mauvais\w*|errone\w*|echou\w*|echec|fail\w*|error message|message d erreur|erreur s affiche|error (?:is )?(?:shown|displayed))\b/;
+var EXPECTS_NO_ERROR = /\b(?:no|without|never|aucune?|sans|jamais|pas d|pas de)\s+(?:\w+\s+){0,2}(?:error|errors|erreur|erreurs|refus\w*)\b/;
+
+function expectsRefusal(text) {
+  var n = normalizeMap(text).text;
+  return EXPECTS_REFUSAL.test(n) && !EXPECTS_NO_ERROR.test(n);
+}
+
+// The text names the error message the action received ("Identifiant ou mot de passe incorrect.").
+function quotesMessage(text, message) {
+  var m = normalizeMap(message).text;
+  return m.length >= 8 && normalizeMap(text).text.indexOf(m) >= 0;
+}
+
+// A network fact as the model reads it under its observation: a Flow error names its code and message (expectedErrorCode).
+function networkLine(entry) {
+  return entry.id + " " + entry.url + ": " + (entry.errorCode ? "Flow error " + entry.errorCode + (entry.message ? ": " + cut(entry.message, 200) : "") : entry.message);
+}
+
+function errorCodeOf(entry) {
+  return str(entry && entry.errorCode) || String(entry && entry.status || "");
+}
+
 // A check id in another shape: "c1", "C-1" or "C 1" is C1, a bare "1" takes the prefix of the requested checks.
 function canonicalCheckId(value, prefix) {
   var text = str(value).toUpperCase().replace(/[\s_.\-]+/g, "");
@@ -1529,6 +1582,19 @@ function normalizeReport(args, config, shots, pendingFailures, trace, network) {
     }
   });
   var downgraded = [];
+  // What was asked: the paths and every requested check. A refusal they expect (a wrong password) or an error message they
+  // quote is the expected outcome of the action that receives it, for every check that cites that action.
+  var pathsText = (config.paths || []).map(function (p) { return str(p && p.steps || p); }).join("\n");
+  var askedText = [pathsText].concat(Array.isArray(config.checks) ? config.checks.map(str) : []).join("\n");
+  var walkExpectsRefusal = expectsRefusal(pathsText) || (Array.isArray(config.checks) && config.checks.some(expectsRefusal));
+  function refusalExpected(entry, c) {
+    if (expectsRefusal(c.check) || quotesMessage(c.check, entry.message) || quotesMessage(askedText, entry.message)) return true;
+    if (c.expectedErrorCode && c.expectedErrorCode === errorCodeOf(entry) && walkExpectsRefusal) return true;
+    // Another check of the same action expects its refusal: "the page stays on the sign-in" next to "the error shows".
+    return report.checks.some(function (other) {
+      return other !== c && (other.actionRefs || []).indexOf(entry.action) >= 0 && (expectsRefusal(other.check) || quotesMessage(other.check, entry.message));
+    });
+  }
   report.checks.forEach(function (c) {
     var issues = walkFailures.slice();
     if (c.status === "passed") {
@@ -1566,9 +1632,19 @@ function normalizeReport(args, config, shots, pendingFailures, trace, network) {
       if (/\b(?:click|clicked|borrow|emprunt\w*|submit|send|refus\w*|annul\w*|download|created|deleted)\b/i.test(c.check + " " + c.evidence) &&
           !actions.some(function(entry) { return entry && !entry.failed && INTERACTION_TOOLS.test(entry.tool); })) issues.push("cite actionRefs for the claimed business action");
       var errors = (network || []).filter(function(entry) { return entry.failed && c.actionRefs.indexOf(entry.action) >= 0; });
-      if (errors.some(function(entry) { return !c.expectedErrorCode || entry.errorCode !== c.expectedErrorCode; })) issues.push("the cited action received a Flow/network error: " + errors.map(function(entry) { return entry.errorCode || entry.status; }).join(", "));
-      if (c.expectedErrorCode && !cited.some(function(entry) { return entry && entry.errorCode === c.expectedErrorCode; })) issues.push("expectedErrorCode was not observed in the cited network evidence");
-      if (c.expectedErrorCode && !/refus|reject|denied|forbidden|limit|bloqu|interdit/i.test(str(c.check))) issues.push("the requested check does not expect a refusal; its text cannot be replaced by the verifier");
+      var unexpected = errors.filter(function(entry) { return !refusalExpected(entry, c); });
+      if (unexpected.length) issues.push("the cited action received a Flow/network error: " + unexpected.map(errorCodeOf).join(", "));
+      // The refusal the request expects is stated for the model when it did not (the code its action received).
+      var expected = errors.filter(function(entry) { return unexpected.indexOf(entry) < 0; });
+      var modelStated = c.expectedErrorCode.length > 0;
+      if (!modelStated && expected.length && !unexpected.length) {
+        c.expectedErrorCode = errorCodeOf(expected[0]);
+        c.evidence = (c.evidence ? c.evidence + " " : "") + "[expected refusal: Flow error " + c.expectedErrorCode + " received by " +
+          expected[0].action + " (" + expected[0].id + ")]";
+      }
+      var refusals = errors.concat(cited.filter(function(entry) { return entry && entry.failed; }));
+      if (c.expectedErrorCode && !refusals.some(function(entry) { return errorCodeOf(entry) === c.expectedErrorCode; })) issues.push("expectedErrorCode was not observed in the cited network evidence");
+      if (modelStated && !expected.length && !expectsRefusal(c.check) && !walkExpectsRefusal) issues.push("the requested check does not expect a refusal; its text cannot be replaced by the verifier");
     }
     if (c.status === "passed" && (!c.evidence || issues.length)) {
       c.status = "not_checked";
@@ -1617,6 +1693,19 @@ var PASSIVE_RESOURCE_URL = /(?:\/favicon\.ico|\.map)$/i;
 // By extension, when the browser reported no type (or "other", as for an icon of a link rel="icon").
 var PASSIVE_RESOURCE_EXTENSION = /\.(?:png|jpe?g|gif|svg|webp|avif|ico|bmp|woff2?|ttf|otf|eot|mp3|mp4|webm|ogg|wav|vtt|webmanifest)$/i;
 var RESOURCE_TYPES_LIMIT = 500;
+// Angular's development-mode check (NG0100 ExpressionChangedAfterItHasBeenCheckedError) runs only in the dev viewer, after
+// the page has rendered; a production build never makes it. A dashboard opened by the sign-in form raised it and the walk
+// stopped as APPLICATION_ROUTE_FAILED after 3 model calls, nothing verified (verifier measurement 08/12): it is a note of
+// the console and an autoDefect for the agent to fix, never a route failure.
+var DEV_MODE_CHECK = /\bNG0100\b|ExpressionChangedAfterItHasBeenChecked/;
+var DEV_MODE_NOTE = " [Angular development-mode check, absent from a production build: a note, not a route failure]";
+
+function noteDevModeCheck(state, text) {
+  var key = cut(String(text), 300);
+  if (state.devModeChecks.indexOf(key) < 0 && state.devModeChecks.length < 10) {
+    state.devModeChecks.push(key);
+  }
+}
 
 function resourceKey(url) {
   return String(url || "").replace(/[?#].*$/, "");
@@ -1712,6 +1801,10 @@ function autoDefectsOf(state) {
   errors.slice(0, 10).forEach(function (text) {
     list.push({ kind: "console-error", description: text, location: "browser console" });
   });
+  (state.devModeChecks || []).forEach(function (text) {
+    list.push({ kind: "console-error", description: "Angular development-mode check only (absent from a production build; the walk went on): " + text,
+      location: "browser console" });
+  });
   (state.failedRequests || []).slice(0, 10).forEach(function (f) {
     list.push({ kind: "failed-request", description: f.why + ": " + f.url, location: f.url });
   });
@@ -1736,11 +1829,11 @@ async function run(rawConfig, deps) {
       shortError: shortError, parseArgs: parseArgs, logActivity: logActivity
     });
   }
-  var gateway = createGateway(config, key, deps.fetch || fetch);
+  var gateway = createGateway(config, key, acceptedReasoning(deps.fetch || fetch));
   var browserState = await openBrowser(config, deps.playwright);
   try {
   var state = { page: browserState.page, screenshots: [], runtimeErrors: [], consoleMessages: [], network: [], networkTasks: [], requests: new WeakMap(),
-    resourceTypes: new Map(), autoDefects: [], failedRequests: [] };
+    resourceTypes: new Map(), autoDefects: [], failedRequests: [], devModeChecks: [] };
   // Every request that failed or answered an error status, whatever its kind (an image, a script, an API call).
   if (typeof state.page.on === "function") state.page.on("requestfailed", function (request) {
     noteFailedRequest(state, request.url(), (request.failure && request.failure() && request.failure().errorText) || "failed");
@@ -1769,7 +1862,14 @@ async function run(rawConfig, deps) {
     state.networkTasks.push(task);
   });
   if (typeof state.page.on === "function") state.page.on("pageerror", function (error) {
-    state.runtimeErrors.push(cut(shortError(error), 1500));
+    var text = cut(shortError(error), 1500);
+    if (DEV_MODE_CHECK.test(text)) {
+      noteDevModeCheck(state, text);
+      state.consoleMessages.push({ type: "error", text: text + DEV_MODE_NOTE });
+      if (state.consoleMessages.length > 50) state.consoleMessages.shift();
+      return;
+    }
+    state.runtimeErrors.push(text);
   });
   if (typeof state.page.on === "function") state.page.on("console", function (message) {
     var type = message.type();
@@ -1778,11 +1878,16 @@ async function run(rawConfig, deps) {
     // A failed load names no address in its text: the address is added, and a passive subresource's failure stays a note.
     var loadUrl = failedLoadUrl(message, text);
     var passive = type === "error" && loadUrl.length > 0 && isPassiveResource(state, loadUrl);
+    var devCheck = type === "error" && DEV_MODE_CHECK.test(text);
     var entry = {type: type, text: cut(text, 1500) + (loadUrl.length && text.indexOf(loadUrl) < 0 ? " (" + cut(resourceKey(loadUrl), 300) + ")" : "") +
-      (passive ? " [subresource: a note, not a route failure]" : "")};
+      (passive ? " [subresource: a note, not a route failure]" : "") + (devCheck ? DEV_MODE_NOTE : "")};
     state.consoleMessages.push(entry);
     if (state.consoleMessages.length > 50) state.consoleMessages.shift();
     if (passive) return;
+    if (devCheck) {
+      noteDevModeCheck(state, text);
+      return;
+    }
     if (type === "error" || /stopped at action/i.test(entry.text)) {
       state.runtimeErrors.push(entry.text);
       if (state.runtimeErrors.length > 50) state.runtimeErrors.shift();
@@ -1952,7 +2057,7 @@ async function run(rawConfig, deps) {
       logActivity(config, { id: observationId, at: Date.now(), turn: turns, text: activityText(name, args, outcome) });
       var progress = "\n[" + Math.round((Date.now() - started) / 1000) + " s of " + Math.round(config.timeBudgetMs / 1000) +
         " s, turn " + turns + " of " + config.maxSteps + "]";
-      var networkText = state.network.filter(function(entry) { return entry.action === observationId; }).map(function(entry) { return entry.id + " " + entry.url + ": " + (entry.errorCode || entry.message); }).join("\n");
+      var networkText = state.network.filter(function(entry) { return entry.action === observationId; }).map(networkLine).join("\n");
       var toolMessage = { role: "tool", tool_call_id: call.id, content: "Observation " + observationId + "\n" + outcome.text + (networkText ? "\nNetwork:\n" + networkText : "") + progress };
       if (outcome.image) {
         toolMessage.content = [
@@ -2162,6 +2267,9 @@ module.exports = {
   recoverCitation: recoverCitation,
   watchdogOutput: watchdogOutput,
   normalizeReport: normalizeReport,
+  networkLine: networkLine,
+  refusesReasoning: refusesReasoning,
+  acceptedReasoning: acceptedReasoning,
   compactHistory: compactHistory,
   layoutScan: layoutScan,
   autoScan: autoScan,

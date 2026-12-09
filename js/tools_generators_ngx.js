@@ -368,7 +368,8 @@ include("js/sequence_response.js");
   var READ_APP_USER = "(() => { try { return JSON.parse(localStorage.getItem('" + APP_USER_KEY + "') || 'null'); } catch (e) { return null; } })()";
 
   // A value set deep in an action chain (under an IfAction, after a call) showed only at the next change detection: the
-  // form's error stayed hidden after a refusal (runs 9b and 10). The same custom action the guide gives renders it now.
+  // form's error stayed hidden after a refusal (runs 9b and 10). The same custom action the guide gives renders it now,
+  // and after the locals set at page enter (RefreshLocals).
   function refreshView(name) {
     return { className: "ngx.components.UICustomAction#UICustomAction", name: name || "RefreshView",
       properties: { actionValue: "page.ref.detectChanges(); resolve(true);" } };
@@ -2270,6 +2271,12 @@ include("js/sequence_response.js");
     Object.keys(locals).forEach(function (l) {
       pageEventChildren.push(setLocal("Init" + upperFirst(l), l, locals[l]));
     });
+    // The app runs without zone.js (provideZonelessChangeDetection): Ionic calls ionViewWillEnter outside any change
+    // detection, so these locals changed without marking the page. The next pass skipped the page, and the dev-mode check
+    // after it read the new value: NG0100 on the dashboard opened by the sign-in form (local.appUser, Previous 'false',
+    // verifier measurement 08/12), the dev viewer stopped. Rendered here, right after they are set (siblings start in tree
+    // order), the page shows them at once and every later check reads the same values.
+    pageEventChildren.push(refreshView("RefreshLocals"));
     // Last: siblings start in tree order and a SetLocalAction sets its local when it starts, so the call reads the
     // params, filters and locals just set (run 13a F-06 took it for a race; checked live: push, deep link, re-entry).
     if (logoutPlan) {

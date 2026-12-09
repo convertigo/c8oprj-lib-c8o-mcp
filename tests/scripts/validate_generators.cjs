@@ -1106,6 +1106,36 @@ test('generated chains render the error and loading locals at once (runs 9b and 
   assert.equal(nodes.StoreSubmitError.children[0].name, 'RefreshView');
 });
 
+test('every page renders the locals it sets at page enter, so the dev-mode check never sees them change (NG0100, 08/12)', () => {
+  // The app runs without zone.js: ionViewWillEnter changed local.appUser without marking the page, and the dashboard opened
+  // by the sign-in form raised NG0100 in the dev viewer (Previous value 'false'), which stopped the verifier.
+  const specs = [
+    { name: 'Dash', kind: 'dashboard', sequence: 'poste_list', authRedirect: 'Login', dashboard: { kpis: [{ label: 'A', field: 'a' }] } },
+    { name: 'Postes', kind: 'list', sequence: 'poste_list', authRedirect: 'Login', filters: [{ name: 'recherche', label: 'Recherche' }],
+      list: { item: 'poste', title: 'numeroPoste' } },
+    { name: 'PosteDetail', kind: 'detail', sequence: 'poste_list', params: ['rpcaId'], authRedirect: 'Login', detail: { fields: [{ label: 'N', field: 'numero' }] } },
+    { name: 'Saisie', kind: 'form', authRedirect: 'Login', form: { submit: 'declaration_declare', submitLabel: 'OK', success: { message: 'OK' }, fields: [{ name: 'commentaire' }] } },
+    { name: 'Sortie', kind: 'logout', sequence: 'auth_logout', authRedirect: 'Login' }
+  ];
+  specs.forEach(spec => {
+    const world = makeWorld();
+    load(world).ngxPageCreate(Object.assign({ project: 'App', title: spec.name }, spec));
+    const page = world.ops.find(op => op.type === 'create' && op.name === spec.name);
+    const children = page.children.find(c => c.name === 'PageEvent').children;
+    const names = children.map(c => c.name);
+    const refresh = names.indexOf('RefreshLocals');
+    const lastInit = names.reduce((at, n, i) => /^Init/.test(n) ? i : at, -1);
+    assert.ok(lastInit >= 0, spec.kind + ': sets locals at page enter');
+    assert.equal(refresh, lastInit + 1, spec.kind + ': rendered right after the last local is set: ' + names.join(', '));
+    assert.equal(children[refresh].className, 'ngx.components.UICustomAction#UICustomAction');
+    assert.equal(children[refresh].properties.actionValue, 'page.ref.detectChanges(); resolve(true);');
+    assert.ok(refresh < names.length - 1, spec.kind + ': before the data call or the end of loading, which stays last');
+    if (spec.authRedirect && spec.kind !== 'logout') {
+      assert.ok(names.indexOf('InitAppUser') >= 0 && names.indexOf('InitAppUser') < refresh, spec.kind + ': the signed-in user is rendered');
+    }
+  });
+});
+
 test('the page event sets every local before the data call reads them (run 13a F-06)', () => {
   const world = makeWorld();
   load(world).ngxPageCreate({ project: 'App', name: 'PosteDetail', kind: 'detail', sequence: 'poste_list', params: ['rpcaId'],

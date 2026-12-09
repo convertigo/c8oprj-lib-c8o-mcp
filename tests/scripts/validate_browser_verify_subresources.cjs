@@ -158,3 +158,53 @@ test('a page error still fails the route of a static page', async () => {
   assert.equal(answer.stopReason, 'APPLICATION_ROUTE_FAILED');
   assert.match(answer.report.summary, /hours is not defined/);
 });
+
+// The dev viewer: Angular's development-mode check (NG0100) after the page rendered. A dashboard opened by the sign-in form
+// raised it and the walk stopped as APPLICATION_ROUTE_FAILED after 3 model calls, nothing verified (measurement 08/12).
+const NG0100 = "ERROR RuntimeError: NG0100: ExpressionChangedAfterItHasBeenCheckedError: Expression has changed after it was checked. " +
+  "Previous value: 'false'. Current value: 'true'. Expression location: _Accueil component. Find more at https://v20.angular.dev/errors/NG0100";
+
+test('an Angular development-mode check (NG0100) is a note and an autoDefect, never a route failure', async () => {
+  for (const via of ['console', 'pageerror']) {
+    const f = fixture({load: emit => { if (via === 'console') emit.consoleError(NG0100, pageUrl); }});
+    if (via === 'pageerror') {
+      const goto = f.page.goto;
+      let pageError;
+      const on = f.page.on;
+      f.page.on = (name, fn) => { if (name === 'pageerror') pageError = fn; on(name, fn); };
+      f.page.goto = async next => { const response = await goto(next); pageError(new Error(NG0100.replace(/^ERROR RuntimeError: /, ''))); return response; };
+    }
+    const model = passingModel();
+    const answer = await agent.run(cfg, {key: 'fake', playwright: f.playwright, fetch: model.fetch});
+    assert.equal(answer.stopReason, 'finished', via);
+    assert.equal(answer.report.verdict, 'passed', via + ': ' + JSON.stringify(answer.report.checks));
+    assert.equal(answer.report.checks[0].status, 'passed', via);
+    assert.ok(answer.consoleMessages.some(m => /NG0100/.test(m.text) && /development-mode check, absent from a production build: a note, not a route failure\]$/.test(m.text)), via);
+    const devChecks = answer.report.autoDefects.filter(d => /NG0100/.test(d.description));
+    assert.equal(devChecks.length, 1, via + ': reported once, for the agent to fix');
+    assert.equal(devChecks[0].kind, 'console-error');
+    assert.match(devChecks[0].description, /^Angular development-mode check only \(absent from a production build; the walk went on\): .*NG0100/);
+  }
+});
+
+test('any other console error of the application still fails the route', async () => {
+  const f = fixture({load: emit => emit.consoleError("ERROR TypeError: Cannot read properties of undefined (reading 'name')", pageUrl)});
+  refusedModel.calls = 0;
+  const answer = await agent.run(cfg, {key: 'fake', playwright: f.playwright, fetch: refusedModel.fetch});
+  assert.equal(answer.stopReason, 'APPLICATION_ROUTE_FAILED');
+  assert.match(answer.report.summary, /Cannot read properties of undefined/);
+});
+
+// The walk's requests leave out a reasoning level the model is known to refuse: Large 4 refused none with HTTP 400, one
+// request lost per run (measurement 08/12); DeepSeek V4.1 Flash takes none.
+test('a walk sends Large 4 no reasoning level it refuses, and DeepSeek its none', async () => {
+  for (const [model, expected] of [[undefined, undefined], ['mistral/deepseek-v4-1-flash-1017', 'none']]) {
+    const bodies = [];
+    const model2 = passingModel();
+    const fetch = async (url, init) => { bodies.push(JSON.parse(init.body)); return model2.fetch(url, init); };
+    const answer = await agent.run(Object.assign({}, cfg, model ? {model} : {}), {key: 'fake', playwright: fixture().playwright, fetch});
+    assert.equal(answer.stopReason, 'finished');
+    assert.equal(bodies.length, 2, 'one request per turn, none lost');
+    assert.ok(bodies.every(b => b.reasoning_effort === expected), (model || 'default') + ': ' + JSON.stringify(bodies.map(b => [b.model, b.reasoning_effort])));
+  }
+});
