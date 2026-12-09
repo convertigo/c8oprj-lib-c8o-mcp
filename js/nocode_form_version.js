@@ -76,6 +76,19 @@ C8O.nocodeFormVersion = C8O.nocodeFormVersion || {};
     return value === true || trimmed(value).toLowerCase() === "true";
   }
 
+  // The names of No Code Studio in its five languages (js/nocode_ui_labels.js, usage feedback M44): an English name in
+  // a message, its labels in uiLabels for the agent to say the user's one.
+  function withLabels(answer, ids) {
+    try {
+      if (typeof C8O.nocodeUiLabels === "undefined" || typeof C8O.nocodeUiLabels.withLabels !== "function") {
+        include("js/nocode_ui_labels.js");
+      }
+      return C8O.nocodeUiLabels.withLabels(answer, ids);
+    } catch (_noLabels) {
+      return answer;
+    }
+  }
+
   function refused(status, code, message, extra) {
     var out = { status: status, created: false, error: { code: code, message: message } };
     Object.keys(extra || {}).forEach(function (key) { out[key] = extra[key]; });
@@ -136,11 +149,11 @@ C8O.nocodeFormVersion = C8O.nocodeFormVersion || {};
       return refused("error", "version_create_failed", "C8Oforms did not make the version (" + code + "). Nothing was changed.");
     }
     if (!isTrue(res.ok)) {
-      return refused("error", "version_create_failed", "C8Oforms gave no answer to the version. Nothing was changed: read the version history in No Code Studio before trying again.");
+      return withLabels(refused("error", "version_create_failed", "C8Oforms gave no answer to the version. Nothing was changed: read the Version history of the application in No Code Studio before trying again."), ["versionHistory"]);
     }
     var entry = res.entry || {};
     var appName = trimmed(draft.name);
-    return {
+    return withLabels({
       status: "ok",
       created: true,
       id: formId,
@@ -152,6 +165,6 @@ C8O.nocodeFormVersion = C8O.nocodeFormVersion || {};
       },
       message: "Version \"" + (trimmed(entry.label) || label) + "\" of " + (appName.length ? appName : "the application") +
         " is in its version history (in the No Code Studio editor, a click on the name of the application, then Version history), where the user restores or downloads it. The application did not change."
-    };
+    }, ["versionHistory"]);
   };
 })();

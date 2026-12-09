@@ -730,7 +730,7 @@ test('schema-apply puts a new base without a workspace where nocode-app-create w
   none.state.tables = [];
   const empty = load(none.transport).C8O.nocodeBaserow.schemaApply({ token: 't', mode: 'apply', schema, create: { workspace: true } });
   assert.equal(empty.error.code, 'no_workspace');
-  assert.match(empty.error.message, /Ask them to open the No Code Studio data tab once, then retry; this tool does not create a workspace on its own\./);
+  assert.match(empty.error.message, /Ask them to open Home \(Database\) in the side menu of No Code Studio once, then retry; this tool does not create a workspace on its own\./);
   assert.ok(!none.state.calls.some(c => /_POST$/.test(c.name)), 'no workspace and no base made');
 
   // a base of that name in the user's catalog is still found, in any workspace

@@ -69,7 +69,10 @@ const DRAWER_BUDGET = 12000;
 // Then a named version of an application (usage feedback 07/12): nocode-form-version-create allowed in SKILL.md, used only
 // when the user asks (workflow-existing.md step 4), never waiting for a confirmation. The line saying to call the tools
 // normally, said by the lines around it, removed to stay within the budget of SKILL.md.
-const SKILL_TEXT_SHA256 = 'd7c79f7c7194b095618902c67cb600ad30d7cce09ecb57d48c629fefa90b67ad';
+// Then the Studio's names in the user's language (usage feedback M44, 09/12): an answer's uiLabels (SKILL.md Speaking to
+// the user), Share the application for the access of a published form; three lines said by the lines around them
+// removed to stay within the budget of SKILL.md.
+const SKILL_TEXT_SHA256 = '4dc80894e7ef352b87a83838ae80d9eb103ac6ab1628d7b4d7009f230bda62de';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

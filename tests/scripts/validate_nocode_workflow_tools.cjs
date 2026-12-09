@@ -323,9 +323,10 @@ test('publish: nothing without confirm; with it the changed forms, then the work
   assert.deepEqual(out.forms, [{ form: 'published_F1', name: 'Step submitted', published: true }]);
   assert.deepEqual(JSON.parse(s.bridge.calls.find(c => c.name === 'workflow_forms_publish').variables.forms), ['published_F1']);
   assert.match(out.next, /New request/);
-  assert.match(out.next, /« Nouvelle demande » in French/, 'the screens in the words of the user (live Tigo run 12-02 said « New request » in French)');
-  assert.match(out.next, /« À traiter »/);
-  assert.match(out.next, /who acts at each step: a group of No Code Studio \(an administrator puts the right people in it: Settings, Group management\), a user \(by their e-mail address\) or a role of the role directory/);
+  // the screens in the words of the user (live Tigo run 12-02 said « New request » in French): their labels in uiLabels,
+  // read from the translation files of C8Oforms (usage feedback M44, js/nocode_ui_labels.js)
+  assert.match(out.next, /as No Code Studio shows them in the user's language \(uiLabels\)/);
+  assert.match(out.next, /who acts at each step: a group of No Code Studio \(an administrator puts the right people in it: side menu Administration → Groups\), a user \(by their e-mail address\) or a role of the role directory/);
   assert.match(out.next, /never followed by their English name/, 'no « À traiter » (Inbox) (second live Tigo run 12-02)');
   // the requester, never « initiator (le demandeur) » (live Tigo run on test-nocode, 2.4.0-beta2, 12-03)
   assert.match(out.next, /Call the role initiator the requester in the user's language \(« le demandeur » in French\), never by its key, not even in parentheses/);

@@ -191,6 +191,19 @@ C8O.nocodePublish = C8O.nocodePublish || {};
     return base ? base + "/projects/" + project + "/DisplayObjects/" + subPath : null;
   }
 
+  // The names of No Code Studio in its five languages (js/nocode_ui_labels.js, usage feedback M44): an English name in
+  // a message, its labels in uiLabels for the agent to say the user's one.
+  function noCodeUiLabels(answer, ids) {
+    try {
+      if (typeof C8O.nocodeUiLabels === "undefined" || typeof C8O.nocodeUiLabels.withLabels !== "function") {
+        include("js/nocode_ui_labels.js");
+      }
+      return C8O.nocodeUiLabels.withLabels(answer, ids);
+    } catch (_noLabels) {
+      return answer;
+    }
+  }
+
   function refused(status, code, message, extra) {
     var out = { status: status, published: false, error: { code: code, message: message } };
     Object.keys(extra || {}).forEach(function (key) { out[key] = extra[key]; });
@@ -263,10 +276,10 @@ C8O.nocodePublish = C8O.nocodePublish || {};
     var publishedBefore = readDocument(project, publishedId);
     var accessBefore = accessOf(pwaBefore, publishedBefore);
     if (access.length && accessBefore && access !== accessBefore) {
-      return refused("refused", "access_change_not_supported",
+      return noCodeUiLabels(refused("refused", "access_change_not_supported",
         "This form is already published with " + accessBefore + " access. Publishing does not change who may answer: " +
-        "the user changes it in No Code Studio, Manage access rights. Publish again without access to keep " + accessBefore + " access.",
-        { id: formId, rev: rev, access: accessBefore });
+        "the user changes it in No Code Studio, in Share the application of this application. Publish again without access to keep " + accessBefore + " access.",
+        { id: formId, rev: rev, access: accessBefore }), ["shareApplication"]);
     }
 
     var outcome = callPublish(project, formId, rev, { publishing: true }, null);

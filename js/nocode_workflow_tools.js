@@ -38,13 +38,26 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
   var KINDS = { start: true, step: true, invite: true };
   var NEW_REQUEST = { fr: "Nouvelle demande", es: "Nueva solicitud", it: "Nuova richiesta", "zh-CN": "新申请" };
 
+  // The names of No Code Studio in its five languages (js/nocode_ui_labels.js, usage feedback M44): an English name in
+  // a message, its labels in uiLabels for the agent to say the user's one.
+  function noCodeUiLabels(answer, ids) {
+    try {
+      if (typeof C8O.nocodeUiLabels === "undefined" || typeof C8O.nocodeUiLabels.withLabels !== "function") {
+        include("js/nocode_ui_labels.js");
+      }
+      return C8O.nocodeUiLabels.withLabels(answer, ids);
+    } catch (_noLabels) {
+      return answer;
+    }
+  }
+
   // Without the engine or the bridge, the workflows of No Code Studio do not exist on this server: the user's
   // administrator loads them, Tigo cannot.
   function unavailable() {
-    return failure("unavailable", "workflows_unavailable",
+    return noCodeUiLabels(failure("unavailable", "workflows_unavailable",
       "This server has no workflows: No Code Studio needs lib_WorkflowEngine, lib_WorkflowEngine_c8oforms and " +
       "lib_WorkflowEngine_ui_ngx for them (its menu Workflows shows when they are loaded). Tell the user to ask their " +
-      "administrator to load them; nothing else can be done here.");
+      "administrator to load them; nothing else can be done here."), ["workflows"]);
   }
 
   var OPTIONS = { nocode: true, missing: unavailable };
@@ -1097,9 +1110,8 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
         forms: forms,
         validation: validationOf(result.validation),
         next: "Requesters start it from New request in the menu Workflows of No Code Studio (or from its start form); the steps wait in the Inbox " +
-          "of the users of the group of each role. Name these screens as No Code Studio shows them in the user's language: New request is " +
-          "« Nouvelle demande » in French (es « Nueva solicitud », it « Nuova richiesta »), Inbox « À traiter » (es « Por tratar », it « Da gestire »); " +
-          "write these words alone, never followed by their English name. Tell the user who acts at each step: a group of No Code Studio (an administrator puts the right people in it: Settings, Group management), " +
+          "of the users of the group of each role. Name these screens as No Code Studio shows them in the user's language (uiLabels), " +
+          "alone, never followed by their English name. Tell the user who acts at each step: a group of No Code Studio (an administrator puts the right people in it: side menu Administration → Groups), " +
           "a user (by their e-mail address) or a role of the role directory (the rows of its table give it). " +
           "Call the role initiator the requester in the user's language (« le demandeur » in French), never by its key, not even in parentheses. " +
           "Name the workflow, its forms, steps and actions by their titles and labels, never by workflowKey, a form id (published_…) or a key, not even in parentheses."
@@ -1107,7 +1119,7 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
       if (forms.some(function (form) { return !form.published; })) {
         out.message = "The workflow is published, but some of its forms were not: see forms. Publish them with nocode-form-publish, or call again after fixing them.";
       }
-      return out;
+      return noCodeUiLabels(out, ["workflows", "newRequest", "inbox", "administration", "groups"]);
     });
   };
 })(C8O.nocodeWorkflowTools);

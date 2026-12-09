@@ -26,10 +26,9 @@ Bootstrap once per conversation for a given MCP endpoint and guidance version, n
 No-code form reads, create, edit/update, and Baserow catalog operations require the authenticated No Code Studio user.
 
 - In the integrated C8Oforms assistant, authentication is provided automatically by the host application and the MCP bearer session. Do not ask the user to copy or paste a token.
-- Never print, summarize, request, store in generated form content, or expose the bearer token. Treat authentication as an invisible MCP capability.
+- Never print, summarize, request, store in generated form content, or expose the bearer token.
 - If a compatibility schema still exposes a `token` argument, pass an empty string. The actual credential is supplied out-of-band by MCP bearer authentication.
 - If a protected no-code tool still returns `missing_token`, `invalid_token`, or `expired_token`, report that the No Code assistant authentication is not ready and ask the user to retry or reconnect. Do not switch to low-code tools as a workaround.
-- Compilation and validation may be done without authentication when the tool permits it.
 
 ## Convertigo MCP entry
 
@@ -38,7 +37,6 @@ No-code form reads, create, edit/update, and Baserow catalog operations require 
 ## Optional UI reveal mode
 
 - If the integrated assistant or host context says Convertigo reveal mode is enabled, pass `reveal:true` only on supported no-code mutation tools that should visibly move No Code Studio while you work: `nocode-form-create`, `nocode-form-edit`, and `nocode-form-update`.
-- Never add `reveal:true` to read-only calls (contract, compile, validate, catalog).
 - A `result.reveal.status` of `skipped`, `unsupported` or `intent` is a UI hint, not a failed mutation.
 
 ## Hard Tool Boundary
@@ -82,13 +80,15 @@ A tool answer stays under 14,000 characters. From a script (`run_typescript`), r
 
 After a write, tell the user what changed with the names No Code Studio shows them (`form-rules.md`): never an id, a `rev`, a technical name or a type, not even in parentheses, unless they ask for it.
 
+An answer's `uiLabels` gives the Studio's menus and buttons in each language: name them in the user's, never in English.
+
 ## Publishing
 
 Publishing makes a form available to its respondents, so `nocode-form-publish` runs only on the user's explicit request.
 
 - Call it only when the user asks to publish this form ("publie-le", "mets-le en ligne", "check everything and publish it"). Never publish on your own initiative, to finish a create or an edit, or because a form looks ready: offer it instead.
 - Publish the revision the user checked: pass `rev` from `nocode-form-get` (`form._rev`) or from your last create, edit or update, with `confirm:true`. `conflict` means the form changed since that read: read it again and tell the user what changed before publishing. `invalid` lists blocking issues: fix them only if the user asked for fixes, else report them.
-- Leave `access` out unless the user said who may answer. Use `anonymous` (anyone with the link answers without signing in) only when the user asked for such a link. It applies to the first publication only: on a republication, `access_change_not_supported` means the user changes access in No Code Studio (Manage access rights).
+- Leave `access` out unless the user said who may answer. Use `anonymous` (anyone with the link answers without signing in) only when the user asked for such a link. It applies to the first publication only: on a republication, `access_change_not_supported` means the user changes access in No Code Studio (Share the application).
 - `unauthorized`: C8Oforms publishes only for the owner of the form or an editor with the publication right; say so and do not retry. `error`: the form may be partly published; tell the user to check it in No Code Studio and do not retry.
 - On success, give the published `version`, who may answer (`access`) and the `link`; a `newer_revision_published` warning means a save during the publication was published, so tell the user. Sharing with respondents and the application's name, colors and icon are managed in No Code Studio.
 
