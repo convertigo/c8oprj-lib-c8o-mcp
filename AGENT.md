@@ -219,6 +219,18 @@ DeepSeek V4.1 Flash found the same seeded defects with no false alarm, 4.2 times
   line, and the usage block names the model that answered (rows of the Bridge per model).
 Tests: `node --test tests/scripts/validate_conversation_model.cjs` (Bridge: `tests/conversation_vision_model.test.js`).
 
+## The Server symbols page of C8Oforms (SymbolsCatalog)
+
+The « Server symbols » page of the C8Oforms administration lists the global symbols of the server. It knows the ones of
+this project through the private sequence `SymbolsCatalog`, which C8Oforms calls on the server only when this project is
+loaded. It takes no variable and answers `{ library, version, symbols }`, never a value; the entries are in
+`js/symbols_catalog.js` (labels and descriptions in en, fr, es, it, zh-CN), under the prefixes `mcp.` and
+`convertigo.mcp.` only: `mcp.report.mode` and `convertigo.mcp.design.review`. The symbols this project reads under
+`assistant.` and `agentbridge.` are described by lib_ConvertigoAssistant and lib_ConvertigoAgentBridge. A new symbol
+under this project's prefixes goes into that catalog, or into its `leftOut` list when it is no global symbol (a JVM
+property): `node --test tests/scripts/validate_symbols_catalog.cjs` fails otherwise, and when a default or a choice no
+longer matches the code.
+
 ## Vibe's MCP session per tool call (handshake and tools/list cost)
 
 Vibe 3 (Unified Harness) pools stdio MCP servers only: for an HTTP server it opens a session for each tool call
