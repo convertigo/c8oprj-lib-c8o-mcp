@@ -137,6 +137,7 @@ C8O.imageDescribe = C8O.imageDescribe || {};
   // Mistral Large 4 reasons by default: on a screenshot check it spent 1400 to 1900 reasoning tokens and 20 to 30 s
   // per call, and an agent-chosen maxTokens of 1500 left no answer at all. reasoning_effort "none" gave the same
   // finding in under 2 s for about 80 tokens, so it is the default; "high" stays available for a hard image.
+  // Since then the gateway refuses "none" for Large 4 (see refusesReasoning): it gets its default effort.
   api.normalizeReasoning = function (value) {
     var text = str(value).toLowerCase();
     if (!text.length) {
@@ -175,10 +176,20 @@ C8O.imageDescribe = C8O.imageDescribe || {};
         }
       ]
     };
-    if (options.reasoning) {
+    if (options.reasoning && !api.refusesReasoning(options.model, options.reasoning)) {
       request.reasoning_effort = options.reasoning;
     }
     return request;
+  };
+
+  // The reasoning levels a model of the gateway refuses: HTTP 400 "reasoning_effort none is not supported for this model"
+  // for Mistral Large 4 (measured 08/12), then the same request again without it. Each call of image-describe and each
+  // verifier run lost one request on it. Such a level is left out at once: the model reasons at its default, as after the
+  // refusal. DeepSeek V4.1 Flash takes "none" and keeps it. Same list in node/browser_verify_agent.cjs.
+  var REFUSED_REASONING = [{ model: /(?:^|\/)mistral-large-4(?![0-9])/i, levels: ["none"] }];
+  api.refusesReasoning = function (model, level) {
+    var m = str(model), l = str(level).toLowerCase();
+    return l.length > 0 && REFUSED_REASONING.some(function (entry) { return entry.model.test(m) && entry.levels.indexOf(l) >= 0; });
   };
 
   function numberOrNull(value) {

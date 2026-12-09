@@ -63,8 +63,9 @@ test('a file is sent as a data URL to the default vision model, and its usage an
   assert.equal(post.key, KEY);
   assert.equal(post.body.model, 'mistral/mistral-large-4');
   assert.equal(post.body.max_tokens, 2000);
-  assert.equal(post.body.reasoning_effort, 'none', 'no reasoning by default');
-  assert.equal(result.reasoning, 'none');
+  // Large 4 refuses reasoning_effort none (HTTP 400, 08/12): left out at once, one request instead of two.
+  assert.equal('reasoning_effort' in post.body, false, 'Large 4 reasons at its default, without a refused first request');
+  assert.equal(result.reasoning, 'model default');
   const user = post.body.messages[1].content;
   assert.equal(user[0].text, 'Is the Save button visible?');
   assert.equal(user[1].image_url.url, 'data:image/png;base64,' + PNG.toString('base64'));
@@ -107,6 +108,30 @@ test('reasoning high is passed on, and a model without that level is asked again
   assert.equal('reasoning_effort' in bodies[1], false);
   assert.equal(result.reasoning, 'model default');
   assert.equal(result.description, 'A login form with a blue Save button.');
+});
+
+test('a reasoning level the model refuses is left out at once; a model that takes none keeps it (08/12)', () => {
+  const api = load();
+  assert.equal(api.refusesReasoning('mistral/mistral-large-4', 'none'), true);
+  assert.equal(api.refusesReasoning('mistral-large-4', 'NONE'), true);
+  assert.equal(api.refusesReasoning('mistral/mistral-large-4', 'high'), false, 'Large 4 takes high');
+  assert.equal(api.refusesReasoning('mistral/deepseek-v4-1-flash-1017', 'none'), false);
+  assert.equal(api.refusesReasoning('mistral/mistral-large-40', 'none'), false, 'another model');
+  assert.equal(api.refusesReasoning('mistral/mistral-large-4', ''), false);
+  const deepseek = host();
+  const result = api.run({ path: 'a.png', model: 'mistral/deepseek-v4-1-flash-1017' }, deepseek.h);
+  assert.equal(deepseek.seen.posts.length, 1);
+  assert.equal(deepseek.seen.posts[0].body.reasoning_effort, 'none', 'DeepSeek V4.1 Flash keeps none');
+  assert.equal(result.reasoning, 'none');
+  const large = host();
+  api.run({ path: 'a.png', reasoning: 'high' }, large.h);
+  assert.equal(large.seen.posts.length, 1);
+  assert.equal(large.seen.posts[0].body.reasoning_effort, 'high');
+  // The verifier keeps the same list.
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const listOf = file => /var REFUSED_REASONING = (\[.*\]);/.exec(fs.readFileSync(path.join(__dirname, '../..', file), 'utf8'))[1];
+  assert.equal(listOf('node/browser_verify_agent.cjs'), listOf('js/tools_image_describe.js'));
 });
 
 test('the whole call is bounded to 45 s: the second request only gets what is left of that budget', () => {

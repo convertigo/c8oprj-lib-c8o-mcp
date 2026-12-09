@@ -368,6 +368,33 @@ function completion(toolCalls, usage) {
   };
 }
 
+test('gateway: the walk never sends a reasoning level the model of the request is known to refuse (Large 4 and none, 08/12)', async () => {
+  const calls = [];
+  const fetch = agent.acceptedReasoning(async (url, init) => { calls.push(JSON.parse(init.body)); return fakeResponse(200, completion([]), 0.001); });
+  const large = agent.createGateway(agent.normalizeConfig({ paths: ['a'], cdpEndpoint: 'http://127.0.0.1:1', outDir: '/tmp/x' }), KEY, fetch);
+  await large.complete([{ role: 'user', content: 'x' }]);
+  assert.equal(calls.length, 1, 'no request lost on the refusal');
+  assert.equal(calls[0].model, 'mistral/mistral-large-4');
+  assert.equal('reasoning_effort' in calls[0], false, 'Large 4 reasons at its default');
+  await large.complete([{ role: 'user', content: 'y' }], { reasoning: 'low' });
+  assert.equal(calls[1].reasoning_effort, 'low', 'a level it takes is still sent (the design review asks low)');
+  const high = agent.createGateway(agent.normalizeConfig({ paths: ['a'], cdpEndpoint: 'http://127.0.0.1:1', outDir: '/tmp/x', reasoning: 'high' }), KEY, fetch);
+  await high.complete([]);
+  assert.equal(calls[2].reasoning_effort, 'high');
+  const deepseekConfig = agent.normalizeConfig({ paths: ['a'], cdpEndpoint: 'http://127.0.0.1:1', outDir: '/tmp/x', model: 'mistral/deepseek-v4-1-flash-1017' });
+  const deepseek = agent.createGateway(deepseekConfig, KEY, fetch);
+  await deepseek.complete([]);
+  assert.equal(calls[3].reasoning_effort, 'none', 'DeepSeek V4.1 Flash takes none and keeps it');
+  // Read on the model of each request: a walk that goes on with Large 4 (a fallback) never sends it none.
+  deepseekConfig.model = 'mistral/mistral-large-4';
+  await deepseek.complete([]);
+  assert.equal(calls[4].model, 'mistral/mistral-large-4');
+  assert.equal('reasoning_effort' in calls[4], false);
+  assert.equal(agent.refusesReasoning('mistral/mistral-large-4', 'none'), true);
+  assert.equal(agent.refusesReasoning('mistral/deepseek-v4-1-flash-1017', 'none'), false);
+  assert.equal(agent.refusesReasoning('mistral/mistral-large-40', 'none'), false);
+});
+
 test('gateway: usage summed per request, reasoning dropped when refused, 5xx retried, key redacted', async () => {
   const config = agent.normalizeConfig({ paths: ['a'], cdpEndpoint: 'http://127.0.0.1:1', outDir: '/tmp/x', reasoning: 'none' });
   const calls = [];
