@@ -76,9 +76,10 @@ const DRAWER_BUDGET = 12000;
 // change always waiting for a card, and how a workflow gets the group of a role (approval-workflows.md).
 // Then the look of a new application (09/12): the user's brand color and a preset in the theme of nocode-app-create,
 // and the dashboard it composes from the columns (workflow-new.md step 0).
-// Then the measure of 09/12 on MCP 0.3.0-beta.77: no read-back or capture after nocode-app-create, a declined capture not
-// asked again in the conversation (workflow-new.md step 0, generation-quality.md, checks.md).
-const SKILL_TEXT_SHA256 = 'b23eefe348ad74c3fb0a9f9700db0b8c42f5a95f261b046822374bc9f8edd38d';
+// Then the measure of 09/12 on MCP 0.3.0-beta.77: drawers read by their path even when the sampled file list of the
+// harness omits them, the folder never listed (SKILL.md Drawers); no read-back or capture after nocode-app-create, a
+// declined capture not asked again in the conversation (workflow-new.md step 0, generation-quality.md, checks.md).
+const SKILL_TEXT_SHA256 = 'c8d4113e84ea09bf8f5e1baff094518117d1d00ff2cdb0b9da71c780c44f77b4';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);
