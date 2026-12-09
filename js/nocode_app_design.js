@@ -268,6 +268,14 @@ C8O.nocodeAppDesign = C8O.nocodeAppDesign || {};
       (hintKey ? "<div style=\"" + row + ";margin:8px 0 0 0;font-size:0.85rem;color:" + t.muted + "\"><div>" + escapeHtml(hintLabel || "") + "</div><div>{{value: " + hintKey + "}}</div></div>" : "");
   };
 
+  // The empty state of a dashboard: a round badge, a title, one line saying when it fills in.
+  D.emptyHtml = function (t, title, text) {
+    return "<div style=\"text-align:center\">" +
+      "<div style=\"display:inline-flex;align-items:center;justify-content:center;width:56px;height:56px;border-radius:50%;background:" + t.soft + ";color:" + t.primary + ";font-size:26px;font-weight:700;margin:0 0 12px 0\">0</div>" +
+      "<p style=\"margin:0;font-size:1.1rem;font-weight:700;color:" + t.text + "\">" + escapeHtml(title) + "</p>" +
+      "<p style=\"margin:6px 0 0 0;color:" + t.muted + "\">" + escapeHtml(text) + "</p></div>";
+  };
+
   // The look of the cards of a card list, from the theme.
   D.cardsLook = function (t) {
     return { cardRadius: t.radius, cardBorderColor: t.border, cardBorderWidth: 1, cardShadow: "small", cardAccentColor: t.brand, cardGap: t.gap, cardPadding: t.pad + 2 };

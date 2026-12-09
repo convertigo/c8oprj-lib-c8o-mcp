@@ -164,7 +164,10 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
         cardForm: (fem ? "Saisir une nouvelle " : (VOWEL.test(one) ? "Saisir un nouvel " : "Saisir un nouveau ")) + one + ".",
         cardDashboard: "Les chiffres clés et les graphiques des " + many + ".",
         openPage: "Ouvrir",
-        addRecord: "Ajouter"
+        addRecord: "Ajouter",
+        boardState: "État du tableau de bord",
+        emptyTitle: (fem ? "Aucune " : "Aucun ") + one + " pour l'instant",
+        emptyText: "Le tableau de bord se remplit dès " + (fem ? "la première " : "le premier ") + one + " enregistré" + (fem ? "e" : "") + "."
       };
     }
     return {
@@ -216,7 +219,10 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
       cardForm: "Enter a new " + one + ".",
       cardDashboard: "The key figures and charts of the " + many + ".",
       openPage: "Open",
-      addRecord: "Add"
+      addRecord: "Add",
+      boardState: "Dashboard state",
+      emptyTitle: "No " + many + " yet",
+      emptyText: "The dashboard fills in from the first " + one + " saved."
     };
   }
 
@@ -559,10 +565,12 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
       for (var n = 2; usedNames[name]; n++) { name = base + "_" + n; }
       return { type: "description", name: claim(name, "the head of a page"), description: D.pageHead(theme, app.name, title, subtitle), boxStyle: { margin: "0 0 20px 0", padding: "0", border: "0", backgroundColor: "transparent" } };
     }
-    function page(title, kind, header, fields, notes) {
+    function page(title, kind, header, fields, notes, extra) {
       if (usedPages[title.toLowerCase()]) { fail("", "two pages would be named " + title + ": give the screens a title"); }
       usedPages[title.toLowerCase()] = true;
-      reduced.pages.push({ name: title, iconName: PAGE_ICONS[kind], fields: [head(header.title, header.subtitle)].concat(fields) });
+      var built = { name: title, iconName: PAGE_ICONS[kind], fields: [head(header.title, header.subtitle)].concat(fields) };
+      Object.keys(extra || {}).forEach(function (key) { built[key] = extra[key]; });
+      reduced.pages.push(built);
       outline.pages.push({ name: title, kind: kind, components: notes });
     }
     function flow(id, name, elements) {
@@ -734,9 +742,9 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
 
       if (screens.dashboard) {
         var board = spec.dashboard;
-        var built = dashboardFields(app, board, spec, k, t, claim, boardNames);
+        var built = dashboardFields(app, board, spec, k, t, claim, boardNames, { formFlow: flows.form, formTitle: screens.form ? titles.form : "" });
         if (homeTitle) { built.fields.push(actionLayout(claim(k + "_dashboard_actions", "the actions"), [homeButton("dashboard")])); }
-        page(titles.dashboard, "dashboard", { title: titles.dashboard, subtitle: trimmed(screens.dashboard.subtitle) || (board.given ? t.chartLabel(board.given.groupBy) + "." : t.dashboardSubtitle) }, built.fields, built.notes);
+        page(titles.dashboard, "dashboard", { title: titles.dashboard, subtitle: trimmed(screens.dashboard.subtitle) || (board.given ? t.chartLabel(board.given.groupBy) + "." : t.dashboardSubtitle) }, built.fields, built.notes, built.page);
       }
     });
 
@@ -819,16 +827,27 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
     return cases.length ? [{ id: "tone_" + slug(column), name: name, enabled: true, kind: "cases", apply: { to: "card" }, cases: cases }] : [];
   }
 
-  // The components of a dashboard page and the outline of what they show.
-  function dashboardFields(app, board, spec, k, t, claim, names) {
+  // The components of a dashboard page and the outline of what they show. options: { formFlow, formTitle }.
+  // A dashboard with a breakdown knows whether its table has rows: a hidden field reads the groups of the breakdown
+  // (empty, loading or data). On an empty table the KPI read 0 and the rest gives way to one card saying the dashboard
+  // fills in from the first record, with the button of the entry form; the breakdown stays on the page (hidden, it would
+  // not read its rows again) and the style sheet of the page hides the empty box of the card lists.
+  function dashboardFields(app, board, spec, k, t, claim, names, options) {
     var D = design();
     var theme = app.theme;
+    var opts = options || {};
     var fields = [];
     var notes = [];
     var look = D.cardsLook(theme);
+    var breakdownName = k + "_breakdown";
+    var stateName = board.breakdown ? k + "_board_state" : null;
     function bare(margin) { return { margin: margin || "0 0 16px 0", padding: "0", border: "0", backgroundColor: "transparent" }; }
+    function whenRows(item) {
+      if (stateName) { item.visibleIf = { field: stateName, operator: "different", value: "empty" }; }
+      return item;
+    }
     function title(name, text, hint) {
-      fields.push({ type: "description", name: claim(name, "a title"), description: D.sectionTitle(theme, text, hint), boxStyle: bare("8px 0 12px 0") });
+      fields.push(whenRows({ type: "description", name: claim(name, "a title"), description: D.sectionTitle(theme, text, hint), boxStyle: bare("8px 0 12px 0") }));
     }
     function gallery(name, config, source) {
       var item = { type: "gallery", name: name, boxStyle: bare("0 0 16px 0"), config: config };
@@ -836,7 +855,11 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
       if (source) { item.source = source; }
       return item;
     }
-    var breakdownName = k + "_breakdown";
+    if (stateName) {
+      fields.push({ type: "text", name: claim(stateName, "the state of the dashboard"), label: t.boardState, disabled: true, visibleIf: { never: true },
+        defaultFrom: { source: "expression", mode: "reactive", expression: "(function () { var rows = api.rows(" + JSON.stringify(breakdownName) + ") || []; " +
+          "return rows.length ? \"data\" : (api.loading(" + JSON.stringify(breakdownName) + ") ? \"loading\" : \"empty\"); })()" } });
+    }
     if (board.kpis.length) {
       var n = cardsPerLine(board.kpis.length);
       fields.push(gallery(claim(k + "_kpis", "the KPI"), {
@@ -847,6 +870,20 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
         cardsPerLine: n, cardsPerLineTablet: Math.min(n, 2), cardsPerLinePhoneL: Math.min(n, 2), cardsPerLinePhoneP: Math.min(n, 2)
       }));
       notes.push(k + "_kpis: " + board.kpis.map(function (kpi) { return kpi.label + " (" + kpi.op + (kpi.column ? " " + kpi.column : "") + (kpi.values && kpi.values.length ? " of " + kpi.values.join("|") : "") + ")"; }).join(", "));
+    }
+    if (stateName) {
+      var emptyChildren = [{ type: "description", name: claim(k + "_board_empty_text", "the empty state"), description: D.emptyHtml(theme, t.emptyTitle, t.emptyText), boxStyle: bare("0 0 16px 0") }];
+      if (opts.formFlow) {
+        var add = button(claim(k + "_board_empty_add", "a button"), opts.formTitle || t.formTitle, "add", "primary", opts.formFlow);
+        add.expand = "false";
+        add.justify = "center";
+        add.boxStyle = bare("0");
+        emptyChildren.push(add);
+      }
+      fields.push({ type: "layout", name: claim(k + "_board_empty", "the empty state"), cols: cols([12]), tablet: cols([12]), phoneL: cols([12]), phoneP: cols([12]),
+        style: "st_card", boxStyle: { margin: "0 0 24px 0", padding: "32px 24px" }, visibleIf: { field: stateName, operator: "equals", value: "empty" },
+        layoutChildrenStyle: { "default": { margin: "0", padding: "0", border: "0", backgroundColor: "transparent" } }, children: emptyChildren });
+      notes.push(k + "_board_empty: shown while the table has no row, with " + (opts.formFlow ? "the button of the entry form" : "no button"));
     }
     if (board.breakdown) {
       var b = board.breakdown;
@@ -881,20 +918,22 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
     });
     if (charts.length > 1) {
       charts.forEach(function (chart) { chart.style = "st_panel"; delete chart.boxStyle; });
-      fields.push({ type: "layout", name: claim(k + "_charts", "the charts"), cols: cols(charts.map(function () { return 6; })), tablet: cols(charts.map(function () { return 6; })), phoneL: cols([12]), phoneP: cols([12]),
-        boxStyle: CARD_ROW, layoutChildrenStyle: { "default": { margin: "0", padding: "0" } }, children: charts });
+      fields.push(whenRows({ type: "layout", name: claim(k + "_charts", "the charts"), cols: cols(charts.map(function () { return 6; })), tablet: cols(charts.map(function () { return 6; })), phoneL: cols([12]), phoneP: cols([12]),
+        boxStyle: CARD_ROW, layoutChildrenStyle: { "default": { margin: "0", padding: "0" } }, children: charts }));
     } else if (charts.length) {
-      fields.push(charts[0]);
+      fields.push(whenRows(charts[0]));
     }
     if (board.recent) {
       title(k + "_recent_title", board.recent.label, board.recent.hint);
       var source = { table: spec.table, columns: board.recent.columns };
       if (board.recent.sort) { source.sort = board.recent.sort; }
-      fields.push(surface({ type: "grid", name: claim(k + "_recent", "the latest rows"), AutoSizeColumns: false, source: source,
-        config: { gridRowsPerPage: 5, gridToolbarEnabled: false, gridFiltersEnabled: false, gridFooterEnabled: false } }, "st_data"));
+      var recentConfig = { gridRowsPerPage: 5, gridToolbarEnabled: false, gridFiltersEnabled: false, gridFooterEnabled: false };
+      fields.push(whenRows(surface({ type: "grid", name: claim(k + "_recent", "the latest rows"), AutoSizeColumns: false, source: source, config: recentConfig }, "st_data")));
       notes.push(k + "_recent: the 5 latest" + (board.recent.sort ? " by " + board.recent.sort : "") + ", columns " + board.recent.columns.join(", "));
     }
-    return { fields: fields, notes: notes };
+    // the empty box of a card list, under the empty state of the dashboard (the box while loading stays)
+    var page = stateName ? { styleSheet: ".c8o-gallery-empty:not(.c8o-gallery-loading) { display: none; }\n" } : null;
+    return { fields: fields, notes: notes, page: page };
   }
 
   // The colors of the theme on every button that has a variant, unless a color was written for it.
