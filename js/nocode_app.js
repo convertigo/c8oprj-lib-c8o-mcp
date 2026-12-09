@@ -778,10 +778,11 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
     return { reduced: reduced, outline: outline };
   }
 
-  // The config of a grid: when the C8Oforms of the server writes column formats, its numbers in the language of the viewer
-  // with up to two decimals (3 and 1,5 rather than the 3.0 and 1.5 of the database).
+  // The config of a grid: one line per cell (a phone keeps its rows short, the whole text shows on hover or focus) and, when
+  // the C8Oforms of the server writes column formats, its numbers in the language of the viewer with up to two decimals
+  // (3 and 1,5 rather than the 3.0 and 1.5 of the database).
   function gridLook(names, spec, features) {
-    var config = {};
+    var config = { gridTruncateText: true };
     var formats = numberFormats(names, spec, features);
     if (formats) { config.columnFormats = formats; }
     return config;

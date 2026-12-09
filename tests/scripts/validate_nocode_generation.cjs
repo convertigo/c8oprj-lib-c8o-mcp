@@ -2153,6 +2153,12 @@ test('nocode-app-create: numbers in the language of the viewer when the contract
   assert.equal(byName(older.form, 'intervention_list').config.columnFormats, undefined, 'a C8Oforms before contract v91 gets no column format');
   assert.equal(byName(older.form, 'intervention_breakdown').config.columnFormats, undefined);
 });
+// A list on a phone: one line per cell, the whole text on hover or focus.
+test('nocode-app-create: the lists keep one line per cell', () => {
+  const { form } = planApp(interventionsSpec(), ...noWorkspaceTables);
+  assert.equal(byName(form, 'intervention_list').config.gridTruncateText, true);
+  assert.equal(byName(form, 'intervention_recent').config.gridTruncateText, true);
+});
 test('nocode-app-create: the month column of the dashboard is a formula of the new table', () => {
   const C8O = api(undefined, ['js/nocode_baserow.js', 'js/nocode_app_design.js', 'js/nocode_app.js']);
   let applied = null;
