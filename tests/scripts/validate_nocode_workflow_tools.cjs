@@ -216,6 +216,12 @@ test('get: the draft to edit with its revision, its validation and the state of 
   assert.equal(out.draftRevision, 1);
   assert.ok(out.validation && typeof out.validation.valid === 'boolean');
   assert.deepEqual(out.forms, []);
+  // no start form: the draft says what to set, so an application that starts the workflow is linked to it
+  const noStart = (out.warnings || []).find((warning) => warning.code === 'no_start_form');
+  assert.ok(noStart, JSON.stringify(out.warnings));
+  assert.equal(noStart.level, 'warning');
+  assert.match(noStart.message, new RegExp(`forms_workflow_key ${workflowKey}\\b`));
+  assert.match(noStart.message, /startForm\.form to published_<id of that application> with nocode-workflow-update/);
   assert.equal(s.call('get', { workflowKey: 'missing' }).status, 'not_found');
   assert.equal(s.call('get', {}).status, 'bad_request');
 });
@@ -249,8 +255,10 @@ test('form-create: the start form and a step form, recorded in the workflow at t
   assert.deepEqual(start.form, { form: 'published_F1', name: 'start form', recorded: true });
   assert.match(start.next, /the forms it still lacks with nocode-workflow-form-create \(stateKey draft, stateKey submitted\)/, 'the next forms, the final states left out');
   assert.equal(start.draftRevision, 3);
-  let saved = s.call('get', { workflowKey }).definition;
+  const read = s.call('get', { workflowKey });
+  let saved = read.definition;
   assert.deepEqual(saved.startForm, { title: 'Nouvelle demande', fields: [], form: 'published_F1' }, 'a start form in the language of the user');
+  assert.equal((read.warnings || []).some((warning) => warning.code === 'no_start_form'), false, 'its start form named: no warning');
   const generated = s.bridge.calls.find(c => c.name === 'workflow_form_generate');
   assert.equal(generated.variables.kind, 'start');
   assert.equal(generated.variables.language, 'fr');

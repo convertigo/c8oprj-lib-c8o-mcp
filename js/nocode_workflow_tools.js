@@ -776,6 +776,19 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
     return { draft: draft.result };
   }
 
+  // A workflow without start form (startForm.form empty): New request opens no form, and an application that starts the
+  // workflow (its action Start a workflow, in a flow or on Send) is not linked to it. A tester saw it only through a
+  // refusal far from its cause; the draft now says it, with what to set.
+  function startFormWarning(definition, key) {
+    var start = isObject(definition) && isObject(definition.startForm) ? definition.startForm : null;
+    if (start !== null && trimmed(start.form).length) {
+      return null;
+    }
+    return { code: "no_start_form", level: "warning",
+      message: "startForm.form is empty: New request opens no form, and an application whose flow or Send starts this workflow (action Start a workflow, forms_workflow_key " + key +
+        ") is not its start form. Set startForm.form to published_<id of that application> with nocode-workflow-update, then publish the workflow." };
+  }
+
   // The No Code Studio forms of a workflow, as the card of the Workflow Studio checks them (workflow_forms_check).
   function formsOf(session, definition) {
     var checked = session.call("workflow_forms_check", { definition: definition }, BRIDGE);
@@ -864,6 +877,10 @@ C8O.nocodeWorkflowTools = C8O.nocodeWorkflowTools || {};
       }
       var out = draftForNocode(session, actor, read.draft);
       out.forms = formsOf(session, read.draft.definition);
+      var noStartForm = startFormWarning(read.draft.definition, key);
+      if (noStartForm) {
+        out.warnings = (Array.isArray(out.warnings) ? out.warnings : []).concat([noStartForm]);
+      }
       out.next = nextOfDraft(out);
       return out;
     });
