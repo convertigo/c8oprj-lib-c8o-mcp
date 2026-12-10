@@ -25,7 +25,9 @@ function formsEngine(root, now) {
     }
     const sandbox = { Date: FixedDate };
     vm.createContext(sandbox);
-    FILES.forEach(file => vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), sandbox, { filename: file }));
+    // js/hand_styles.js (C8Oforms 2.4, contract v99): the styles written by hand the validator warns, before the contract
+    const files = fs.existsSync(path.join(root, 'js/hand_styles.js')) ? [FILES[0], 'js/hand_styles.js', FILES[1]] : FILES;
+    files.forEach(file => vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), sandbox, { filename: file }));
     engine = sandbox.c8oNocodeFormContract;
     engine.useCatalog(JSON.parse(fs.readFileSync(path.join(root, ALL_TYPES), 'utf8')), path.join(root, ALL_TYPES));
     return engine;
