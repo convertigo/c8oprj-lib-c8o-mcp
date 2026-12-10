@@ -340,6 +340,20 @@ C8O.nocodePublish = C8O.nocodePublish || {};
           ", not the revision the user checked. Tell the user."
       }];
     }
+    // C8Oforms (2.4) answers who the publication reaches: the collaborators of the draft and the sharing of
+    // the published form, never an account left in the access list of the draft; an account taken off in Share stays off.
+    var sharing = outcome.res && outcome.res.sharing && typeof outcome.res.sharing === "object" ? outcome.res.sharing : null;
+    if (sharing) {
+      result.sharing = sharing;
+      var losing = Array.isArray(sharing.losing) ? sharing.losing : [];
+      if (losing.length) {
+        result.warnings = (result.warnings || []).concat([{
+          code: "access_removed",
+          message: "This publication took the access from " + losing.map(function (item) { return trimmed(item && item.who); }).join(", ") +
+            ": they were neither collaborators nor in the sharing of the published form. Tell the user; they share it again in No Code Studio (Share) if it was meant."
+        }]);
+      }
+    }
     if (validation.warningCount) {
       result.validation = { warningCount: validation.warningCount, warnings: validation.warnings };
     }
