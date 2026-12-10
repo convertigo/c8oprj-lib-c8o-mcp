@@ -10,7 +10,7 @@ responseTimeout: 120
     include("js/reporting.js");
     include("js/nocode_pm_tools.js");
     try {
-      result = C8O.nocodePmTools.run("tools_nocode_requests_update", { requests: requestList }, { project: project, token: C8O.nocodeForms.callerToken({ token: token }), conversationId: conversationId });
+      result = C8O.nocodePmTools.run("tools_nocode_requests_update", { requests: requests }, { project: project, token: C8O.nocodeForms.callerToken({ token: token }), conversationId: conversationId });
     } catch (e) {
       result = { status: "error", error: { code: "requests_update_failed", message: "The call failed: " + (e && e.message ? e.message : e) } };
     }'
@@ -31,9 +31,9 @@ responseTimeout: 120
   comment: 'C8Oforms project name. Defaults to C8Oforms.'
   description: 'C8Oforms project name. Defaults to C8Oforms.'
   value: C8Oforms
-↓requestList [variables.RequestableVariable-1830300000004]: 
-  comment: 'The argument requests (the router passes it here): 1 to 4 requests {id?, title, status, page?, note?, after?, attachment?}.'
-  description: 'The argument requests (the router passes it here): 1 to 4 requests {id?, title, status, page?, note?, after?, attachment?}.'
+↓requests [variables.RequestableVariable-1830300000004]: 
+  comment: '1 to 4 requests {id?, title, status, page?, note?, after?, attachment?}.'
+  description: '1 to 4 requests {id?, title, status, page?, note?, after?, attachment?}.'
 ↓token [variables.RequestableVariable-1830300000005]: 
   comment: 'No Code Studio bearer token. Leave empty in the integrated assistant: the MCP bearer authentication supplies it.'
   description: 'No Code Studio bearer token. Leave empty in the integrated assistant: the MCP bearer authentication supplies it.'

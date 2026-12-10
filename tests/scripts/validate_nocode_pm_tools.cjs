@@ -325,12 +325,13 @@ function runExpression(yaml) {
   return /expression: \|\n {4}'([\s\S]*?)'\n↓/.exec(yaml)[1].replace(/\n {4}/g, '\n');
 }
 
+// Each name of these variables was proven on a headless 8.5 engine (10/12): only a variable named steps is dropped.
 test('each sequence runs the module with its variables, never one named steps, and the conversation the router set', () => {
   const variables = {
-    tools_nocode_requests_update: { requestList: new String(JSON.stringify([{ title: 'Ajouter le motif' }])) },
-    tools_nocode_decision_ask: { question: new String(DECISION.question), why: new String(''), topic: new String(''), requestId: new String(''), optionList: new String(JSON.stringify(DECISION.options)) },
+    tools_nocode_requests_update: { requests: new String(JSON.stringify([{ title: 'Ajouter le motif' }])) },
+    tools_nocode_decision_ask: { question: new String(DECISION.question), why: new String(''), topic: new String(''), requestId: new String(''), options: new String(JSON.stringify(DECISION.options)) },
     tools_nocode_validation_ask: { id: new String('f1'), requestId: new String('r2b8c0'), page: new String('Demande'), title: new String(''), summary: new String('') },
-    tools_nocode_publish_ask: { id: new String('f1'), checkList: new String(''), note: new String('') }
+    tools_nocode_publish_ask: { id: new String('f1'), checks: new String(''), note: new String('') }
   };
   for (const sequence of SEQUENCES) {
     const yaml = read(`_c8oProject/sequences/${sequence}.yaml`);
@@ -375,9 +376,9 @@ test('registered as reads of the No Code tools, listed to a Tigo conversation of
     assert.match(confirm, new RegExp(`${sequence}: true`));
     assert.ok(router.includes(`targetSequence === "${sequence}"`), sequence + ': the router sets its conversation');
   }
-  assert.match(router, /tools_nocode_requests_update: \{ requests: "requestList"/);
-  assert.match(router, /tools_nocode_decision_ask: \{ options: "optionList"/);
-  assert.match(router, /tools_nocode_publish_ask: \{ checks: "checkList"/);
+  assert.match(router, /tools_nocode_requests_update: \{ items: "requests"/);
+  assert.match(router, /tools_nocode_decision_ask: \{ choices: "options"/);
+  assert.match(router, /tools_nocode_publish_ask: \{ formId: "id"/);
   const tools = read('TOOLS.md');
   for (const name of ['nocode-requests-update', 'nocode-decision-ask', 'nocode-validation-ask', 'nocode-publish-ask']) {
     assert.match(tools, new RegExp('\\| `' + name + '` \\| `tools_' + name.replace(/-/g, '_') + '` \\|'));

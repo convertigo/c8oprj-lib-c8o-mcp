@@ -10,7 +10,7 @@ responseTimeout: 120
     include("js/reporting.js");
     include("js/nocode_pm_tools.js");
     try {
-      result = C8O.nocodePmTools.run("tools_nocode_publish_ask", { id: id, checks: checkList, note: note }, { project: project, token: C8O.nocodeForms.callerToken({ token: token }), conversationId: conversationId });
+      result = C8O.nocodePmTools.run("tools_nocode_publish_ask", { id: id, checks: checks, note: note }, { project: project, token: C8O.nocodeForms.callerToken({ token: token }), conversationId: conversationId });
     } catch (e) {
       result = { status: "error", error: { code: "publish_ask_failed", message: "The call failed: " + (e && e.message ? e.message : e) } };
     }'
@@ -34,9 +34,9 @@ responseTimeout: 120
 ↓id [variables.RequestableVariable-1830330000004]: 
   comment: 'The open application, as the context of the turn names it (Current form/application id).'
   description: 'The open application, as the context of the turn names it (Current form/application id).'
-↓checkList [variables.RequestableVariable-1830330000005]: 
-  comment: 'The argument checks (the router passes it here): up to 3 lines saying what you checked.'
-  description: 'The argument checks (the router passes it here): up to 3 lines saying what you checked.'
+↓checks [variables.RequestableVariable-1830330000005]: 
+  comment: 'Optional: up to 3 short lines saying what you checked.'
+  description: 'Optional: up to 3 short lines saying what you checked.'
 ↓note [variables.RequestableVariable-1830330000006]: 
   comment: 'Optional: a remark for the card (140 characters at most).'
   description: 'Optional: a remark for the card (140 characters at most).'

@@ -10,7 +10,7 @@ responseTimeout: 120
     include("js/reporting.js");
     include("js/nocode_pm_tools.js");
     try {
-      result = C8O.nocodePmTools.run("tools_nocode_decision_ask", { question: question, why: why, topic: topic, requestId: requestId, options: optionList }, { project: project, token: C8O.nocodeForms.callerToken({ token: token }), conversationId: conversationId });
+      result = C8O.nocodePmTools.run("tools_nocode_decision_ask", { question: question, why: why, topic: topic, requestId: requestId, options: options }, { project: project, token: C8O.nocodeForms.callerToken({ token: token }), conversationId: conversationId });
     } catch (e) {
       result = { status: "error", error: { code: "decision_ask_failed", message: "The call failed: " + (e && e.message ? e.message : e) } };
     }'
@@ -43,9 +43,9 @@ responseTimeout: 120
 ↓requestId [variables.RequestableVariable-1830310000007]: 
   comment: 'Optional: the id of the request it blocks (r and five letters or digits).'
   description: 'Optional: the id of the request it blocks (r and five letters or digits).'
-↓optionList [variables.RequestableVariable-1830310000008]: 
-  comment: 'The argument options (the router passes it here): 2 to 4 options {label, detail?, short?, recommended?}.'
-  description: 'The argument options (the router passes it here): 2 to 4 options {label, detail?, short?, recommended?}.'
+↓options [variables.RequestableVariable-1830310000008]: 
+  comment: '2 to 4 options {label, detail?, short?, recommended?}, the recommended one first.'
+  description: '2 to 4 options {label, detail?, short?, recommended?}, the recommended one first.'
 ↓token [variables.RequestableVariable-1830310000009]: 
   comment: 'No Code Studio bearer token. Leave empty in the integrated assistant: the MCP bearer authentication supplies it.'
   description: 'No Code Studio bearer token. Leave empty in the integrated assistant: the MCP bearer authentication supplies it.'
