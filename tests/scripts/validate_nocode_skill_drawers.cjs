@@ -79,7 +79,10 @@ const DRAWER_BUDGET = 12000;
 // Then the measure of 09/12 on MCP 0.3.0-beta.77: drawers read by their path even when the sampled file list of the
 // harness omits them, the folder never listed (SKILL.md Drawers); no read-back or capture after nocode-app-create, a
 // declined capture not asked again in the conversation (workflow-new.md step 0, generation-quality.md, checks.md).
-const SKILL_TEXT_SHA256 = 'c8d4113e84ea09bf8f5e1baff094518117d1d00ff2cdb0b9da71c780c44f77b4';
+// Then the theme, the text styles and the styles of the product of C8Oforms 2.4 (10/12, contract v99): the page header
+// drawn by the page, colors from the theme, text styles as classes, one style for repeated frames, the Baserow shapes in
+// baserowShorthand (readable-interface.md, native-design.md, workflow-new.md step 1, checks.md).
+const SKILL_TEXT_SHA256 = '8afd1fc21ac1e27cdf5071c7f843ff4d562331860e200caa44857ff7401a4195';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);
