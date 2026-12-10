@@ -1809,6 +1809,7 @@ function planApp(spec, tables = [TICKETS], options = {}) {
       return { status: 'ok', schema, actions: schema.tables.filter(t => t.id == null).map(t => ({ type: 'create_table', table: t.name })), created: {} };
     }
   });
+  if (options.features) C8O.nocodeForms.servedFeatures = () => options.features;
   let compiled = null;
   const compile = C8O.nocodeForms.compile;
   C8O.nocodeForms.compile = (reduced, o) => (compiled = compile(reduced, o));
@@ -1851,7 +1852,7 @@ test('nocode-app-create: a ticket list with search OR, a choice filter, a detail
   const { result, form, validation } = planApp(ticketsSpec());
   assert.equal(result.status, 'ok', JSON.stringify(result));
   assert.equal(validation.issueCount, 0, JSON.stringify(validation.issues));
-  assert.deepEqual(validation.warnings.filter(w => w.code !== 'baserow_identity_pending_creation'), []);
+  assert.deepEqual(validation.warnings.filter(w => !TOOL_CHECKED.includes(w.code)), []);
   assert.equal(result.validation.warningCount, 0, 'the identities bound by the creation are not reported to the agent');
   assert.deepEqual(form.pages.map(p => p.name), ['Tickets', 'Ticket', 'Nouveau ticket'], 'the list is the hub: no home page');
   assert.ok(form.pages.every(p => p.enabledTab === false && p.enabledButtons === false && p.isNameDisplayed === false && p.iconName));
@@ -1970,6 +1971,8 @@ test('nocode-app-create: a dashboard chart grouped by a column with labelled agg
 });
 // The look: a theme (a preset of ngx-theme-apply, the brand color of the user over it) written as the main color, the page
 // background, the thumbnail, a style sheet for the Ionic primary color and named styles; buttons in the theme's colors.
+// warnings the tool answers the agent without: identities bound by the creation, the runtime check of its own expressions
+const TOOL_CHECKED = ['baserow_identity_pending_creation', 'context_expression_runtime_check'];
 const visitsSpec = (extra = {}) => ({ name: 'Suivi des visites', home: true, ...extra, entities: [{ name: 'visite', plural: 'visites', feminine: true,
   fields: [{ name: 'Visiteur', required: true }, { name: 'Date de visite', type: 'date' }], screens: { form: true, list: true } }] });
 const noWorkspaceTables = [[], { workspaces: [{ id: 10, name: 'Team', bases: [] }] }];
@@ -1979,8 +1982,8 @@ test('nocode-app-create: the theme of the application, a preset and the brand co
   assert.equal(plain.wallpaper.color, '#F6F7FB');
   assert.equal(plain.config.theme, undefined, 'a white bar is left to the publication: the preview draws its icons white over a white main color');
   assert.match(plain.config.styleSheet, /--ion-color-primary: #4F46E5;/);
-  assert.deepEqual(plain.config.styles.map(style => style.id), ['st_section', 'st_data', 'st_card', 'st_panel', 'st_hero', 'st_toolbar']);
-  assert.ok(plain.config.styles.every(style => style.name && style.boxStyle), 'each named style has a name the Layout panel lists');
+  assert.deepEqual(plain.config.styles.map(style => style.id), ['st_section', 'st_data', 'st_card', 'st_panel', 'st_hero', 'st_toolbar', 'st_readonly']);
+  assert.ok(plain.config.styles.every(style => style.name && (style.boxStyle || style.componentBoxStyle)), 'each named style has a name the Layout panel lists');
   assert.ok(!plain.config.styles.some(style => /^st_role_/.test(style.id)), 'no role style: an edit would give it to the components it adds');
   const brand = planApp(visitsSpec({ theme: { preset: 'institutional', primary: '#E30613' } }), ...noWorkspaceTables);
   assert.equal(brand.result.status, 'ok', JSON.stringify(brand.result));
@@ -2000,7 +2003,7 @@ test('nocode-app-create: the theme of the application, a preset and the brand co
   assert.equal(byName(form, 'visite_list').config.style, 'st_data');
   assert.equal(byName(form, 'visite_search_bar') && byName(form, 'visite_search_bar').config.style, undefined, 'no search asked, no bar');
   assert.match(byName(form, 'header_visites').config.html, /color:#E30613[^>]*>Suivi des visites<\/p><h2[^>]*>Visites<\/h2>/, 'the head of a page names the application in the brand color');
-  assert.deepEqual(brand.validation.warnings.filter(w => w.code !== 'baserow_identity_pending_creation').map(w => w.code), []);
+  assert.deepEqual(brand.validation.warnings.filter(w => !TOOL_CHECKED.includes(w.code)).map(w => w.code), []);
   // A brand too light for a text on white is darkened for the texts and buttons; it stays the color of the bar and accents.
   const light = planApp(visitsSpec({ theme: { preset: 'fresh', primary: '#FFD400' } }), ...noWorkspaceTables).form;
   assert.equal(light.thumbnail.color, '#FFD400');
@@ -2058,12 +2061,12 @@ test('nocode-app-create: a dashboard composed from the columns: KPI, a card per 
   assert.equal(result.status, 'ok', JSON.stringify(result));
   assert.deepEqual(validation.issues.map(i => i.code), ['missing_baserow_table', 'missing_baserow_table', 'missing_baserow_table', 'missing_baserow_table', 'missing_baserow_table', 'missing_baserow_table', 'missing_baserow_table', 'missing_baserow_table', 'missing_baserow_table', 'missing_baserow_table'].slice(0, validation.issues.length));
   assert.ok(validation.issues.every(i => i.code === 'missing_baserow_table'), 'only the table the plan has not created yet');
-  assert.deepEqual(validation.warnings.filter(w => w.code !== 'baserow_identity_pending_creation').map(w => w.code + ' ' + w.path), [], 'no design warning');
+  assert.deepEqual(validation.warnings.filter(w => !TOOL_CHECKED.includes(w.code)).map(w => w.code + ' ' + w.path), [], 'no design warning');
   assert.deepEqual(form.pages.map(p => p.name), ['Accueil', 'Interventions', 'Intervention', 'Nouvelle intervention', 'Tableau de bord']);
   buttonsReach(form);
   const board = pageOf(form, 'Tableau de bord').pageTechName;
   const top = form.formulaire.filter(i => i.config.page === board && i.parentRef == null).map(i => i.name);
-  assert.deepEqual(top, ['header_tableau_de_bord', 'intervention_kpis', 'intervention_breakdown_title', 'intervention_breakdown', 'intervention_charts', 'intervention_recent_title', 'intervention_recent', 'intervention_dashboard_actions']);
+  assert.deepEqual(top, ['header_tableau_de_bord', 'intervention_board_state', 'intervention_kpis', 'intervention_board_empty', 'intervention_breakdown_title', 'intervention_breakdown', 'intervention_charts', 'intervention_recent_title', 'intervention_recent', 'intervention_dashboard_actions']);
   // The breakdown: one card per status with its count and the total of the number; its groups feed the KPI.
   const breakdown = byName(form, 'intervention_breakdown');
   const vars = breakdown.sources['lib_BaseRow.formssource_GetTableData'].vars;
@@ -2106,11 +2109,73 @@ test('nocode-app-create: without another choice column the chart shares the firs
   const spec = interventionsSpec();
   spec.entities[0].fields = spec.entities[0].fields.filter(f => f.name !== 'Type');
   const { form, validation } = planApp(spec, ...noWorkspaceTables);
-  assert.deepEqual(validation.warnings.filter(w => w.code !== 'baserow_identity_pending_creation').map(w => w.code), []);
+  assert.deepEqual(validation.warnings.filter(w => !TOOL_CHECKED.includes(w.code)).map(w => w.code), []);
   const chart = byName(form, 'intervention_chart_statut');
   const vars = chart.sources['lib_BaseRow.formssource_GetTableData'].vars;
   assert.equal(vars.forms_tableAggregations.str, 'sum:Durée=Durée');
   assert.equal(chart.config.label, 'Durée par statut');
+});
+// On an empty table the dashboard shows its KPI at 0 and one card saying it fills in from the first record, with the
+// button of the entry form; the rest waits for rows. A hidden field reads the groups of the breakdown.
+test('nocode-app-create: the dashboard of an empty table gives way to one card with the entry form', () => {
+  const { form, result } = planApp(interventionsSpec(), ...noWorkspaceTables);
+  const state = byName(form, 'intervention_board_state');
+  assert.equal(state.config.disabled, true);
+  assert.match(JSON.stringify(state.conditions.visibleIf), /never|"conds":\[\]/);
+  const read = (rows, loading) => evaluateDefault(state, { api: { rows: () => rows, loading: () => loading } });
+  assert.equal(read([], false), 'empty');
+  assert.equal(read([], true), 'loading', 'no empty card while the groups are read');
+  assert.equal(read([{ Statut: 'Terminée', count: 1 }], true), 'data');
+  assert.equal(read([{ Statut: 'Terminée', count: 1 }], false), 'data');
+  const condition = item => JSON.stringify(item.conditions.visibleIf);
+  const empty = byName(form, 'intervention_board_empty');
+  assert.match(condition(empty), /"equals"/);
+  assert.ok(condition(empty).includes(String(state.id)), 'the empty card follows the state');
+  assert.match(byName(form, 'intervention_board_empty_text').config.html, /Aucune intervention pour l'instant.*Le tableau de bord se remplit dès la première intervention enregistrée\./);
+  const add = byName(form, 'intervention_board_empty_add');
+  assert.equal(flowOf(form, add.flow).elements[0].config.targetPage, pageOf(form, 'Nouvelle intervention').pageTechName, 'its button opens the entry form');
+  for (const name of ['intervention_breakdown_title', 'intervention_charts', 'intervention_recent_title', 'intervention_recent']) {
+    assert.match(condition(byName(form, name)), /"different"/, name + ' waits for rows');
+  }
+  assert.ok(!/"different"|"equals"/.test(condition(byName(form, 'intervention_breakdown'))), 'the breakdown stays on the page: it is the source of the state');
+  assert.match(pageOf(form, 'Tableau de bord').styleSheet, /\.c8o-gallery-empty:not\(\.c8o-gallery-loading\) \{ display: none; \}/);
+  assert.match(JSON.stringify(result.pages), /intervention_board_empty: shown while the table has no row/);
+});
+// Numbers in the language of the application where the served contract writes column formats (C8Oforms contract v91):
+// 3 and 1,5 rather than the 3.0 and 1.5 of the database, an amount with its cents; nothing for an older contract. The
+// save of C8Oforms drops an empty format {} (bench 09/12): every format names its separators.
+test('nocode-app-create: numbers in the language of the application when the contract writes column formats', () => {
+  const served = planApp(interventionsSpec(), ...noWorkspaceTables).form;
+  assert.deepEqual(clone(byName(served, 'intervention_list').config.columnFormats), { 'Durée': { separators: 'SPACE_COMMA' } });
+  assert.deepEqual(clone(byName(served, 'intervention_recent').config.columnFormats), { 'Durée': { separators: 'SPACE_COMMA' } });
+  assert.deepEqual(clone(byName(served, 'intervention_breakdown').config.columnFormats), { 'sum_Durée': { separators: 'SPACE_COMMA' } });
+  const amounts = interventionsSpec(true, { language: 'en' });
+  amounts.entities[0].fields[3] = { name: 'Amount', type: 'number', decimals: 2 };
+  const english = planApp(amounts, ...noWorkspaceTables).form;
+  assert.deepEqual(clone(byName(english, 'intervention_list').config.columnFormats), { Amount: { separators: 'COMMA_PERIOD', decimals: 2 } }, 'an amount keeps its cents');
+  for (const item of [served, english].flatMap(form => form.formulaire)) {
+    for (const format of Object.values((item.config && item.config.columnFormats) || {})) {
+      assert.ok(Object.keys(format).length > 0, item.name + ': no empty format');
+    }
+  }
+  const older = planApp(interventionsSpec(), [], { workspaces: [{ id: 10, name: 'Team', bases: [] }], features: {} });
+  assert.equal(older.result.status, 'ok', JSON.stringify(older.result));
+  assert.equal(byName(older.form, 'intervention_list').config.columnFormats, undefined, 'a C8Oforms before contract v91 gets no column format');
+  assert.equal(byName(older.form, 'intervention_breakdown').config.columnFormats, undefined);
+});
+// A list on a phone: one line per cell, the whole text on hover or focus.
+test('nocode-app-create: the lists keep one line per cell', () => {
+  const { form } = planApp(interventionsSpec(), ...noWorkspaceTables);
+  assert.equal(byName(form, 'intervention_list').config.gridTruncateText, true);
+  assert.equal(byName(form, 'intervention_recent').config.gridTruncateText, true);
+});
+// The detail reads as text: its fields read-only, without the grey of a disabled input.
+test('nocode-app-create: the detail reads as text', () => {
+  const { form } = planApp(interventionsSpec(), ...noWorkspaceTables);
+  assert.equal(byName(form, 'intervention_detail_client').config.style, 'st_readonly');
+  const readOnly = form.config.styles.find(style => style.id === 'st_readonly');
+  const state = clone(readOnly.componentBoxStyle.states.readOnly);
+  assert.deepEqual([state.backgroundColor, state.borderColor, state.opacity], ['transparent', 'transparent', '1']);
 });
 test('nocode-app-create: the month column of the dashboard is a formula of the new table', () => {
   const C8O = api(undefined, ['js/nocode_baserow.js', 'js/nocode_app_design.js', 'js/nocode_app.js']);
@@ -2137,7 +2202,7 @@ test('nocode-app-create: the KPI computed over the groups, whatever the shape of
 test('nocode-app-create: the KPI and the chart the agent gives replace the composed ones', () => {
   const given = planApp(interventionsSpec({ kpis: [{ label: 'Terminées', value: 'count', values: ['Terminée'], hint: 'ce mois-ci' }, 'max:Durée'], groupBy: 'Type', chart: 'bar' }), ...noWorkspaceTables);
   assert.equal(given.result.status, 'ok', JSON.stringify(given.result));
-  assert.deepEqual(given.validation.warnings.filter(w => w.code !== 'baserow_identity_pending_creation').map(w => w.code), []);
+  assert.deepEqual(given.validation.warnings.filter(w => !TOOL_CHECKED.includes(w.code)).map(w => w.code), []);
   const expression = byName(given.form, 'intervention_kpis').config.rowsExpression.str;
   const rows = clone(vm.runInNewContext(expression, { api: { rows: () => [{ Statut: 'Terminée', count: 2, max_Durée: 4 }, { Statut: 'En cours', count: 3, max_Durée: 6 }] } }));
   assert.deepEqual(rows.map(r => [r.Label, r.Value, r.Hint]), [['Terminées', '2', 'ce mois-ci'], ['Maximum · durée', '6', '']]);
@@ -2161,7 +2226,7 @@ test('nocode-app-create: a dashboard on an existing table without a choice colum
   const notes = { id: 61, name: 'Notes', columns: [{ name: 'Titre', type: 'text', primary: true }, { name: 'Texte', type: 'long_text' }, { name: 'Le', type: 'date' }] };
   const { result, form, validation } = planApp({ name: 'Carnet', entities: [{ name: 'note', feminine: true, table: 61, screens: { list: true, dashboard: true } }] }, [notes]);
   assert.equal(result.status, 'ok', JSON.stringify(result));
-  assert.deepEqual(validation.warnings.filter(w => w.code !== 'baserow_identity_pending_creation').map(w => w.code), []);
+  assert.deepEqual(validation.warnings.filter(w => !TOOL_CHECKED.includes(w.code)).map(w => w.code), []);
   const board = pageOf(form, 'Tableau de bord').pageTechName;
   assert.deepEqual(form.formulaire.filter(i => i.config.page === board && i.parentRef == null).map(i => i.name), ['header_tableau_de_bord', 'note_recent_title', 'note_recent', 'note_dashboard_actions']);
   assert.match(byName(form, 'note_recent_title').config.html, /Dernières notes/);

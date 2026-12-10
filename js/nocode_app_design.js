@@ -183,8 +183,8 @@ C8O.nocodeAppDesign = C8O.nocodeAppDesign || {};
   };
 
   var STYLE_NAMES = {
-    fr: { section: "Carte de section", dataView: "Carte de données", card: "Carte", panel: "Panneau", hero: "Bandeau d'accueil", toolbar: "Barre de recherche" },
-    en: { section: "Section card", dataView: "Data card", card: "Card", panel: "Panel", hero: "Home banner", toolbar: "Search bar" }
+    fr: { section: "Carte de section", dataView: "Carte de données", card: "Carte", panel: "Panneau", hero: "Bandeau d'accueil", toolbar: "Barre de recherche", readonly: "Valeur affichée" },
+    en: { section: "Section card", dataView: "Data card", card: "Card", panel: "Panel", hero: "Home banner", toolbar: "Search bar", readonly: "Value shown" }
   };
 
   // The named styles of the visible surfaces (sections, lists and charts, cards, the home banner, the search bar): the user
@@ -202,7 +202,9 @@ C8O.nocodeAppDesign = C8O.nocodeAppDesign || {};
       { id: "st_card", name: names.card, boxStyle: { margin: "8px", padding: (t.pad + 4) + "px", border: line, borderRadius: radius, backgroundColor: t.surface, boxShadow: "sm", states: { hover: { borderColor: t.softBorder, boxShadow: "md" } } } },
       { id: "st_panel", name: names.panel, boxStyle: { margin: "8px", padding: t.pad + "px", border: line, borderRadius: radius, backgroundColor: t.surface, boxShadow: "sm", screens: { phone: phone } } },
       { id: "st_hero", name: names.hero, boxStyle: { margin: "0 0 24px 0", padding: "32px", border: "0", borderRadius: radius, backgroundColor: t.brand, screens: { phone: { padding: "20px" } } } },
-      { id: "st_toolbar", name: names.toolbar, boxStyle: { margin: "0 0 16px 0", padding: "12px 12px 0 12px", border: line, borderRadius: radius, backgroundColor: t.surface } }
+      { id: "st_toolbar", name: names.toolbar, boxStyle: { margin: "0 0 16px 0", padding: "12px 12px 0 12px", border: line, borderRadius: radius, backgroundColor: t.surface } },
+      // a value shown, not entered: the field of a detail page reads as text, without the grey of a disabled input
+      { id: "st_readonly", name: names.readonly, componentBoxStyle: { states: { readOnly: { backgroundColor: "transparent", borderColor: "transparent", textColor: t.text, opacity: "1" } } } }
     ];
   };
 
@@ -266,6 +268,14 @@ C8O.nocodeAppDesign = C8O.nocodeAppDesign || {};
     return "<div style=\"" + row + "\"><div style=\"font-weight:600;color:" + t.text + "\">{{value: " + column + "}}</div>" +
       "<div style=\"font-size:1.6rem;line-height:1.1;font-weight:700;color:" + t.primary + "\">{{value: " + countKey + "}}</div></div>" +
       (hintKey ? "<div style=\"" + row + ";margin:8px 0 0 0;font-size:0.85rem;color:" + t.muted + "\"><div>" + escapeHtml(hintLabel || "") + "</div><div>{{value: " + hintKey + "}}</div></div>" : "");
+  };
+
+  // The empty state of a dashboard: a round badge, a title, one line saying when it fills in.
+  D.emptyHtml = function (t, title, text) {
+    return "<div style=\"text-align:center\">" +
+      "<div style=\"display:inline-flex;align-items:center;justify-content:center;width:56px;height:56px;border-radius:50%;background:" + t.soft + ";color:" + t.primary + ";font-size:26px;font-weight:700;margin:0 0 12px 0\">0</div>" +
+      "<p style=\"margin:0;font-size:1.1rem;font-weight:700;color:" + t.text + "\">" + escapeHtml(title) + "</p>" +
+      "<p style=\"margin:6px 0 0 0;color:" + t.muted + "\">" + escapeHtml(text) + "</p></div>";
   };
 
   // The look of the cards of a card list, from the theme.

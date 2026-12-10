@@ -1673,6 +1673,17 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   C8O.nocodeForms.unwrittenComponents = unwrittenComponents;
   C8O.nocodeForms.unwrittenSettings = unwrittenSettings;
 
+  // What the C8Oforms of the server writes beyond its first contracts, read from the contract it serves (never from its
+  // version number): columnFormats, the number format of a column of a grid or a card list (C8Oforms contract v91).
+  C8O.nocodeForms.servedFeatures = function (options) {
+    try {
+      var text = JSON.stringify(formsRun("contract", {}, options || {}));
+      return { columnFormats: text.indexOf("columnFormats") >= 0 };
+    } catch (_noContract) {
+      return {};
+    }
+  };
+
   C8O.nocodeForms.contract = function (options) {
     var opts = options || {};
     var forms = formsRun("contract", {}, opts);
