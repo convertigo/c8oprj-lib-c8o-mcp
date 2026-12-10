@@ -1,7 +1,7 @@
 accessibility: Private
 comment: |
   Generate a No Code form or data application from a request (Flash mode of the Tigo panel)
-  Called by lib_ConvertigoAssistant (AgentFlashForm), never listed to an agent. mistral-large-4 on the Convertigo LLM gateway, with the contract of the installed C8Oforms and the 3 closest validated examples of resources/nocode-form-generator, writes either the reduced form JSON (compiled and validated as nocode-form-compile and nocode-form-validate do, repaired up to twice from the exact errors, then saved as nocode-form-create does) or the business spec of nocode-app-create (base, tables and application in one call), or declines what Flash cannot do (kind clarify, app, tables or edit). Answers status created, draft, invalid, declined, error or running: past about 38 s it answers running with a jobId, and a call with that jobId alone (same token and userId) resumes the job. The gateway key is the user's (gatewayKeyHandle) when the server gives one per user, else the key of Tigo's built-in agent; it is never returned. The answer carries summary, attempts, durationMs and usage (tokens and gateway cost).
+  Called by lib_ConvertigoAssistant (AgentFlashForm), never listed to an agent. The model of the panel when Flash knows it (Mistral Large 4, DeepSeek V4.1 Flash; Large 4 when the gateway refuses it) on the Convertigo LLM gateway, with the contract of the installed C8Oforms and the 3 closest validated examples of resources/nocode-form-generator, writes either the reduced form JSON (compiled and validated as nocode-form-compile and nocode-form-validate do, repaired up to twice from the exact errors, then saved as nocode-form-create does) or the business spec of nocode-app-create (base, tables and application in one call), or declines what Flash cannot do (kind clarify, app, tables or edit). Answers status created, draft, invalid, declined, error or running: past about 38 s it answers running with a jobId, and a call with that jobId alone (same token and userId) resumes the job. The gateway key is the user's (gatewayKeyHandle) when the server gives one per user, else the key of Tigo's built-in agent; it is never returned. The answer carries summary, attempts, durationMs and usage (tokens and gateway cost).
 responseTimeout: 300
 ↓Run [steps.SimpleStep-1795101000101]: 
   expression: |
@@ -11,7 +11,7 @@ responseTimeout: 300
     include("js/nocode_form_generate.js");
     function textOf(value) { return (typeof value === "undefined" || value === null) ? "" : String(value); }
     result = C8O.nocodeFormGenerate.run({ jobId: textOf(jobId), request: textOf(request), tables: textOf(tables), language: textOf(language), mode: textOf(mode),
-      reasoning: textOf(reasoning), project: textOf(project), token: textOf(token), userId: textOf(userId), gatewayKeyHandle: textOf(gatewayKeyHandle) });'
+      model: textOf(model), reasoning: textOf(reasoning), project: textOf(project), token: textOf(token), userId: textOf(userId), gatewayKeyHandle: textOf(gatewayKeyHandle) });'
 ↓result [steps.JsonToXmlStep-1795101000102]: 
   jsonObject: 
     - xmlizable: 
@@ -38,9 +38,12 @@ responseTimeout: 300
   comment: create (default) saves the form or builds the application; draft only writes it (the reduced JSON or the spec), nothing is saved.
   description: create (default) saves the form or builds the application; draft only writes it (the reduced JSON or the spec), nothing is saved.
   value: create
+↓model [variables.RequestableVariable-1795101000116]: 
+  comment: The model of the Tigo panel - a gateway name (mistral/deepseek-v4-1-flash-1017) or the Agent Bridge alias (deepseek-v4-1-flash-1017). Flash writes with it when it knows it (Mistral Large 4, DeepSeek V4.1 Flash), else with its default model, and falls back to Mistral Large 4 when the gateway refuses or fails on it.
+  description: The model of the Tigo panel - a gateway name (mistral/deepseek-v4-1-flash-1017) or the Agent Bridge alias (deepseek-v4-1-flash-1017). Flash writes with it when it knows it (Mistral Large 4, DeepSeek V4.1 Flash), else with its default model, and falls back to Mistral Large 4 when the gateway refuses or fails on it.
 ↓reasoning [variables.RequestableVariable-1795101000113]: 
-  comment: Reasoning effort of the generation and its repairs - low, medium or high, the level of the Tigo panel; empty keeps the gateway default.
-  description: Reasoning effort of the generation and its repairs - low, medium or high, the level of the Tigo panel; empty keeps the gateway default.
+  comment: Reasoning effort of the generation and its repairs - the level of the Tigo panel (minimal to max), mapped to the levels the model takes (medium becomes high on DeepSeek V4.1 Flash); empty keeps the gateway default.
+  description: Reasoning effort of the generation and its repairs - the level of the Tigo panel (minimal to max), mapped to the levels the model takes (medium becomes high on DeepSeek V4.1 Flash); empty keeps the gateway default.
 ↓project [variables.RequestableVariable-1795101000108]: 
   comment: C8Oforms project name. Defaults to C8Oforms.
   description: C8Oforms project name. Defaults to C8Oforms.

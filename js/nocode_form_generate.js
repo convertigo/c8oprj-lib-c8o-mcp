@@ -52,7 +52,10 @@ if (typeof C8O.tigoServerGatewayKey !== "function") {
  *    prompt cache serves it; built once and kept under <agents>/nocode/form-generator/.
  *  - The 3 validated examples closest to the request (BM25 over the request text, the request's language first), from
  *    the bank of request -> reduced JSON pairs of resources/nocode-form-generator/bank.json.gz.
- *  - mistral/mistral-large-4 through the Convertigo LLM gateway, temperature 0, the reasoning effort of the panel.
+ *  - The model of the panel when Flash knows it (MODELS: Mistral Large 4, DeepSeek V4.1 Flash), else DEFAULT_MODEL, through
+ *    the Convertigo LLM gateway, temperature 0, the reasoning effort of the panel mapped to the levels that model takes.
+ *    A model the gateway refuses for this key (model_not_allowed, tier_not_allowed: a preview model, a user's own key
+ *    without it) or fails on gives way to FALLBACK_MODEL once, with the same messages (modelFallback in the answer).
  *  - Two routes: a form (compile + validate with the internals of nocode-form-compile / nocode-form-validate, up to 2
  *    repairs from the exact errors, then saved as nocode-form-create does), or a data application (the business spec of
  *    nocode-app-create, which builds the base, the tables and the application in one call). What Flash cannot do is
@@ -68,7 +71,23 @@ if (typeof C8O === "undefined") { var C8O = {}; }
 C8O.nocodeFormGenerate = C8O.nocodeFormGenerate || {};
 
 (function (api) {
-  var MODEL = "mistral/mistral-large-4";
+  // The models Flash writes with, by their gateway name, and the panel's effort mapped to the levels each one takes
+  // (the gateway refuses the others with HTTP 400 before any token is spent).
+  //  - Mistral Large 4: low, medium, high, max; it refuses none.
+  //  - DeepSeek V4.1 Flash (Mistral Public Preview, 0.30/0.007/1.20 USD per million tokens against 0.7/0.07/2.1): low,
+  //    high, max; medium is refused, so the panel's medium becomes high, as the Agent Bridge does for its turns.
+  // The levels the Agent Bridge probed on the gateway (gateway-models.json); a level a model lacks goes to the closest
+  // stronger one, as the Bridge does (xhigh becomes max).
+  // Measured on 10/12 on 12 held-out requests (~/dev/test-assistant/flash-deepseek/rapport.md).
+  var MODELS = {
+    "mistral/mistral-large-4": { label: "Mistral Large 4", efforts: { minimal: "low", low: "low", medium: "medium", high: "high", xhigh: "max", max: "max" } },
+    "mistral/deepseek-v4-1-flash-1017": { label: "DeepSeek V4.1 Flash", efforts: { minimal: "low", low: "low", medium: "high", high: "high", xhigh: "max", max: "max" } }
+  };
+  // DEFAULT_MODEL: when the panel names no model Flash knows (an older panel, another agent's model). FALLBACK_MODEL: the
+  // model every Convertigo gateway key reaches, when the gateway refuses or fails on the chosen one.
+  var DEFAULT_MODEL = "mistral/mistral-large-4";
+  var FALLBACK_MODEL = "mistral/mistral-large-4";
+  var MODEL = DEFAULT_MODEL;
   var GATEWAY_URL = "https://llm.convertigo.com/v1/chat/completions";
   var K = 3;
   var MAX_REPAIRS = 2;
@@ -79,7 +98,6 @@ C8O.nocodeFormGenerate = C8O.nocodeFormGenerate || {};
   var AUTH_RETRY_PAUSE_MS = 300;
   var EXPECTED_WARNINGS = { baserow_identity_pending_creation: true };
   var CONTRACT_SECTIONS = ["example", "reducedSample", "conditionFields", "pageFields", "baserowShorthand", "generationQuality"];
-  var REASONING = { minimal: "low", low: "low", medium: "medium", high: "high", xhigh: "high", max: "high" };
 
   var RULES = "Rules for your answer:\n" +
     "- Answer with ONE JSON object: the reduced form that nocode-form-compile accepts. No markdown fence, no comment, no prose.\n" +
@@ -122,6 +140,39 @@ C8O.nocodeFormGenerate = C8O.nocodeFormGenerate || {};
 
   function str(value) { return value == null ? "" : String(value).trim(); }
   function errorOf(e) { return str(e && e.message ? e.message : e); }
+
+  // ---- the model ----
+  // The panel names its model as the Agent Bridge shows it (deepseek-v4-1-flash-1017, mistral-large-4: the gateway name
+  // without its provider path) or by its gateway name. The gateway name of a model Flash knows, else "".
+  function aliasOf(name) {
+    var text = str(name).toLowerCase();
+    return text.substring(text.lastIndexOf("/") + 1).replace(/^zai-/, "");
+  }
+  function flashModel(name) {
+    var wanted = str(name);
+    if (!wanted.length) { return ""; }
+    if (MODELS[wanted]) { return wanted; }
+    var alias = aliasOf(wanted);
+    var names = Object.keys(MODELS);
+    for (var i = 0; i < names.length; i++) {
+      if (aliasOf(names[i]) === alias) { return names[i]; }
+    }
+    return "";
+  }
+  // The panel's effort (minimal ... max) as the model takes it; "" keeps the gateway default.
+  function effortFor(model, effort) {
+    var entry = MODELS[model] || MODELS[DEFAULT_MODEL];
+    return entry.efforts[str(effort).toLowerCase()] || "";
+  }
+  // A refusal of the model itself, not of the request: the key, its team or the provider's tier does not give access to
+  // it (403 tier_not_allowed of a preview model, key_model_access_denied, model_not_allowed), the gateway does not know it
+  // (404, invalid model), or the provider failed (5xx, a rate limit). Never a budget: the fallback would meet it too.
+  function modelRefusal(status, body) {
+    var text = str(body);
+    if (/budget/i.test(text)) { return false; }
+    return status === 403 || status === 404 || status === 429 || status >= 500 ||
+      /model_not_allowed|tier_not_allowed|key_model_access_denied|team_model_access_denied|not allowed to access model|not available in your subscription tier|invalid model|model not found|no deployments? available/i.test(text);
+  }
 
   // ---- the text of a request: the tokens of the bank (BM25, k1 1.2, b 0.75) ----
   // fold: lower case without accents (the host's NFKD); the bank was tokenised the same way when it was built.
@@ -279,6 +330,16 @@ C8O.nocodeFormGenerate = C8O.nocodeFormGenerate || {};
     var i = t.indexOf("{"), j = t.lastIndexOf("}");
     if (i < 0 || j < 0) { throw new Error("no JSON object in the answer"); }
     return JSON.parse(t.substring(i, j + 1));
+  }
+
+  // How an answer keeps the rule "ONE JSON object, no markdown fence, no prose": json (kept), fenced (in a ``` fence),
+  // wrapped (prose around the object) or none (no object). Counted per call (format in usage.perCall).
+  function answerFormat(text) {
+    var t = str(text);
+    if (t.indexOf("{") < 0 || t.lastIndexOf("}") < 0) { return "none"; }
+    if (t.charAt(0) === "{" && t.charAt(t.length - 1) === "}") { return "json"; }
+    if (t.indexOf("```") === 0) { return "fenced"; }
+    return "wrapped";
   }
 
   // { text, call } from the gateway's answer (OpenAI-compatible LiteLLM); the cost comes from x-litellm-response-cost.
@@ -460,14 +521,39 @@ C8O.nocodeFormGenerate = C8O.nocodeFormGenerate || {};
   }
 
   // ---- the job: resumable across calls ----
-  function chatBody(messages, reasoning) {
-    var body = { model: MODEL, messages: messages, temperature: 0, top_p: 1, max_tokens: MAX_TOKENS };
-    if (reasoning) { body.reasoning_effort = reasoning; }
+  function chatBody(job) {
+    var body = { model: job.model, messages: job.messages, temperature: 0, top_p: 1, max_tokens: MAX_TOKENS };
+    if (job.reasoning) { body.reasoning_effort = job.reasoning; }
     return body;
   }
 
   function send(job, host, key, stage) {
-    job.pending = { stage: stage, t0: host.now(), call: host.startChat(key, chatBody(job.messages, job.reasoning)) };
+    job.pending = { stage: stage, t0: host.now(), call: host.startChat(key, chatBody(job)) };
+  }
+
+  // The chosen model refused or failed: the same call again on FALLBACK_MODEL, once per job. true when sent.
+  function sendFallback(job, host, pending, raw) {
+    if (job.modelFallback || job.model === FALLBACK_MODEL || !modelRefusal(Number(raw.status), raw.body)) { return false; }
+    var credential = host.gatewayKey(job.keyParams);
+    if (credential.error) { return false; }
+    job.ledger.push({ stage: pending.stage, model: job.model, status: Number(raw.status), ms: host.now() - pending.t0, inputTokens: 0, cachedTokens: 0,
+      outputTokens: 0, reasoningTokens: 0, cost: 0, callId: str(raw.callId), finish: "refused" });
+    job.modelFallback = { from: job.model, to: FALLBACK_MODEL, reason: "HTTP " + raw.status + ": " + host.redact(gatewayMessage(raw.body)).substring(0, 240) };
+    job.model = FALLBACK_MODEL;
+    job.reasoning = effortFor(FALLBACK_MODEL, job.effort);
+    send(job, host, credential.key, pending.stage);
+    return true;
+  }
+
+  // The message of a gateway error body (LiteLLM: {"error": {"message", "type", "code"}}), else the body itself.
+  function gatewayMessage(body) {
+    try {
+      var data = JSON.parse(str(body));
+      var e = data && data.error;
+      if (e && typeof e === "object") { return [str(e.type || e.code), str(e.message)].filter(function (x) { return x.length; }).join(": "); }
+      if (e) { return str(e); }
+    } catch (_notJson) {}
+    return str(body);
   }
 
   // the next model call of the job, with the key resolved again (the Assistant may have renewed the user's key meanwhile);
@@ -497,19 +583,31 @@ C8O.nocodeFormGenerate = C8O.nocodeFormGenerate || {};
     out.promptId = job.prompt.id;
     out.examples = job.shots.map(function (x) { return x.id; });
     out.attempts = job.attempts;
+    out.model = job.model;
+    out.modelLabel = MODELS[job.model] ? MODELS[job.model].label : job.model;
+    if (job.requestedModel && job.requestedModel !== job.model) { out.requestedModel = job.requestedModel; }
+    if (job.modelFallback) { out.modelFallback = job.modelFallback; }
     out.reasoning = job.reasoning || "default";
     out.durationMs = host.now() - job.startedAt;
     if (job.appSummary) { out.summary = job.appSummary; } else if (job.best && job.best.reduced) { out.summary = formSummary(job.best.reduced); }
-    out.usage = { model: MODEL, keySource: job.keySource, requests: job.ledger.length, inputTokens: inTok, cachedTokens: cached, outputTokens: outTok,
+    out.usage = { model: job.model, keySource: job.keySource, requests: job.ledger.length, inputTokens: inTok, cachedTokens: cached, outputTokens: outTok,
       reasoningTokens: reasoningTok, cost: costKnown ? Math.round(cost * 1e6) / 1e6 : null, currency: "USD", costSource: "gateway",
-      perCall: job.ledger.map(function (c) { return { stage: c.stage, ms: c.ms, in: c.inputTokens, cached: c.cachedTokens, out: c.outputTokens, usd: c.cost }; }) };
+      perCall: job.ledger.map(function (c) {
+        var call = { stage: c.stage, model: c.model, ms: c.ms, in: c.inputTokens, cached: c.cachedTokens, out: c.outputTokens, usd: c.cost };
+        if (c.status) { call.status = c.status; }
+        if (c.format) { call.format = c.format; }
+        if (c.reasoningTokens) { call.reasoning = c.reasoningTokens; }
+        if (c.finish && c.finish !== "stop") { call.finish = c.finish; }
+        return call;
+      }) };
     job.done = out;
     job.messages = null;
     return out;
   }
 
   function running(job, host) {
-    return { status: "running", jobId: job.id, stage: job.pending ? job.pending.stage : job.stage, attempts: job.attempts, elapsedMs: host.now() - job.startedAt };
+    return { status: "running", jobId: job.id, stage: job.pending ? job.pending.stage : job.stage, attempts: job.attempts, elapsedMs: host.now() - job.startedAt,
+      model: job.model, modelLabel: MODELS[job.model] ? MODELS[job.model].label : job.model };
   }
 
   function complete(job, opts, host) {
@@ -550,7 +648,12 @@ C8O.nocodeFormGenerate = C8O.nocodeFormGenerate || {};
           host.cancelChat(pending.call);
           throw new Error("The LLM gateway did not answer within " + Math.round(CALL_TIMEOUT_MS / 1000) + " s.");
         }
+        if ((raw.status < 200 || raw.status >= 300) && sendFallback(job, host, pending, raw)) {
+          continue;
+        }
         answer = readAnswer(raw, pending, host);
+        answer.call.model = job.model;
+        answer.call.format = answerFormat(answer.text);
         job.ledger.push(answer.call);
       } catch (callError) {
         job.pending = null;
@@ -592,7 +695,9 @@ C8O.nocodeFormGenerate = C8O.nocodeFormGenerate || {};
   }
 
   // params: request, tables (the No Code database tables to use), language (fr|en, guessed when empty), mode (create,
-  // or draft to only write it), reasoning (low|medium|high, empty for the gateway default), project, token (the user's
+  // or draft to only write it), model (the panel's model: a gateway name or the Agent Bridge's alias; DEFAULT_MODEL when
+  // Flash does not know it), reasoning (the panel's effort, minimal to max, mapped per model; empty for the gateway
+  // default), project, token (the user's
   // No Code bearer), userId and gatewayKeyHandle (the user's gateway key, see javaHost().gatewayKey); or jobId alone,
   // with the same token and userId, to resume a generation that answered status running.
   api.run = function (params, host) {
@@ -639,19 +744,27 @@ C8O.nocodeFormGenerate = C8O.nocodeFormGenerate || {};
       messages.push({ role: "assistant", content: shots[s].assistant });
     }
     messages.push({ role: "user", content: user });
+    var requestedModel = str(params.model);
+    var model = flashModel(requestedModel) || DEFAULT_MODEL;
+    var effort = str(params.reasoning).toLowerCase();
     var newJob = { id: "gen-" + host.uuid(), caller: callerOf(params, host), keyParams: keyParams, keySource: credential.source, startedAt: host.now(),
       mode: str(params.mode).toLowerCase() === "draft" ? "draft" : "create", prompt: prompt, shots: shots, messages: messages, ledger: [], attempts: 1,
-      best: null, pending: null, done: null, stage: "generate", lang: lang, reasoning: REASONING[str(params.reasoning).toLowerCase()] || "" };
+      best: null, pending: null, done: null, stage: "generate", lang: lang, requestedModel: requestedModel, model: model, effort: effort,
+      reasoning: effortFor(model, effort), modelFallback: null };
     send(newJob, host, credential.key, "generate");
     jobs.put(newJob.id, newJob);
     return advance(newJob, opts, deadline, host);
   };
 
   api.MODEL = MODEL;
+  api.MODELS = MODELS;
+  api.DEFAULT_MODEL = DEFAULT_MODEL;
+  api.FALLBACK_MODEL = FALLBACK_MODEL;
   api.RULES = RULES;
   api.FLASH_RULES = FLASH_RULES;
   api.internals = { toks: toks, indexBank: indexBank, retrieve: retrieve, extractJson: extractJson, sanitizeSpec: sanitizeSpec, guessLanguage: guessLanguage,
-    formSummary: formSummary, tablesBlock: tablesBlock, userGatewayKey: userGatewayKey };
+    formSummary: formSummary, tablesBlock: tablesBlock, userGatewayKey: userGatewayKey,
+    flashModel: flashModel, effortFor: effortFor, modelRefusal: modelRefusal, answerFormat: answerFormat };
 
   // ---- the gateway key ----
   // The user's key behind the handle the Assistant keeps in the engine's server store (lib_ConvertigoAssistant
