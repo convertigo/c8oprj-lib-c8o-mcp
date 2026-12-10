@@ -1779,7 +1779,7 @@ test('nocode-form-get find lists every visible text holding a word, flow message
   const overrides = { C8O: {}, include() {} };
   vm.runInNewContext(fs.readFileSync(path.join(root, 'js/schema_overrides.js'), 'utf8'), overrides);
   const schema = clone(overrides.C8O.schemaOverrides.applyInput('tools_nocode_form_get', null, null));
-  assert.deepEqual(Object.keys(schema.properties).sort(), ['component', 'find', 'flow', 'id', 'outline', 'page', 'rev', 'token', 'warnings', 'whole']);
+  assert.deepEqual(Object.keys(schema.properties).sort(), ['component', 'find', 'flow', 'id', 'outline', 'page', 'rev', 'revisions', 'token', 'warnings', 'whole']);
   assert.match(nocodeSkillText(), /call `nocode-form-get` with `find`/);
 });
 // Skyjo (28/10, TigoAccess 5324f308): the slider Tour had min 1 and the prototype default 0. The editor no longer shows
