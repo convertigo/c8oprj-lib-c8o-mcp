@@ -931,13 +931,6 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
         galleryTemplate: { str: D.kpiTemplate(theme), html: true, type: "html" },
         cardsPerLine: n, cardsPerLineTablet: Math.min(n, 2), cardsPerLinePhoneL: Math.min(n, 2), cardsPerLinePhoneP: Math.min(n, 2)
       }));
-      // with the theme of C8Oforms the template is the key figure itself: the card draws nothing around it
-      if (theme.themed) {
-        var kpiConfig = fields[fields.length - 1].config;
-        kpiConfig.cardBorder = "none";
-        kpiConfig.cardShadow = "none";
-        kpiConfig.cardPadding = 0;
-      }
       notes.push(k + "_kpis: " + board.kpis.map(function (kpi) { return kpi.label + " (" + kpi.op + (kpi.column ? " " + kpi.column : "") + (kpi.values && kpi.values.length ? " of " + kpi.values.join("|") : "") + ")"; }).join(", "));
     }
     if (stateName) {
@@ -1019,6 +1012,11 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
         if (theme.themed) {
           // the styles of the product instead of the named styles of the surfaces and the colors of the buttons
           if (item.type === "button" && item.variant && item.style == null && D.buttonStyle(item.variant)) { item.style = D.buttonStyle(item.variant); }
+          // a card or a panel side by side with others keeps its gutter: the styles of the product have no margin
+          if ((item.style === "st_card" || item.style === "st_panel") && !(item.boxStyle && item.boxStyle.margin)) {
+            item.boxStyle = item.boxStyle || {};
+            item.boxStyle.margin = "8px";
+          }
           if (typeof item.style === "string") { item.style = D.styleId(theme, item.style); }
           if (item.config && typeof item.config.style === "string") { item.config.style = D.styleId(theme, item.config.style); }
           // the header of the page names what the section holds: no title over it (C8Oforms writes it with its own style)

@@ -273,10 +273,10 @@ C8O.nocodeAppDesign = C8O.nocodeAppDesign || {};
 
   // The HTML of a KPI card of a card list: its label, its figure, its hint line (columns Label, Value and Hint of the rows).
   D.kpiTemplate = function (t) {
-    // a key figure of the theme: the soft color of the primary tone with its bar on the left (the card draws nothing)
+    // the indicator tile of the product: the name, the figure, the line under it, in a card of the theme; blocks rather than
+    // paragraphs, whose margins in a card list go over those of the text classes (bench 10/12, C8Oforms 2.4.0-beta19)
     if (t.themed) {
-      return "<div class=\"c8o-note c8o-tone-primary\"><p class=\"c8o-eyebrow\">{{value: Label}}</p>" +
-        "<p class=\"c8o-figure\">{{value: Value}}</p><p class=\"c8o-muted\">{{value: Hint}}</p></div>";
+      return "<div class=\"c8o-eyebrow\">{{value: Label}}</div><div class=\"c8o-figure\">{{value: Value}}</div><div class=\"c8o-muted\">{{value: Hint}}</div>";
     }
     return "<div style=\"border-left:4px solid " + t.brand + ";padding:2px 0 2px 12px\">" +
       "<div style=\"font-size:12px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:" + t.muted + "\">{{value: Label}}</div>" +
@@ -291,7 +291,8 @@ C8O.nocodeAppDesign = C8O.nocodeAppDesign || {};
     if (t.themed) {
       var line = "display:flex;align-items:center;justify-content:space-between";
       return "<div style=\"" + line + "\"><span>{{value: " + column + "}}</span><span class=\"c8o-title\">{{value: " + countKey + "}}</span></div>" +
-        (hintKey ? "<div class=\"c8o-muted\" style=\"" + line + "\"><span>" + escapeHtml(hintLabel || "") + "</span><span>{{value: " + hintKey + "}}</span></div>" : "");
+        // one line of text that wraps as a sentence in a narrow card (bench 10/12: two flex items squeezed the value)
+        (hintKey ? "<div class=\"c8o-muted\">" + escapeHtml(hintLabel || "") + " <b>{{value: " + hintKey + "}}</b></div>" : "");
     }
     var row = "display:flex;align-items:center;justify-content:space-between;gap:8px";
     return "<div style=\"" + row + "\"><div style=\"font-weight:600;color:" + t.text + "\">{{value: " + column + "}}</div>" +

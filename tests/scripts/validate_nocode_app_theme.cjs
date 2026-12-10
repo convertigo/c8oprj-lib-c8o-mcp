@@ -156,14 +156,22 @@ themedTest('nocode-app-create: the dashboard on the theme: key figures, an empty
   const { form } = planApp(interventions('warm'));
   const byName = name => form.formulaire.find(item => item.name === name);
   const kpis = byName('intervention_kpis');
-  assert.match(kpis.config.galleryTemplate.str, /^<div class="c8o-note c8o-tone-primary"><p class="c8o-eyebrow">\{\{value: Label\}\}<\/p><p class="c8o-figure">\{\{value: Value\}\}<\/p>/);
-  assert.equal(kpis.config.cardBorder, 'none');
-  assert.equal(kpis.config.cardPadding, 0);
+  // the indicator tile of the product (bench 10/12: a c8o-note left white bands in its card)
+  // in blocks: the margins of the paragraphs of a card list go over those of the text classes (bench, 2.4.0-beta19)
+  assert.equal(kpis.config.galleryTemplate.str, '<div class="c8o-eyebrow">{{value: Label}}</div><div class="c8o-figure">{{value: Value}}</div><div class="c8o-muted">{{value: Hint}}</div>');
   assert.equal(kpis.config.cardBorderColor, undefined, 'the cards take the border of the theme');
+  // the panels and cards side by side keep a gutter (the styles of the product have no margin)
+  const rowItems = form.formulaire.filter(item => item.type === 'chart');
+  assert.ok(rowItems.length >= 2, 'two charts in a row');
+  assert.ok(rowItems.every(chart => chart.config.style === 'c8o:panel'));
+  for (const chart of rowItems) assert.equal(chart.config.boxStyle && chart.config.boxStyle.margin, '8px', chart.name);
   const empty = byName('intervention_board_empty');
   assert.equal(empty.config.style, 'c8o:panel');
   assert.match(byName('intervention_board_empty_text').config.html, /<p class="c8o-figure">0<\/p><h3 class="c8o-title">Aucune intervention pour l'instant<\/h3>/);
-  assert.match(byName('intervention_breakdown').config.galleryTemplate.str, /<span class="c8o-title">\{\{value: count\}\}<\/span>/);
+  const group = byName('intervention_breakdown').config.galleryTemplate.str;
+  assert.match(group, /<span class="c8o-title">\{\{value: count\}\}<\/span>/);
+  // the total of the group as one line that wraps in a narrow card (bench: two flex items squeezed the value on a phone)
+  assert.match(group, /<div class="c8o-muted">Durée <b>\{\{value: sum_Durée\}\}<\/b><\/div>$/);
 });
 
 test('nocode-app-create: a C8Oforms without the theme model keeps the colors and named styles of before', () => {
