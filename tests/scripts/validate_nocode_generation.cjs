@@ -1809,7 +1809,9 @@ function planApp(spec, tables = [TICKETS], options = {}) {
       return { status: 'ok', schema, actions: schema.tables.filter(t => t.id == null).map(t => ({ type: 'create_table', table: t.name })), created: {} };
     }
   });
-  if (options.features) C8O.nocodeForms.servedFeatures = () => options.features;
+  // the output of a C8Oforms without the theme model (contract before v95), whatever the export: the themed output has its
+  // own tests (validate_nocode_app_theme.cjs)
+  C8O.nocodeForms.servedFeatures = () => options.features || { columnFormats: true };
   let compiled = null;
   const compile = C8O.nocodeForms.compile;
   C8O.nocodeForms.compile = (reduced, o) => (compiled = compile(reduced, o));

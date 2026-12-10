@@ -549,6 +549,8 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
     if (!reduced.description) { delete reduced.description; }
     var D = design();
     var theme = app.theme;
+    // a C8Oforms that serves the theme of the application, the header of a page and the styles of the product
+    theme.themed = D.themed(features);
     // the main color, the page background, the thumbnail, the style sheet and the named styles of the theme
     var root = D.root(theme, app.language);
     Object.keys(root).forEach(function (key) { reduced[key] = root[key]; });
@@ -571,10 +573,19 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
       for (var n = 2; usedNames[name]; n++) { name = base + "_" + n; }
       return { type: "description", name: claim(name, "the head of a page"), description: D.pageHead(theme, app.name, title, subtitle), boxStyle: { margin: "0 0 20px 0", padding: "0", border: "0", backgroundColor: "transparent" } };
     }
+    // The header a page draws itself (C8Oforms contract v94): the name of the application over the title and its line.
+    function pageHeader(title, text, style, eyebrow) {
+      var out = { title: title };
+      if (eyebrow) { out.eyebrow = eyebrow; }
+      if (text) { out.text = text; }
+      out.style = style;
+      return out;
+    }
     function page(title, kind, header, fields, notes, extra) {
       if (usedPages[title.toLowerCase()]) { fail("", "two pages would be named " + title + ": give the screens a title"); }
       usedPages[title.toLowerCase()] = true;
-      var built = { name: title, iconName: PAGE_ICONS[kind], fields: [head(header.title, header.subtitle)].concat(fields) };
+      var built = theme.themed ? { name: title, iconName: PAGE_ICONS[kind], header: pageHeader(header.title, header.subtitle, "title", app.name), fields: fields } :
+        { name: title, iconName: PAGE_ICONS[kind], fields: [head(header.title, header.subtitle)].concat(fields) };
       Object.keys(extra || {}).forEach(function (key) { built[key] = extra[key]; });
       reduced.pages.push(built);
       outline.pages.push({ name: title, kind: kind, components: notes });
@@ -693,7 +704,7 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
         if (trimmed(list.sort).length) { source.sort = trimmed(list.sort); }
         fields.push(surface({ type: "grid", name: claim(listName, "the list"), returned_value: "row_selected", AutoSizeColumns: false, source: source, config: gridLook(listColumns, spec, features) }, "st_data", "0 0 16px 0"));
         notes.push(listName + ": " + spec.tableLabel + ", columns " + listColumns.join(", ") + (source.hidden.length ? " (hidden for the detail: " + source.hidden.join(", ") + ")" : "") + (source.sort ? ", sort " + source.sort : ""));
-        fields.push(flat({ type: "description", name: claim(k + "_empty", "the empty state"), description: "<p style=\"margin:0;color:" + app.theme.muted + "\">" + escapeHtml(t.empty(!!screens.form)) + "</p>" }));
+        fields.push(flat({ type: "description", name: claim(k + "_empty", "the empty state"), description: (app.theme.themed ? "<p class=\"c8o-muted\">" : "<p style=\"margin:0;color:" + app.theme.muted + "\">") + escapeHtml(t.empty(!!screens.form)) + "</p>" }));
         var listButtons = [];
         if (screens.form) { listButtons.push(button(claim(k + "_list_new", "a button"), titles.form, "add", "primary", flows.form)); }
         if (screens.detail) { listButtons.push(button(claim(k + "_list_detail", "a button"), t.openDetail, "document-text", screens.form ? "secondary" : "primary", flows.detail, { disabledIf: { field: listName, operator: "is_empty" } })); }
@@ -760,7 +771,9 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
       homeCards.forEach(function (card) { if (card.button.variant === "primary") { if (primary) { card.button.variant = "secondary"; } primary = true; } });
       reduced.flows.push({ id: "open_home", name: global.homeFlow, elements: [{ type: "push_page", targetPage: homeTitle }] });
       if (usedPages[homeTitle.toLowerCase()]) { fail("home.title", "the home page and another page are both named " + homeTitle); }
-      var homeFields = [{ type: "description", name: claim("home_hero", "the home banner"), description: D.heroHtml(theme, app.name, trimmed(app.home.subtitle) || app.description || global.homeSubtitle), style: "st_hero", boxStyle: { margin: "0 0 24px 0" } }];
+      var homeSubtitle = trimmed(app.home.subtitle) || app.description || global.homeSubtitle;
+      // the home banner: the header of the page in a banner of the theme, else a description on the brand color
+      var homeFields = theme.themed ? [] : [{ type: "description", name: claim("home_hero", "the home banner"), description: D.heroHtml(theme, app.name, homeSubtitle), style: "st_hero", boxStyle: { margin: "0 0 24px 0" } }];
       // rows of at most three cards on a computer, two on a tablet, one on a phone
       for (var r = 0; r < homeCards.length; r += 3) {
         var row = homeCards.slice(r, r + 3);
@@ -775,8 +788,10 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
               children: [{ type: "description", name: claim(card.name + "_text", "a home card"), description: D.cardHtml(theme, card.title, card.text), boxStyle: { margin: "0 0 16px 0", padding: "0", border: "0", backgroundColor: "transparent" } }, card.button] };
           }) });
       }
-      reduced.pages.unshift({ name: homeTitle, iconName: PAGE_ICONS.home, fields: homeFields });
-      outline.pages.unshift({ name: homeTitle, kind: "home", components: ["home_hero: " + app.name, "home_cards: " + homeCards.map(function (card) { return card.title + " (" + card.button.label + ")"; }).join(", ")] });
+      var homePage = { name: homeTitle, iconName: PAGE_ICONS.home, fields: homeFields };
+      if (theme.themed) { homePage.header = pageHeader(app.name, homeSubtitle, "c8o:banner"); }
+      reduced.pages.unshift(homePage);
+      outline.pages.unshift({ name: homeTitle, kind: "home", components: [(theme.themed ? "header: banner " : "home_hero: ") + app.name, "home_cards: " + homeCards.map(function (card) { return card.title + " (" + card.button.label + ")"; }).join(", ")] });
     }
     paintButtons(reduced.pages, D, theme);
     return { reduced: reduced, outline: outline };
@@ -916,6 +931,13 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
         galleryTemplate: { str: D.kpiTemplate(theme), html: true, type: "html" },
         cardsPerLine: n, cardsPerLineTablet: Math.min(n, 2), cardsPerLinePhoneL: Math.min(n, 2), cardsPerLinePhoneP: Math.min(n, 2)
       }));
+      // with the theme of C8Oforms the template is the key figure itself: the card draws nothing around it
+      if (theme.themed) {
+        var kpiConfig = fields[fields.length - 1].config;
+        kpiConfig.cardBorder = "none";
+        kpiConfig.cardShadow = "none";
+        kpiConfig.cardPadding = 0;
+      }
       notes.push(k + "_kpis: " + board.kpis.map(function (kpi) { return kpi.label + " (" + kpi.op + (kpi.column ? " " + kpi.column : "") + (kpi.values && kpi.values.length ? " of " + kpi.values.join("|") : "") + ")"; }).join(", "));
     }
     if (stateName) {
@@ -994,7 +1016,14 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
     function visit(list) {
       ensureArray(list).forEach(function (item) {
         if (!item || typeof item !== "object") { return; }
-        if (item.type === "button" && item.variant) {
+        if (theme.themed) {
+          // the styles of the product instead of the named styles of the surfaces and the colors of the buttons
+          if (item.type === "button" && item.variant && item.style == null && D.buttonStyle(item.variant)) { item.style = D.buttonStyle(item.variant); }
+          if (typeof item.style === "string") { item.style = D.styleId(theme, item.style); }
+          if (item.config && typeof item.config.style === "string") { item.config.style = D.styleId(theme, item.config.style); }
+          // the header of the page names what the section holds: no title over it (C8Oforms writes it with its own style)
+          if (item.type === "section") { delete item.title; }
+        } else if (item.type === "button" && item.variant) {
           var colors = D.button(theme, item.variant);
           Object.keys(colors).forEach(function (key) {
             if (key === "componentBoxStyle") { item.componentBoxStyle = item.componentBoxStyle || colors.componentBoxStyle; return; }

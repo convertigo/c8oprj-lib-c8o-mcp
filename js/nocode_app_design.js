@@ -100,6 +100,7 @@ C8O.nocodeAppDesign = C8O.nocodeAppDesign || {};
       if (given[key] == null || String(given[key]).trim() === "") { return; }
       if (!parseHex(given[key])) { fail("theme." + key, key + " is a color #RRGGBB or #RGB, not " + JSON.stringify(given[key])); }
       out[key === "primary" ? "brand" : key] = hex(parseHex(given[key]));
+      if (key === "background") { out.backgroundGiven = true; }
     });
     if (given.radius != null) {
       var radius = Number(given.radius);
@@ -140,6 +141,7 @@ C8O.nocodeAppDesign = C8O.nocodeAppDesign || {};
       radius: theme.radius,
       density: theme.density,
       bar: theme.bar,
+      backgroundGiven: theme.backgroundGiven === true,
       tones: TONES
     };
     t.pad = t.density === "compact" ? 12 : 16;
@@ -153,8 +155,15 @@ C8O.nocodeAppDesign = C8O.nocodeAppDesign || {};
 
   // ---- What the form writes ----------------------------------------------------------------------------------------
 
-  // The root of the reduced form: main color (the bar), page background, thumbnail, style sheet and named styles.
+  // The root of the reduced form: main color (the bar), page background, thumbnail, style sheet and named styles. With the
+  // theme of C8Oforms (D.themed): the theme of the application instead of the colors, the page background of its preset
+  // unless the spec gave one.
   D.root = function (t, lang) {
+    if (t.themed) {
+      var themedRoot = { thumbnailColor: t.brand, theme: D.appTheme(t), config: { styles: D.namedStyles(t, lang) } };
+      if (t.backgroundGiven) { themedRoot.backgroundColor = t.background; }
+      return themedRoot;
+    }
     var root = {
       backgroundColor: t.background,
       thumbnailColor: t.brand,
@@ -193,6 +202,10 @@ C8O.nocodeAppDesign = C8O.nocodeAppDesign || {};
   // holding st_role_* styles would give them to the components an edit adds.
   D.namedStyles = function (t, lang) {
     var names = STYLE_NAMES[lang] || STYLE_NAMES.en;
+    // with the theme of C8Oforms the surfaces take the styles of the product (D.styleId): only the value shown remains
+    if (t.themed) {
+      return [{ id: "st_readonly", name: names.readonly, componentBoxStyle: { states: { readOnly: { backgroundColor: "transparent", borderColor: "transparent", textColor: "theme:text", opacity: "1" } } } }];
+    }
     var radius = t.radius + "px";
     var line = "1px solid " + t.border;
     var phone = { padding: "12px" };
@@ -208,7 +221,8 @@ C8O.nocodeAppDesign = C8O.nocodeAppDesign || {};
     ];
   };
 
-  // The colors of a button of a variant: the variant's fill, the theme's colors.
+  // The colors of a button of a variant: the variant's fill, the theme's colors. With the theme of C8Oforms, the style of
+  // the product of the variant instead (D.buttonStyle).
   D.button = function (t, variant) {
     if (variant === "primary") { return { backgroundColor: t.primary, color: t.onPrimary }; }
     if (variant === "secondary") { return { backgroundColor: "transparent", color: t.primary, componentBoxStyle: { border: "1px solid " + t.primary } }; }
@@ -240,6 +254,10 @@ C8O.nocodeAppDesign = C8O.nocodeAppDesign || {};
   // A card of the home page: a badge with the initial, the title, one line saying what the page is for.
   D.cardHtml = function (t, title, text) {
     var initial = String(title).trim().charAt(0).toUpperCase();
+    if (t.themed) {
+      return "<h3 class=\"c8o-subtitle\"><span class=\"c8o-badge c8o-tone-primary\">" + escapeHtml(initial) + "</span> " + escapeHtml(title) + "</h3>" +
+        "<p class=\"c8o-muted\">" + escapeHtml(text) + "</p>";
+    }
     return "<div style=\"display:flex;align-items:center;gap:12px;margin:0 0 8px 0\">" +
       "<span style=\"display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:" + Math.max(8, t.radius) + "px;background:" + t.soft + ";color:" + t.primary + ";font-weight:700;font-size:18px\">" + escapeHtml(initial) + "</span>" +
       "<span style=\"font-size:1.1rem;font-weight:700;color:" + t.text + "\">" + escapeHtml(title) + "</span></div>" +
@@ -248,12 +266,18 @@ C8O.nocodeAppDesign = C8O.nocodeAppDesign || {};
 
   // A section title inside a page (the dashboard).
   D.sectionTitle = function (t, title, hint) {
+    if (t.themed) { return "<h3 class=\"c8o-title\">" + escapeHtml(title) + "</h3>" + (hint ? "<p class=\"c8o-muted\">" + escapeHtml(hint) + "</p>" : ""); }
     return "<h3 style=\"margin:0;font-size:1.05rem;font-weight:700;color:" + t.text + "\">" + escapeHtml(title) + "</h3>" +
       (hint ? "<p style=\"margin:2px 0 0 0;font-size:0.9rem;color:" + t.muted + "\">" + escapeHtml(hint) + "</p>" : "");
   };
 
   // The HTML of a KPI card of a card list: its label, its figure, its hint line (columns Label, Value and Hint of the rows).
   D.kpiTemplate = function (t) {
+    // a key figure of the theme: the soft color of the primary tone with its bar on the left (the card draws nothing)
+    if (t.themed) {
+      return "<div class=\"c8o-note c8o-tone-primary\"><p class=\"c8o-eyebrow\">{{value: Label}}</p>" +
+        "<p class=\"c8o-figure\">{{value: Value}}</p><p class=\"c8o-muted\">{{value: Hint}}</p></div>";
+    }
     return "<div style=\"border-left:4px solid " + t.brand + ";padding:2px 0 2px 12px\">" +
       "<div style=\"font-size:12px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:" + t.muted + "\">{{value: Label}}</div>" +
       "<div style=\"margin:6px 0 2px 0;font-size:1.9rem;line-height:1.1;font-weight:700;color:" + t.text + "\">{{value: Value}}</div>" +
@@ -264,6 +288,11 @@ C8O.nocodeAppDesign = C8O.nocodeAppDesign || {};
   // of a number under them. The viewer draws a choice as its colored pill and aligns a number on the right: each line is
   // a flex row that keeps them apart.
   D.groupTemplate = function (t, column, countKey, hintKey, hintLabel) {
+    if (t.themed) {
+      var line = "display:flex;align-items:center;justify-content:space-between";
+      return "<div style=\"" + line + "\"><span>{{value: " + column + "}}</span><span class=\"c8o-title\">{{value: " + countKey + "}}</span></div>" +
+        (hintKey ? "<div class=\"c8o-muted\" style=\"" + line + "\"><span>" + escapeHtml(hintLabel || "") + "</span><span>{{value: " + hintKey + "}}</span></div>" : "");
+    }
     var row = "display:flex;align-items:center;justify-content:space-between;gap:8px";
     return "<div style=\"" + row + "\"><div style=\"font-weight:600;color:" + t.text + "\">{{value: " + column + "}}</div>" +
       "<div style=\"font-size:1.6rem;line-height:1.1;font-weight:700;color:" + t.primary + "\">{{value: " + countKey + "}}</div></div>" +
@@ -272,6 +301,10 @@ C8O.nocodeAppDesign = C8O.nocodeAppDesign || {};
 
   // The empty state of a dashboard: a round badge, a title, one line saying when it fills in.
   D.emptyHtml = function (t, title, text) {
+    if (t.themed) {
+      return "<div style=\"text-align:center\"><p class=\"c8o-figure\">0</p><h3 class=\"c8o-title\">" + escapeHtml(title) + "</h3>" +
+        "<p class=\"c8o-muted\">" + escapeHtml(text) + "</p></div>";
+    }
     return "<div style=\"text-align:center\">" +
       "<div style=\"display:inline-flex;align-items:center;justify-content:center;width:56px;height:56px;border-radius:50%;background:" + t.soft + ";color:" + t.primary + ";font-size:26px;font-weight:700;margin:0 0 12px 0\">0</div>" +
       "<p style=\"margin:0;font-size:1.1rem;font-weight:700;color:" + t.text + "\">" + escapeHtml(title) + "</p>" +
@@ -280,8 +313,37 @@ C8O.nocodeAppDesign = C8O.nocodeAppDesign || {};
 
   // The look of the cards of a card list, from the theme.
   D.cardsLook = function (t) {
+    // the border, radius, shadow and accent of the cards are those of the theme of C8Oforms
+    if (t.themed) { return { cardGap: t.gap, cardPadding: t.pad + 2 }; }
     return { cardRadius: t.radius, cardBorderColor: t.border, cardBorderWidth: 1, cardShadow: "small", cardAccentColor: t.brand, cardGap: t.gap, cardPadding: t.pad + 2 };
   };
+
+  // ---- The theme of C8Oforms (contract v93 to v95) ------------------------------------------------------------------
+
+  // A C8Oforms that serves the theme of the application (rootFields.theme), the header a page draws (page.header) and the
+  // styles of the product (c8o:*, with the text classes of the theme) gets them instead of colors written by hand: the
+  // user then changes the whole look in Settings > Styles > Theme. features: C8O.nocodeForms.servedFeatures.
+  var THEMED_STYLES = ["c8o:banner", "c8o:panel", "c8o:section", "c8o:button", "c8o:button-outline", "c8o:button-subtle"];
+  D.themed = function (features) {
+    var f = features || {};
+    var styles = Array.isArray(f.productStyles) ? f.productStyles : [];
+    return f.theme === true && f.pageHeader === true && THEMED_STYLES.every(function (id) { return styles.indexOf(id) >= 0; });
+  };
+
+  // The preset of C8Oforms of the same character (its fonts, secondary and status colors, shadow), with the main color,
+  // the radius and the density of ours.
+  var APP_PRESETS = { clean: "classic", fresh: "emerald", warm: "coral", institutional: "navy", modern: "classic", dense: "slate" };
+  D.appTheme = function (t) {
+    var radius = t.radius <= 0 ? "none" : (t.radius <= 7 ? "sm" : (t.radius <= 14 ? "md" : "lg"));
+    return { preset: APP_PRESETS[t.preset] || "classic", color: t.brand, radius: radius, density: t.density === "compact" ? "compact" : "normal" };
+  };
+
+  // The style of the product of a surface of ours (a named style id), with the theme of C8Oforms.
+  var PRODUCT_OF = { st_section: "c8o:section", st_data: "c8o:panel", st_card: "c8o:panel", st_panel: "c8o:panel", st_toolbar: "c8o:panel", st_hero: "c8o:banner" };
+  D.styleId = function (t, id) { return t.themed && PRODUCT_OF[id] ? PRODUCT_OF[id] : id; };
+  // The style of the product of a button variant.
+  var BUTTON_STYLES = { primary: "c8o:button", secondary: "c8o:button-outline", ghost: "c8o:button-subtle" };
+  D.buttonStyle = function (variant) { return BUTTON_STYLES[variant] || null; };
 
   // ---- Tones of choice values --------------------------------------------------------------------------------------
 
