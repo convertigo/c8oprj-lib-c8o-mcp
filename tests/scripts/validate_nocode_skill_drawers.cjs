@@ -82,7 +82,10 @@ const DRAWER_BUDGET = 12000;
 // Then the theme, the text styles and the styles of the product of C8Oforms 2.4 (10/12, contract v99): the page header
 // drawn by the page, colors from the theme, text styles as classes, one style for repeated frames, the Baserow shapes in
 // baserowShorthand (readable-interface.md, native-design.md, workflow-new.md step 1, checks.md).
-const SKILL_TEXT_SHA256 = '8afd1fc21ac1e27cdf5071c7f843ff4d562331860e200caa44857ff7401a4195';
+// Then the agent's offers at the end of a turn (10/12): next-steps in the allowed list and its Next steps section; the
+// list of forbidden tools said in one sentence (the allowed list says the rest) and the switch "Confirmer avant de
+// modifier" placed in the Tigo panel, not next to the input bar (it moved to the + menu), to stay within the budget.
+const SKILL_TEXT_SHA256 = '420c0770fd0342ca1db8b0b1e36d9a25f9e244e147aa339dbfe4617b6fc2aea7';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

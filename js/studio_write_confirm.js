@@ -159,7 +159,9 @@ C8O.studioWriteConfirm = C8O.studioWriteConfirm || {};
     // the next page of an answer the agent already got (js/mcp_answer_pages.js)
     tools_answer_page: true,
     // answers the files of a skill for the agent to write in its own folder; writes nothing (js/skill_package.js)
-    tools_skill_install: true
+    tools_skill_install: true,
+    // echoes the agent's offers for the Tigo panel to show under its answer; writes nothing (js/next_steps.js)
+    tools_next_steps: true
   };
 
   // requestable-execute of these projects changes Tigo itself.

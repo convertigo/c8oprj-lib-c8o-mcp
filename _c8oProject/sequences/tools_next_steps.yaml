@@ -1,0 +1,29 @@
+accessibility: Private
+comment: |
+  Offer the next steps under your answer in the Tigo panel
+  Call it last in a turn whose answer offers to do more (delete the sample rows, add a page, publish), with those 1 to 3 offers: the Tigo panel shows them as buttons under your final answer, a click puts the prompt in the input bar and the user sends it when they choose. label: what the button shows, a few words; prompt: the whole request in the user's language, as the user would send it; target: what it acts on (publish, validate, database, sample-data, design, page:<name>, table:<name>), so the panel shows no suggestion of its own for the same thing. kind ui-action only for a screen of No Code Studio the user opens himself (target share, qr, templates or preview), its prompt saying where to click. Only steps the tools can do; no call when the answer offers nothing more. Writes nothing.
+↓Include [steps.SimpleStep-1830100000001]: 
+  expression: 'include("js/next_steps.js");'
+↓Run [steps.SimpleStep-1830100000002]: 
+  expression: 'var nextStepsResult = C8O.nextSteps.run({ steps: stepList }, { conversationId: conversationId });'
+↓result [steps.JsonToXmlStep-1830100000003]: 
+  jsonObject: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: JS
+        - →→: nextStepsResult
+  key: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: PLAIN
+        - →→: result
+↓stepList [variables.RequestableVariable-1830100000004]: 
+  comment: 'The argument steps (the router passes it here: a sequence variable named steps never reaches the sequence): 1 to 3 steps {label, prompt, kind, target}, kind prompt (default) or ui-action, target optional.'
+  description: 'The argument steps (the router passes it here: a sequence variable named steps never reaches the sequence): 1 to 3 steps {label, prompt, kind, target}, kind prompt (default) or ui-action, target optional.'
+  value: ''
+↓conversationId [variables.RequestableVariable-1830100000005]: 
+  comment: 'Set by the MCP router from the X-Convertigo-Conversation-Id header of the managed agent hosts.'
+  description: 'Set by the MCP router from the X-Convertigo-Conversation-Id header of the managed agent hosts.'
+  value: ''
