@@ -79,7 +79,10 @@ const DRAWER_BUDGET = 12000;
 // Then the measure of 09/12 on MCP 0.3.0-beta.77: drawers read by their path even when the sampled file list of the
 // harness omits them, the folder never listed (SKILL.md Drawers); no read-back or capture after nocode-app-create, a
 // declined capture not asked again in the conversation (workflow-new.md step 0, generation-quality.md, checks.md).
-const SKILL_TEXT_SHA256 = 'c8d4113e84ea09bf8f5e1baff094518117d1d00ff2cdb0b9da71c780c44f77b4';
+// Then the first agent turn on an application (10/12): an existing form is read by its outline (the turn context, or
+// nocode-form-get outline "app"), then by parts; the same revision read whole again in a conversation answers its
+// outline (SKILL.md tool order, workflow-existing.md step 4, the two bullets on reading merged to stay within budget).
+const SKILL_TEXT_SHA256 = '3ef765f4e072de6ebd0b3b2c991a0a6446b145338d820f347858e83ad2712f2d';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);
@@ -128,7 +131,7 @@ test('SKILL.md keeps the rules of every turn and says how to read a drawer befor
   assert.ok(head.indexOf('## Drawers') < head.indexOf('## Skill freshness'));
   for (const rule of [/next to this `SKILL\.md`, in the skill's base directory/, /also where no other file may be read/,
     /never guess what it says/, /one `nocode-app-create` call/, /`nocode-form-contract-get` once per conversation/,
-    /read with `nocode-form-get` before any proposal or change/, /after `nocode-form-list` when it is named without its id/]) {
+    /read by outline then by parts before any proposal or change/, /after `nocode-form-list` when it is named without its id/]) {
     assert.match(head, rule);
   }
   for (const rule of [/^- Skill guidance version: `[^`]+`\.$/m, /^- Expected MCP endpoint: `[^`]+`\.$/m, /^## Hard Tool Boundary$/m,

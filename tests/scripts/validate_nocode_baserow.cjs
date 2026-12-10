@@ -611,6 +611,58 @@ test('nocode-baserow-schema-apply refuses a primaryField that would be a second 
   assert.equal(fake.state.fields[30][0].name, 'Deal name');
 });
 
+// A store shared between requests, as context.server and its ConcurrentHashMap answer it.
+function fakeStore() {
+  const map = () => {
+    const m = new Map();
+    return { get: k => m.has(String(k)) ? m.get(String(k)) : null, put: (k, v) => m.set(String(k), v), putIfAbsent: (k, v) => { if (!m.has(String(k))) m.set(String(k), v); },
+      remove: k => m.delete(String(k)), size: () => m.size, keySet: () => ({ toArray: () => [...m.keys()] }), values: () => ({ toArray: () => [...m.values()] }) };
+  };
+  const server = map();
+  return { server: { get: server.get, set: server.put }, newMap: map };
+}
+
+test('nocode-form-get outline app: the tables, the data of each page and what each button does, in a few thousand characters', () => {
+  const h = appHarness();
+  earlierProjects(h, ['Nom du projet', 'Client', 'Statut', 'Budget'], 4);
+  const r = h.create({ ...projectsSpec(), entities: [{ ...projectsSpec().entities[0], screens: { list: { search: true, filters: ['Statut'] }, form: true, detail: true } }] });
+  assert.equal(r.status, 'ok', JSON.stringify(r));
+  h.sandbox.include('js/nocode_app_outline.js');
+  const read = plain(h.sandbox.C8O.nocodeForms.read(r.id, { outline: 'app' }, { token: 't' }));
+  assert.equal(read.status, 'ok', JSON.stringify(read));
+  const text = read.appOutline.join('\n');
+  assert.ok(text.length < 3000, text.length + ' characters:\n' + text);
+  assert.match(text, /^Application « Suivi de projets » \(id form-1, rev 2-x, fr\): 3 pages, \d+ flows, \d+ components/);
+  assert.match(text, /- Projets \(table 50, database « Suivi de projets », 4 rows\): Nom du projet\* text, Client text, Statut select \[En cours\|Terminé\], Budget/);
+  assert.match(text, /grid projet_list ← Projets \[Nom du projet, Client, Statut, Budget\] where Statut single_select_equal projet_filter_statut AND \(Nom du projet contains projet_search OR Client contains projet_search/);
+  assert.match(text, /projet_filter_statut select \(choices of Projets\.Statut\)/);
+  assert.match(text, /projet_detail_nom_du_projet ← projet_list\.Nom du projet/);
+  assert.match(text, /projet_save « Enregistrer »: add a row to Projets \{Nom du projet, Client, Statut, Budget\}, toast, refresh projet_list, reset page, → Projets/);
+  assert.match(text, /projet_list_detail « Voir le détail »: → Projet \(disabled while projet_list is empty\)/);
+});
+
+test('nocode-form-get: the same revision read whole again in a conversation answers its outline and how to read a part', () => {
+  const h = appHarness();
+  const r = h.create(projectsSpec());
+  h.sandbox.include('js/nocode_app_outline.js');
+  const outlines = h.sandbox.C8O.nocodeAppOutline;
+  const store = fakeStore();
+  outlines.store = () => store.server;
+  outlines.newMap = store.newMap;
+  const read = options => plain(h.sandbox.C8O.nocodeForms.read(r.id, {}, { token: 't', ...options }));
+  assert.ok(read({ conversationId: 'c1' }).form, 'the first read answers the form');
+  const again = read({ conversationId: 'c1' });
+  assert.equal(again.form, undefined);
+  assert.match(again.alreadyRead.message, /already read this form whole at this revision \(2-x, about 1 min ago\).*component, page or flow.*whole:true reads it whole again/);
+  assert.match(again.appOutline[0], /^Application « Suivi de projets »/);
+  assert.ok(JSON.stringify(again).length < 4000, JSON.stringify(again).length + ' characters');
+  assert.ok(read({ conversationId: 'c2' }).form, 'another conversation reads it whole');
+  assert.ok(read({}).form, 'a call outside a conversation reads it whole');
+  assert.ok(plain(h.sandbox.C8O.nocodeForms.read(r.id, { whole: true }, { token: 't', conversationId: 'c1' })).form, 'whole:true reads it whole again');
+  // a new revision is read whole
+  h.forms[r.id]._rev = '3-y';
+  assert.ok(read({ conversationId: 'c1' }).form);
+});
 
 test('nocode-app-create saves no form when Baserow refuses the schema, and says the retry is safe', () => {
   const h = appHarness({ refuseFields: true });
