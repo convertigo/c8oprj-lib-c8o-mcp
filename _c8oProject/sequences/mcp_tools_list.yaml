@@ -27,6 +27,7 @@ comment: Handles MCP tools/list calls
     include("js/edit_profile.js");
     include("js/gateway_tool_policy.js");
     include("js/user_key_server_policy.js");
+    include("js/next_steps.js");
     var Engine = Packages.com.twinsoft.convertigo.engine.Engine;
     var feedbackMode = String(C8O.reporting.resolveMode());
     var mcpAuthKind = typeof authKind === "undefined" || authKind === null ? "" : String(authKind);
@@ -103,6 +104,10 @@ comment: Handles MCP tools/list calls
             }
             // Tigo's feedback for a No Code Studio user: their own report tool, never a second one elsewhere.
             if (seqName == "tools_nocode_report_create" && mcpAuthKind !== "nocode") {
+              continue;
+            }
+            // The agent's offers under its answer: only a Tigo conversation has a panel to show them (js/next_steps.js).
+            if (seqName == "tools_next_steps" && !C8O.nextSteps.listed(context.httpServletRequest)) {
               continue;
             }
             // The edit profile of the conversation (js/edit_profile.js): yaml lists no tool that changes a project.

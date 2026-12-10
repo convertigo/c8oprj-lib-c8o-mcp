@@ -512,7 +512,7 @@ C8O.nocodeWriteConfirm = C8O.nocodeWriteConfirm || {};
       no_answer: "The user did not answer the confirmation card within 5 minutes: nothing was saved. Do not retry the change: tell the user in one sentence what you wanted to change and ask whether to do it.",
       turn_end: "The turn ended before the user answered the confirmation card: nothing was saved.",
       replaced: "A later call replaced this change on the confirmation card: nothing was saved by this call.",
-      cannot_ask: "The user asked to confirm every change, and this session cannot show them the confirmation card: nothing was saved. Tell the user, and that turning off \"Confirmer avant de modifier\" next to the input bar lets you make the change."
+      cannot_ask: "The user asked to confirm every change, and this session cannot show them the confirmation card: nothing was saved. Tell the user, and that turning off \"Confirmer avant de modifier\" in the Tigo panel lets you make the change."
     };
     return { status: "refused", saved: false, reason: reason, tool: tool, message: messages[reason] || messages.no_answer };
   }

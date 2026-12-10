@@ -601,6 +601,9 @@ var ARGUMENT_ALIASES = {
   // a path the agent saw keeps only its file name (js/attachment_read.js)
   tools_nocode_attachment_read: { file: "name", fileName: "name", filename: "name", file_name: "name", attachment: "name", attachmentName: "name", path: "name", sheetName: "sheet", sheet_name: "sheet", tab: "sheet", nextOffset: "offset", next_offset: "offset", start: "offset", cursor: "offset", rows: "limit", size: "limit", pageSize: "limit", page_size: "limit", maxRows: "limit" },
   tools_attachment_read: { file: "name", fileName: "name", filename: "name", file_name: "name", attachment: "name", attachmentName: "name", path: "name", sheetName: "sheet", sheet_name: "sheet", tab: "sheet", nextOffset: "offset", next_offset: "offset", start: "offset", cursor: "offset", rows: "limit", size: "limit", pageSize: "limit", page_size: "limit", maxRows: "limit" },
+  // the agent's offers (js/next_steps.js): its argument steps, and the names agents give it, reach the variable stepList (an
+  // engine drops a sequence variable named steps: the call ran without it, measured on an 8.5 engine 10/12)
+  tools_next_steps: { steps: "stepList", nextSteps: "stepList", next_steps: "stepList", items: "stepList", suggestions: "stepList", offers: "stepList", followUps: "stepList" },
   // Its answer gives nextCursor and says to browse with cursor, which the sequence reads as _nextCursor: an agent that
   // passed cursor got the first page again.
   tools_marketplace_list: { cursor: "_nextCursor", nextCursor: "_nextCursor", query: "search", q: "search" },
@@ -1159,6 +1162,10 @@ if (methodName === "initialize") {
       }
       // The capture is requested in the conversation of the call only, never in one the model names.
       if (targetSequence === "tools_nocode_form_preview_capture") {
+        callVariables.conversationId = managedConversationId;
+      }
+      // next-steps tells whether a Tigo panel shows the steps: the conversation of the call, never one the model names.
+      if (targetSequence === "tools_next_steps") {
         callVariables.conversationId = managedConversationId;
       }
       // skill-install answers the skills of the caller's kind (js/skill_package.js): the kind of its token, never an argument.

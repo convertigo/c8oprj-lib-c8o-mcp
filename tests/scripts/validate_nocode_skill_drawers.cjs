@@ -79,7 +79,10 @@ const DRAWER_BUDGET = 12000;
 // Then the measure of 09/12 on MCP 0.3.0-beta.77: drawers read by their path even when the sampled file list of the
 // harness omits them, the folder never listed (SKILL.md Drawers); no read-back or capture after nocode-app-create, a
 // declined capture not asked again in the conversation (workflow-new.md step 0, generation-quality.md, checks.md).
-const SKILL_TEXT_SHA256 = 'c8d4113e84ea09bf8f5e1baff094518117d1d00ff2cdb0b9da71c780c44f77b4';
+// Then the agent's offers at the end of a turn (10/12): next-steps in the allowed list and its Next steps section; the
+// list of forbidden tools said in one sentence (the allowed list says the rest) and the switch "Confirmer avant de
+// modifier" placed in the Tigo panel, not next to the input bar (it moved to the + menu), to stay within the budget.
+const SKILL_TEXT_SHA256 = 'e2050f03b73779a7c324673570a6f6b85d9ccb93ab02da9325d2224fd02fe1bd';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

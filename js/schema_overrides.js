@@ -2177,6 +2177,49 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     return openObjectSchema({ partialAnswer: partialAnswerSchema(true) });
   }
 
+  // next-steps (js/next_steps.js): the agent's offers at the end of a turn, shown under its answer in the Tigo panel.
+  function nextStepsInputSchema() {
+    return {
+      type: "object",
+      properties: {
+        steps: {
+          type: "array",
+          minItems: 1,
+          maxItems: 3,
+          description: "1 to 3 offers your answer makes, the most useful first.",
+          items: {
+            type: "object",
+            properties: {
+              label: { type: "string", maxLength: 60, description: "What the button shows: a few words in the user's language (Supprimer les données d'exemple)." },
+              prompt: { type: "string", maxLength: 350, description: "The whole request a click puts in the input bar, in the user's language, as the user would send it." },
+              kind: { type: "string", enum: ["prompt", "ui-action"], default: "prompt", description: "prompt, or ui-action for a screen of No Code Studio the user opens himself: its prompt says where to click." },
+              target: { type: "string", maxLength: 40, description: "What it acts on: publish, validate, database, sample-data, design, page:<name>, table:<name>; for ui-action share, qr, templates or preview." }
+            },
+            required: ["label", "prompt"],
+            additionalProperties: false
+          }
+        }
+      },
+      required: ["steps"],
+      additionalProperties: false
+    };
+  }
+
+  function nextStepsOutputSchema() {
+    return openObjectSchema({
+      status: { type: "string", description: "ok, or error with error {code, message}." },
+      steps: {
+        type: "array",
+        description: "The steps kept, cleaned: what the panel shows.",
+        items: openObjectSchema({ label: { type: "string" }, prompt: { type: "string" }, kind: { type: "string" }, target: { type: "string" } })
+      },
+      shown: { type: "boolean", description: "true when a Tigo panel shows them; false: say them in your answer." },
+      dropped: { type: "array", items: openObjectSchema({ index: { type: "integer" }, label: { type: "string" }, reason: { type: "string" }, why: { type: "string" } }) },
+      next: { type: "string" },
+      error: openObjectSchema({ code: { type: "string" }, message: { type: "string" } })
+    });
+  }
+
   // skill-install (js/skill_package.js): the skill of a client that has none or an out-of-date one.
   function skillInstallInputSchema() {
     return {
@@ -3536,6 +3579,9 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     if (seq === "tools_answer_page") {
       return answerPageInputSchema();
     }
+    if (seq === "tools_next_steps") {
+      return nextStepsInputSchema();
+    }
     if (seq === "tools_skill_install") {
       return skillInstallInputSchema();
     }
@@ -3961,6 +4007,9 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     }
     if (seq === "tools_answer_page") {
       return answerPageOutputSchema();
+    }
+    if (seq === "tools_next_steps") {
+      return nextStepsOutputSchema();
     }
     if (seq === "tools_skill_install") {
       return skillInstallOutputSchema();

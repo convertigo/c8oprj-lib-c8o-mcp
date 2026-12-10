@@ -214,6 +214,7 @@ C8O.setupVibe = C8O.setupVibe || {};
       "Convertigo_project-reload",
       "Convertigo_log-view",
       "Convertigo_answer-page",
+      "Convertigo_next-steps",
       "Convertigo_image-describe",
       "Convertigo_attachment-read",
       "Convertigo_browser-verify",

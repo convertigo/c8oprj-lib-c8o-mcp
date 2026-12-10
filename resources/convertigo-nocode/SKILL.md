@@ -67,6 +67,7 @@ Allowed Convertigo MCP tools:
 - `nocode-report-create`, only when it is listed (see Feedback to Convertigo)
 - `answer-page`, for the next pages of a long answer (see Long answers)
 - `skill-install`, for this skill (see Skill freshness)
+- `next-steps`, the last call of a turn that offers more, when it is listed (see Next steps)
 - the `nocode-workflow-*` tools (list, get, create, update, form-create, publish), only when listed
 
 > Drawer `forms-list.md` — Finding the user's forms: read it when a form is named without its id, or the user asks which or how many forms they have.
@@ -85,6 +86,10 @@ After a write, tell the user what changed with the names No Code Studio shows th
 
 An answer's `uiLabels` gives the Studio's menus and buttons in each language: name them in the user's, never in English.
 
+## Next steps
+
+When your answer offers to do more (delete the sample rows, add a page, publish), call `next-steps` with those 1 to 3 offers as your last tool call, before your final answer: `label` a few words, `prompt` the whole request in the user's language, `target` what it acts on. The Tigo panel shows them as buttons under your answer; the user sends one if they choose. Only what the allowed tools can do; no call when you offer nothing.
+
 ## Publishing
 
 Publishing makes a form available to its respondents, so `nocode-form-publish` runs only on the user's explicit request.
@@ -97,12 +102,12 @@ Publishing makes a form available to its respondents, so `nocode-form-publish` r
 
 ## Changes the user confirms
 
-The user can ask Tigo to confirm every change: the switch "Confirmer avant de modifier" next to the input bar, the Tigo settings or `/confirmer`. While it is on, each write (`nocode-form-create`, `nocode-form-edit`, `nocode-form-update`, `nocode-form-publish`, `nocode-app-create`, `nocode-baserow-schema-apply` in apply mode) waits for the user's answer on a card of the Tigo panel that shows what the call changes. Reads, validate, preview capture and named versions never wait; a group created or filled always does, switch on or off.
+The user can ask Tigo to confirm every change: the switch "Confirmer avant de modifier" of the Tigo panel, the Tigo settings or `/confirmer`. While it is on, each write (`nocode-form-create`, `nocode-form-edit`, `nocode-form-update`, `nocode-form-publish`, `nocode-app-create`, `nocode-baserow-schema-apply` in apply mode) waits for the user's answer on a card of the Tigo panel that shows what the call changes. Reads, validate, preview capture and named versions never wait; a group created or filled always does, switch on or off.
 
 - Call the write as usual: the card asks the user, so do not ask the same question in chat first. Group the operations of one change in one call, so the user answers one card.
 - `awaiting_confirmation`: the user has not answered yet. Call the same tool again with exactly the same arguments, and do nothing else meanwhile.
 - `refused` with `reason: "user"`: nothing was saved. Do not retry the change or a variant of it; ask the user in one sentence what they want instead. `no_answer`: say in one sentence what you wanted to change and ask whether to do it. `cannot_ask`: tell the user that this session cannot show the card and that turning the switch off lets you write.
-- When the user asks you not to change anything without their agreement ("ne modifie rien sans mon accord", "ask me before you change anything") and the message does not say that change confirmation is on, tell them in one sentence that "Confirmer avant de modifier", next to the input bar, makes every change wait for their click. Until they turn it on, describe each change and wait for their explicit yes before calling a write tool.
+- When the user asks you not to change anything without their agreement ("ne modifie rien sans mon accord", "ask me before you change anything") and the message does not say that change confirmation is on, tell them in one sentence that "Confirmer avant de modifier", in the Tigo panel, makes every change wait for their click. Until they turn it on, describe each change and wait for their explicit yes before calling a write tool.
 
 > Drawer `checks.md` — Reading Baserow rows and Preview capture: read it before checking saved rows, a computed value or how a page renders.
 
@@ -116,18 +121,9 @@ When the MCP lists `nocode-report-create`, the user agreed to send Tigo's fricti
 
 Telling the user about the limitation does not replace the report: do both. Say what you expected, what happened and how you got past it. Never report your own mistakes or a refusal you fixed at once. Describe the product problem only: never name the user's forms, pages, fields, Baserow workspaces, databases or tables, and never copy their data, emails or credentials. The user reviews the report before it is sent, unless they chose automatic sending.
 
-NoCode bearer tokens cannot access `log-view`, even if older instructions or a broader catalog mention it. Use diagnostics returned by the allowed tools. If those are insufficient, report the failure and ask an administrator to inspect server logs through their authorized administration interface; do not bypass the restriction or request broader credentials.
+A No Code token has no `log-view`: use the diagnostics of the allowed tools, else report the failure and ask an administrator to read the server logs; never bypass the restriction or ask for broader credentials.
 
-Forbidden Convertigo MCP tools include, but are not limited to:
-
-- Server log access through `log-view`
-- Low-code database object tools such as `databaseobject-*`
-- Sequence, transaction, connector, page, shared component, or source-object mutation tools
-- CRUD and low-code generator tools such as `upsert-crud`, `crud-status`, `crud-proof`, `ngx-page-create`, and `ngx-theme-apply`
-- Project administration or file tools such as `project-js-get`, `project-js-set`, `project-save`, `project-reload`, `project-delete`, and `marketplace-import`
-- Mobile builder tools such as `mobile-builder-open`
-- Batch wrappers such as `batch-call` when they would call anything outside the allowed list
-- Local shell, filesystem, npm, frontend build, or generated artifact edits for Convertigo project repair
+Forbidden Convertigo MCP tools include `log-view`, `databaseobject-*`, sequence, transaction, connector, page and shared component tools, `upsert-crud`, `crud-*`, `ngx-*`, `project-*`, `marketplace-import`, `mobile-builder-*` and `batch-call` around any of them; so are local shell, filesystem, npm, build or generated file edits of a Convertigo project.
 
 If the requested change cannot be completed with the allowed tools, stop and say exactly which no-code limitation blocks it. Offer the closest no-code-safe alternative if one exists. When `nocode-report-create` is listed, also file that limitation (see Feedback to Convertigo).
 
