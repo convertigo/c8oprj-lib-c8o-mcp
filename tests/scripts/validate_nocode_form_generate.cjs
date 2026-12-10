@@ -126,15 +126,16 @@ test('a questionnaire is written, checked and saved in one model call', () => {
   assert.equal(out.usage.cost, 0.0025);
   assert.equal(out.usage.keySource, 'server');
   assert.equal(out.usage.cachedTokens, 7168);
-  assert.equal(out.reasoning, 'medium');
+  assert.equal(out.reasoning, 'high');
+  assert.equal(out.model, 'mistral/deepseek-v4-1-flash-1017');
   assert.equal(calls.create.length, 1);
   assert.deepEqual(plain(calls.create[0].options), { project: 'C8Oforms', token: 'tok-A' });
 
   const body = h.chats[0].body;
-  assert.equal(body.model, 'mistral/mistral-large-4');
+  assert.equal(body.model, 'mistral/deepseek-v4-1-flash-1017', 'no model from the panel: the default model');
+  assert.equal(body.reasoning_effort, 'high', 'medium is high on DeepSeek V4.1 Flash');
   assert.equal(body.temperature, 0);
   assert.equal(body.top_p, 1);
-  assert.equal(body.reasoning_effort, 'medium');
   const system = body.messages[0].content;
   assert.ok(system.startsWith('You are the expert author of C8Oforms No Code forms.'));
   assert.ok(system.includes('CONTRACT 2026-11-19.test'));

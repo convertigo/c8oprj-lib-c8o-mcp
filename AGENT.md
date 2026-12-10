@@ -222,7 +222,7 @@ Tests: `node --test tests/scripts/validate_conversation_model.cjs` (Bridge: `tes
 ## The model of the Flash generator (contract with lib_ConvertigoAssistant)
 
 `js/nocode_form_generate.js` (sequence `nocode_form_generate`, the Flash mode of the No Code panel) writes with the
-model of the panel when it is one of `MODELS`, else with `DEFAULT_MODEL`. Measured on 10/12 on 12 held-out requests
+model of the panel when it is one of `MODELS`, else with `DEFAULT_MODEL` (DeepSeek V4.1 Flash). Measured on 10/12 on 12 held-out requests
 (forms, data applications, declines; report `~/dev/test-assistant/flash-deepseek/rapport.md`): DeepSeek V4.1 Flash and
 Mistral Large 4 both wrote valid results with the right route every time, DeepSeek two to three times faster and cheaper.
 - `AgentFlashForm` passes the panel's model (`model`: the Agent Bridge alias such as `deepseek-v4-1-flash-1017`, or a

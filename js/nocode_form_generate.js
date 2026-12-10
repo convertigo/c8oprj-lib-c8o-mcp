@@ -83,9 +83,11 @@ C8O.nocodeFormGenerate = C8O.nocodeFormGenerate || {};
     "mistral/mistral-large-4": { label: "Mistral Large 4", efforts: { minimal: "low", low: "low", medium: "medium", high: "high", xhigh: "max", max: "max" } },
     "mistral/deepseek-v4-1-flash-1017": { label: "DeepSeek V4.1 Flash", efforts: { minimal: "low", low: "low", medium: "high", high: "high", xhigh: "max", max: "max" } }
   };
-  // DEFAULT_MODEL: when the panel names no model Flash knows (an older panel, another agent's model). FALLBACK_MODEL: the
-  // model every Convertigo gateway key reaches, when the gateway refuses or fails on the chosen one.
-  var DEFAULT_MODEL = "mistral/mistral-large-4";
+  // DEFAULT_MODEL: when the panel names no model Flash knows (an older panel, another agent's model): DeepSeek V4.1 Flash,
+  // which wrote as well as Large 4 on the held-out set, closer to the request, in less than half the time and the price.
+  // FALLBACK_MODEL: the model every Convertigo gateway key reaches, when the gateway refuses or fails on the chosen one
+  // (a key or a tier without the preview model).
+  var DEFAULT_MODEL = "mistral/deepseek-v4-1-flash-1017";
   var FALLBACK_MODEL = "mistral/mistral-large-4";
   var MODEL = DEFAULT_MODEL;
   var GATEWAY_URL = "https://llm.convertigo.com/v1/chat/completions";
