@@ -1008,7 +1008,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
       description: "{ column, operator, value }, or { all: [...] } / { any: [...] } holding conditions and groups.",
       properties: {
         column: { type: "string", description: "Field name of the table." },
-        operator: { type: "string", description: "Baserow filter type: contains, contains_not, equal, not_equal, empty, not_empty, higher_than, lower_than, date_equal, date_before, date_after, single_select_equal, single_select_is_any_of, boolean, link_row_has, multiple_select_has... (quickReference.baserow.operators)." },
+        operator: { type: "string", description: "Baserow filter type: contains, contains_not, equal, not_equal, empty, not_empty, higher_than, lower_than, date_equal, date_before, date_after, single_select_equal, single_select_is_any_of, boolean, link_row_has, multiple_select_has... (baserowShorthand.operators)." },
         value: { description: "A literal: a text, a number, a boolean, or a list for single_select_is_any_of. A select is compared by its label, a link by the id of the linked row (link_row_has) or its text (contains)." },
         all: { type: "array", items: { type: "object" }, description: "Every condition or group holds (AND)." },
         any: { type: "array", items: { type: "object" }, description: "At least one condition or group holds (OR)." }
@@ -1385,7 +1385,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         sections: {
           type: "array",
           items: { type: "string" },
-          description: "Without it the contract answers quickReference, a compact reference of the reduced JSON (Baserow sources and saves included), and sectionIndex, what each section holds. With it, only the sections named, so name quickReference too, in one call: [\"quickReference\"] for a form or a questionnaire, [\"quickReference\",\"generationQuality\"] for an application, [\"quickReference\",\"editTool\"] for a change; add [\"styles\"], [\"componentAuthoring\"], [\"flowAuthoring\"] or [\"dynamicReferences\"] only for what the core does not show. A large section comes in parts (section.part, listed in sectionIndex). One answer stays under 12,500 characters: what does not fit comes back in remaining, ask all of it in the next call."
+          description: "Without it the contract answers quickReference, a compact reference of the reduced JSON (with its Baserow sources and saves, or, from C8Oforms 2.4, a pointer to the section baserowShorthand that holds them), and sectionIndex, what each section holds. With it, only the sections named, so name quickReference too, in one call: [\"quickReference\"] for a form or a questionnaire, [\"quickReference\",\"generationQuality\"] for an application, [\"quickReference\",\"editTool\"] for a change; add [\"baserowShorthand\"] for no-code database data when quickReference.baserow points to it, [\"styles\"], [\"componentAuthoring\"], [\"flowAuthoring\"] or [\"dynamicReferences\"] only for what the core does not show. A large section comes in parts (section.part, listed in sectionIndex). One answer stays under 12,500 characters: what does not fit comes back in remaining, ask all of it in the next call."
         }
       },
       additionalProperties: false

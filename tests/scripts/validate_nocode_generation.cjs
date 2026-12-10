@@ -1074,9 +1074,15 @@ test('Baserow data needs no native contract section', () => {
   // the shorthand is the whole filter syntax; a pointer to the rules of one key (baserowSources.filter.userValue, the
   // connected user, contract v35) is no send to the native section
   assert.doesNotMatch(shorthand.filter.replace(/baserowSources\.filter\.userValue/g, ''), /baserowSources/);
-  const quick = api().contract({}).quickReference.baserow.operators.match(/\b[a-z]+(?:_[a-z]+)+\b|\b(?:contains|equal|empty|boolean)\b/g);
-  assert.ok(quick.length >= 15);
-  assert.deepEqual(quick.filter(op => !all.includes(op)), []);
+  // from C8Oforms contract v99 the core points to baserowShorthand instead of quoting its shapes
+  const quickBaserow = api().contract({}).quickReference.baserow;
+  if (typeof quickBaserow === 'string') {
+    assert.match(quickBaserow, /baserowShorthand/);
+  } else {
+    const quick = quickBaserow.operators.match(/\b[a-z]+(?:_[a-z]+)+\b|\b(?:contains|equal|empty|boolean)\b/g);
+    assert.ok(quick.length >= 15);
+    assert.deepEqual(quick.filter(op => !all.includes(op)), []);
+  }
   const skill = nocodeSkillText();
   const step1 = skill.split('\n').find(line => line.startsWith('1. Read the no-code contract'));
   // since the contract in one call (19/11): the core it names holds the Baserow sources and saves

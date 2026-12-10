@@ -3074,7 +3074,7 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
     return list.filter(function (name) { return name != null && (typeof name === "object" || trimmed(name).length); });
   }
 
-  // The reduced filter of the contract (quickReference.baserow.filter), { column, operator, value } and { all: [...] } /
+  // The reduced filter of the contract (baserowShorthand.filter), { column, operator, value } and { all: [...] } /
   // { any: [...] } nested, as the filter expression of TableGetDataNative: { mode, filters: [{ field, op, value }] }.
   // Here a filter compares literal values: { field } reads a component of a form at runtime.
   function rowsFilterExpression(spec, resolveField) {
@@ -3107,7 +3107,7 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
         throw rowsRequestError("invalid_filter", what + ": a condition is { column, operator, value }.");
       }
       if (!/^[a-z_]+$/.test(operator)) {
-        throw rowsRequestError("invalid_filter", what + ": operator " + operator + " is not a Baserow filter type (contains, equal, higher_than, single_select_equal, boolean, empty...; quickReference.baserow.operators).");
+        throw rowsRequestError("invalid_filter", what + ": operator " + operator + " is not a Baserow filter type (contains, equal, higher_than, single_select_equal, boolean, empty...; baserowShorthand.operators).");
       }
       if (++conditions > ROWS_FILTER_CONDITIONS_MAX) {
         throw rowsRequestError("invalid_filter", "filter: more than " + ROWS_FILTER_CONDITIONS_MAX + " conditions.");
@@ -3366,7 +3366,7 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
             (renewed ? ", and the read made again after renewing them was refused too" : "") + ". The filter is right: read again in a minute, or tell the user if it goes on.", table);
         }
         if (ROWS_REFUSED_QUERY.test(failureText)) {
-          return answer("invalid_request", "baserow_refused_query", "Baserow refused the filter or the sort (" + failureText + "). Check each operator against the type of its column (quickReference.baserow.operators).", table);
+          return answer("invalid_request", "baserow_refused_query", "Baserow refused the filter or the sort (" + failureText + "). Check each operator against the type of its column (baserowShorthand.operators).", table);
         }
         return answer("error", "baserow_rows_failed", failureText, table);
       }
@@ -3649,7 +3649,7 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
           return answer("unauthorized", "table_not_readable", "The Baserow account of the user cannot read the rows of table " + (table && table.id) + " (" + text + "). Nothing was deleted.");
         }
         if (ROWS_REFUSED_QUERY.test(text)) {
-          return answer("invalid_request", "baserow_refused_query", "Baserow refused the filter (" + text + "). Check each operator against the type of its column (quickReference.baserow.operators). Nothing was deleted.");
+          return answer("invalid_request", "baserow_refused_query", "Baserow refused the filter (" + text + "). Check each operator against the type of its column (baserowShorthand.operators). Nothing was deleted.");
         }
       }
       return answer("error", "rows_delete_failed", String(e && e.message ? e.message : e) + ". Nothing was deleted.");
