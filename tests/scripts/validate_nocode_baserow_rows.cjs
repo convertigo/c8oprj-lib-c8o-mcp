@@ -559,3 +559,121 @@ test('rows-delete is a No Code write: listed to No Code agents, held in apply mo
   assert.deepEqual(plain(confirm.summary('tools_nocode_baserow_rows_delete', { table: '30', ids: '[4,5]', mode: 'apply' }, null)).items, [{ action: 'delete_rows', target: '30', detail: '2' }]);
   assert.deepEqual(plain(confirm.summary('tools_nocode_baserow_rows_delete', { table: 'Team~>Sales~>Deals', all: true, mode: 'apply' }, null)).items, [{ action: 'delete_rows', target: 'Team~>Sales~>Deals', detail: 'all' }]);
 });
+
+// ---- nocode-baserow-rows-create and -update (tester feedback 2026-12-10-2 M7: a row of a flow left « En attente » could
+// not be put right) ------------------------------------------------------------------------------------------------------
+
+function rowsWrite(kind, options, fakeOptions = {}, fake = fakeBaserow(fakeOptions)) {
+  const writes = [];
+  const transport = (name, params) => {
+    if (name === '_api_database_rows_table__table_id__batch__POST' || name === '_api_database_rows_table__table_id__batch__PATCH') {
+      writes.push({ name, params, items: JSON.parse(params.__body).items });
+      assert.equal(params.__header_Authorization, 'JWT user-token', 'rows are written with the user\'s account');
+      assert.equal(params.user_field_names, 'true');
+      assert.equal(params.table_id, '30');
+      if (fakeOptions.refuseWrite) return { document: { object: { error: fakeOptions.refuseWrite, detail: 'refused' } } };
+      const items = JSON.parse(params.__body).items;
+      if (name.endsWith('PATCH')) {
+        const missing = items.filter(item => !fake.state.rows.some(row => row.id === item.id)).map(item => item.id);
+        if (missing.length) return { document: { object: { error: 'ERROR_ROW_DOES_NOT_EXIST', detail: 'The rows [' + missing.join(', ') + '] do not exist.' } } };
+        return { document: { object: { items: items.map(item => Object.assign({}, fake.state.rows.find(row => row.id === item.id), item)) } } };
+      }
+      return { document: { object: { items: items.map((item, i) => Object.assign({ id: 1000 + i, order: '1000.0' }, item)) } } };
+    }
+    return fake.transport(name, params);
+  };
+  const tool = load(transport);
+  const result = plain((kind === 'create' ? tool.rowsCreate : tool.rowsUpdate)(Object.assign({ token: 't' }, options)));
+  return { result, writes };
+}
+
+test('rows-create writes the rows with the user\'s account, a select by its label, a link by row ids, in one call', () => {
+  const rows = [
+    { Name: 'Deal X', Stage: 'Won', Company: [101, { id: 102 }], Amount: 250, Tags: [], Notes: '' },
+    { name: 'Deal Y', stage: { value: 'open' } }
+  ];
+  const done = rowsWrite('create', { table: 30, rows });
+  assert.equal(done.result.status, 'ok', JSON.stringify(done.result.error));
+  assert.equal(done.result.mode, 'apply', 'apply is the default');
+  assert.equal(done.result.created, 2);
+  assert.deepEqual(done.result.rows, [{ id: 1000, Name: 'Deal X' }, { id: 1001, Name: 'Deal Y' }]);
+  assert.equal(done.writes.length, 1);
+  assert.equal(done.writes[0].name, '_api_database_rows_table__table_id__batch__POST');
+  assert.deepEqual(done.writes[0].items, [
+    { Name: 'Deal X', Stage: 2, Company: [101, 102], Amount: 250, Tags: [], Notes: null },
+    { Name: 'Deal Y', Stage: 1 }
+  ], 'the names of the table, a select by its option id, an empty text as null');
+  // plan checks the same rows and writes nothing
+  const plan = rowsWrite('create', { table: 30, rows: JSON.stringify(rows), mode: 'plan' });
+  assert.equal(plan.result.status, 'ok', JSON.stringify(plan.result.error));
+  assert.equal(plan.result.created, 0);
+  assert.equal(plan.writes.length, 0);
+  assert.match(plan.result.next, /Nothing was written\..*nocode-baserow-rows-create with the same rows and mode: "apply"/);
+});
+
+test('rows-create and rows-update refuse, before writing anything, what Baserow computes, files, unknown values and ids', () => {
+  const cases = [
+    ['create', { 'Total, VAT': 3 }, 'read_only_field', /Total, VAT \(formula\) is computed by Baserow and never written\. The fields written: Name, Stage, Company, Amount, Notes, Tags\./],
+    ['create', { Prices: [] }, 'read_only_field', /Prices \(lookup\)/],
+    ['create', { Files: [] }, 'unsupported_field', /holds files/],
+    ['create', { Stage: 'Lost' }, 'unknown_option', /Stage has no option "Lost"\. Its options: Open, Won\./],
+    ['create', { Company: ['Acme'] }, 'invalid_link', /links rows by their ids/],
+    ['create', { id: 4, Name: 'x' }, 'invalid_row', /nocode-baserow-rows-update/],
+    ['create', { Nope: 1 }, 'unknown_field', /no field "Nope"/],
+    ['update', { Name: 'x' }, 'row_id_required', /gives its id/],
+    ['update', { id: 4 }, 'nothing_to_update', /row 4 gives no field to change/]
+  ];
+  for (const [kind, row, code, message] of cases) {
+    const refused = rowsWrite(kind, { table: 30, rows: [row] });
+    assert.equal(refused.result.status, 'invalid_request', JSON.stringify(row));
+    assert.equal(refused.result.error.code, code, JSON.stringify(refused.result.error));
+    assert.match(refused.result.error.message, message);
+    assert.match(refused.result.error.message, /Nothing was written\.$/);
+    assert.equal(refused.writes.length, 0, JSON.stringify(row));
+  }
+  assert.equal(rowsWrite('create', { table: 30, rows: [] }).result.error.code, 'rows_required');
+  assert.equal(rowsWrite('create', { table: 30, rows: Array.from({ length: 201 }, (_, i) => ({ Name: 'r' + i })) }).result.error.code, 'too_many_rows');
+  assert.equal(rowsWrite('create', { table: 30, rows: [{ Name: 'x' }], mode: 'later' }).result.error.code, 'invalid_mode');
+  // a table the account cannot read, or not authenticated
+  assert.equal(rowsWrite('create', { table: 31, rows: [{ Name: 'x' }] }).result.error.code, 'table_not_readable');
+  assert.equal(rowsWrite('create', { table: 30, rows: [{ Name: 'x' }] }, { unauthenticated: true }).result.status, 'auth_required');
+});
+
+test('rows-update changes the fields given of the rows named by their ids; a table the account may not change is refused', () => {
+  const done = rowsWrite('update', { table: 30, rows: [{ id: 3, Amount: 999, Stage: 'Won' }, { id: 4, Notes: 'checked' }] });
+  assert.equal(done.result.status, 'ok', JSON.stringify(done.result.error));
+  assert.equal(done.result.updated, 2);
+  assert.deepEqual(done.result.rows, [{ id: 3, Name: 'Deal 3' }, { id: 4, Name: 'Deal 4' }]);
+  assert.equal(done.writes[0].name, '_api_database_rows_table__table_id__batch__PATCH');
+  assert.deepEqual(done.writes[0].items, [{ id: 3, Amount: 999, Stage: 2 }, { id: 4, Notes: 'checked' }], 'only the fields given');
+  const missing = rowsWrite('update', { table: 30, rows: [{ id: 3, Amount: 1 }, { id: 999, Amount: 2 }] });
+  assert.equal(missing.result.error.code, 'rows_missing');
+  assert.match(missing.result.error.message, /Nothing was written/);
+  const foreign = rowsWrite('update', { table: 30, rows: [{ id: 3, Amount: 1 }] }, { refuseWrite: 'ERROR_USER_NOT_IN_GROUP' });
+  assert.equal(foreign.result.status, 'unauthorized');
+  assert.equal(foreign.result.error.code, 'table_not_writable');
+  const other = rowsWrite('create', { table: 30, rows: [{ Name: 'x' }] }, { refuseWrite: 'ERROR_REQUEST_BODY_VALIDATION' });
+  assert.equal(other.result.status, 'error');
+  assert.equal(other.result.error.code, 'rows_create_failed');
+  assert.match(other.result.error.message, /one call writes all its rows or none/);
+});
+
+test('rows-create and rows-update are No Code writes held in apply mode, and their sequences take their arguments as text', () => {
+  const sandbox = sandboxFor(() => { throw new Error('no call'); });
+  sandbox.include('js/nocode_tool_policy.js');
+  sandbox.include('js/nocode_write_confirm.js');
+  const confirm = sandbox.C8O.nocodeWriteConfirm;
+  for (const [sequence, action] of [['tools_nocode_baserow_rows_create', 'create_rows'], ['tools_nocode_baserow_rows_update', 'update_rows']]) {
+    assert.equal(sandbox.C8O.nocodeToolPolicy.allows(sequence), true, sequence);
+    assert.equal(confirm.holds(sequence, { table: '30', rows: '[{"Name":"x"}]' }), true, 'apply is the default');
+    assert.equal(confirm.holds(sequence, { table: '30', rows: '[{"Name":"x"}]', mode: 'plan' }), false);
+    assert.deepEqual(plain(confirm.summary(sequence, { table: '30', rows: '[{"Name":"x"},{"Name":"y"}]' }, null)).items, [{ action, target: '30', detail: '2' }]);
+  }
+  const fake = fakeBaserow();
+  const created = runSequenceStep('tools_nocode_baserow_rows_create.yaml', { table: '30', rows: '[{"Name":"A","Stage":"Open"}]', mode: 'plan' }, fake.transport);
+  assert.equal(created.status, 'ok', JSON.stringify(created.error));
+  assert.deepEqual(created.rows, [{ Name: 'A', Stage: 1 }]);
+  const updated = runSequenceStep('tools_nocode_baserow_rows_update.yaml', { table: '30', rows: '[{"id":3,"Amount":5}]', mode: 'plan' }, fake.transport);
+  assert.equal(updated.status, 'ok', JSON.stringify(updated.error));
+  assert.deepEqual(updated.rows, [{ id: 3, Amount: 5 }]);
+});

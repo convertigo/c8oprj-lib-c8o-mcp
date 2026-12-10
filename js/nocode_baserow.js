@@ -3656,6 +3656,224 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
     }
   };
 
+  // nocode-baserow-rows-create and nocode-baserow-rows-update (2026-12-10-2 M7: no tool wrote a row, and a row a refused
+  // flow left « En attente » could not be put right). The rows of a table of the user's catalog, written with the user's
+  // own Baserow account as nocode-baserow-rows-delete deletes them: Baserow refuses a table that account may not change,
+  // and nothing is written. Values by field name, as nocode-baserow-rows-list answers them: a select by its option (its
+  // value, or its id), a link by the ids of the rows it links, a checkbox true or false. A computed field (formula,
+  // lookup, rollup, count, created or modified on or by, autonumber, uuid) and a file field are refused before anything is
+  // written, with the fields that are written. mode plan checks the rows and writes nothing; apply (the default) writes
+  // them in one call of Baserow, 200 rows at most. In the "confirm before changing" mode of the user an apply waits for
+  // the user's answer, as every No Code write (js/nocode_write_confirm.js).
+  var WRITE_ROWS_MAX = 200;
+  var WRITE_READ_ONLY_TYPES = ["formula", "lookup", "rollup", "count", "created_on", "last_modified", "created_by", "last_modified_by", "autonumber", "uuid"];
+  var WRITE_UNSUPPORTED_TYPES = ["file"];
+  var ROWS_NOT_WRITABLE = /ERROR_USER_NOT_IN_GROUP|PERMISSION_DENIED|ERROR_NO_PERMISSION|http_40[13]\b|ERROR_CANNOT_UPDATE_READ_ONLY|read[ _-]?only/i;
+
+  function writeRowsList(value) {
+    var list = jsonOrText(value);
+    if (list && typeof list === "object" && !Array.isArray(list)) {
+      list = [list];
+    }
+    if (!Array.isArray(list) || !list.length) {
+      throw rowsRequestError("rows_required", "rows is a list of rows, each an object of field names and values, as nocode-baserow-rows-list answers them.");
+    }
+    if (list.length > WRITE_ROWS_MAX) {
+      throw rowsRequestError("too_many_rows", list.length + " rows: a call writes at most " + WRITE_ROWS_MAX + " rows; give them in several calls.");
+    }
+    list.forEach(function (row, index) {
+      if (!row || typeof row !== "object" || Array.isArray(row)) {
+        throw rowsRequestError("invalid_row", "rows[" + index + "] is an object of field names and values, not " + JSON.stringify(row) + ".");
+      }
+    });
+    return list;
+  }
+
+  function selectOptionId(field, value, at) {
+    var options = ensureArray(field.select_options);
+    var item = value && typeof value === "object" && !Array.isArray(value) ? value : null;
+    var id = numberOrNull(item ? item.id : value);
+    if (id != null && options.some(function (option) { return numberOrNull(option && option.id) === id; })) {
+      return id;
+    }
+    var label = trimmed(item ? (item.value != null ? item.value : item.name) : value);
+    var found = options.filter(function (option) { return trimmed(option && option.value) === label; });
+    if (!found.length) {
+      found = options.filter(function (option) { return trimmed(option && option.value).toLowerCase() === label.toLowerCase(); });
+    }
+    if (found.length !== 1) {
+      throw rowsRequestError("unknown_option", at + ": " + trimmed(field.name) + " has no option " + JSON.stringify(item ? (item.value != null ? item.value : item.id) : value) +
+        ". Its options: " + options.map(function (option) { return trimmed(option && option.value); }).filter(function (text) { return text.length; }).join(", ") + ".");
+    }
+    return numberOrNull(found[0].id);
+  }
+
+  // A value as Baserow takes it for its field (user_field_names), or an error naming the row and the field.
+  function writeCellValue(field, value, at) {
+    var type = trimmed(field.type);
+    if (value == null || value === "") {
+      return type === "link_row" || type === "multiple_select" ? [] : (type === "boolean" ? false : null);
+    }
+    if (type === "single_select") {
+      return selectOptionId(field, value, at);
+    }
+    if (type === "multiple_select") {
+      return ensureArray(Array.isArray(value) ? value : [value]).map(function (item) { return selectOptionId(field, item, at); });
+    }
+    if (type === "link_row") {
+      return ensureArray(Array.isArray(value) ? value : [value]).map(function (item) {
+        var id = numberOrNull(item && typeof item === "object" ? item.id : item);
+        if (id == null || id <= 0 || Math.floor(id) !== id) {
+          throw rowsRequestError("invalid_link", at + ": " + trimmed(field.name) + " links rows by their ids (nocode-baserow-rows-list on table " +
+            trimmed(field.link_row_table_id || field.linkRowTableId) + "), not " + JSON.stringify(item) + ".");
+        }
+        return id;
+      });
+    }
+    if (type === "boolean") {
+      if (value === true || value === false) {
+        return value;
+      }
+      var text = trimmed(value).toLowerCase();
+      if (text === "true" || text === "1" || text === "yes") {
+        return true;
+      }
+      if (text === "false" || text === "0" || text === "no") {
+        return false;
+      }
+      throw rowsRequestError("invalid_value", at + ": " + trimmed(field.name) + " is a checkbox: true or false, not " + JSON.stringify(value) + ".");
+    }
+    return value;
+  }
+
+  function rowsWrite(kind, options) {
+    var create = kind === "create";
+    var verb = create ? "created" : "updated";
+    var opts = options || {};
+    var authentication = validateToken(opts.token);
+    if (!authentication || authentication.authenticated !== true) {
+      return { status: "auth_required", authentication: authentication || { authenticated: false } };
+    }
+    var table = null;
+    function answer(status, code, message, extra) {
+      var out = { status: status, error: { code: code, message: message } };
+      out[verb] = 0;
+      if (table) {
+        out.table = table;
+      }
+      Object.keys(extra || {}).forEach(function (key) { out[key] = extra[key]; });
+      return out;
+    }
+    try {
+      var mode = trimmed(opts.mode || "apply").toLowerCase();
+      if (mode !== "plan" && mode !== "apply") {
+        return answer("invalid_request", "invalid_mode", "mode is apply (the default: write the rows) or plan (check them, write nothing).");
+      }
+      var tableRef = rowsTableReference(opts.table);
+      var given = writeRowsList(opts.rows);
+      var bearer = editorBaserowBearer();
+      if (!bearer.length) {
+        return noCodeUiLabels(answer("unauthorized", "baserow_account_unavailable", "The Baserow account of the authenticated No Code user could not be opened, so nothing was written. Ask the user to open Home (Database) in the side menu of No Code Studio once, then retry."), ["homeDatabase"]);
+      }
+      table = tableRef.id != null ? { id: tableRef.id } : rowsTableFromCatalog(tableRef.path);
+      var tableFields;
+      try {
+        tableFields = readFreshTableFields(table.id, bearer);
+      } catch (readError) {
+        var readText = errorText(readError.baserowError) + " " + String(readError && readError.message ? readError.message : readError);
+        if (ROWS_UNREADABLE.test(readText)) {
+          return answer("unauthorized", "table_not_readable", "The Baserow account of the user cannot read table " + table.id + ": use a table of nocode-baserow-catalog-list. Nothing was written.");
+        }
+        throw readError;
+      }
+      if (!tableFields) {
+        return answer("unauthorized", "table_not_readable", "Baserow gave no fields for table " + table.id + " to the account of the user: use a table of nocode-baserow-catalog-list. Nothing was written.");
+      }
+      var resolveField = rowsFieldResolver(tableFields);
+      var writable = tableFields.filter(function (field) {
+        var type = trimmed(field && field.type);
+        return WRITE_READ_ONLY_TYPES.indexOf(type) < 0 && WRITE_UNSUPPORTED_TYPES.indexOf(type) < 0 && !(field && (field.read_only === true || field.read_only === "true"));
+      }).map(function (field) { return trimmed(field.name); });
+      var items = given.map(function (row, index) {
+        var at = "rows[" + index + "]";
+        var item = {};
+        if (!create) {
+          var id = numberOrNull(row.id);
+          if (id == null || id <= 0 || Math.floor(id) !== id) {
+            throw rowsRequestError("row_id_required", at + ": a row to update gives its id (nocode-baserow-rows-list answers it), with the fields it changes.");
+          }
+          item.id = id;
+        }
+        Object.keys(row).forEach(function (name) {
+          if (name === "id") {
+            if (create) {
+              throw rowsRequestError("invalid_row", at + ": a row created gets its id from Baserow; to change a row, use nocode-baserow-rows-update.");
+            }
+            return;
+          }
+          var field = resolveField(name, at);
+          var type = trimmed(field.type);
+          if (WRITE_READ_ONLY_TYPES.indexOf(type) >= 0 || field.read_only === true || field.read_only === "true") {
+            throw rowsRequestError("read_only_field", at + ": " + trimmed(field.name) + " (" + type + ") is computed by Baserow and never written. The fields written: " + writable.join(", ") + ".");
+          }
+          if (WRITE_UNSUPPORTED_TYPES.indexOf(type) >= 0) {
+            throw rowsRequestError("unsupported_field", at + ": " + trimmed(field.name) + " holds files, which this tool does not write: the user adds them in the application or in the database. The fields written: " + writable.join(", ") + ".");
+          }
+          item[trimmed(field.name)] = writeCellValue(field, row[name], at);
+        });
+        if (!create && Object.keys(item).length === 1) {
+          throw rowsRequestError("nothing_to_update", at + ": row " + item.id + " gives no field to change.");
+        }
+        return item;
+      });
+      var primary = tableFields.filter(function (field) { return field && (field.primary === true || field.primary === "true"); })[0];
+      var primaryName = primary ? trimmed(primary.name) : "";
+      if (mode === "plan") {
+        var plan = { status: "ok", mode: "plan", table: table, rows: items };
+        plan[verb] = 0;
+        plan.next = "Nothing was written. Tell the user what will be " + verb + " (" + items.length + " row" + (items.length > 1 ? "s" : "") + "), then call nocode-baserow-rows-" + kind + " with the same rows and mode: \"apply\".";
+        return plan;
+      }
+      var saved;
+      try {
+        saved = callBaserowJson(create ? "_api_database_rows_table__table_id__batch__POST" : "_api_database_rows_table__table_id__batch__PATCH", {
+          table_id: baserowId(table.id),
+          user_field_names: "true",
+          __body: JSON.stringify({ items: items }),
+          __header_Authorization: bearer
+        });
+      } catch (writeError) {
+        var text = String(writeError && writeError.message ? writeError.message : writeError);
+        if (ROWS_NOT_WRITABLE.test(text)) {
+          return answer("unauthorized", "table_not_writable", "The Baserow account of the user may not change the rows of table " + table.id + " (" + text + "). Nothing was written.");
+        }
+        if (/ERROR_ROW_DOES_NOT_EXIST/.test(text)) {
+          return answer("invalid_request", "rows_missing", "Table " + table.id + " has no row " + (/\[([^\]]*)\]/.exec(text) || [null, "among those given"])[1] + " (" + text + "). Nothing was written: give the ids of existing rows (nocode-baserow-rows-list).");
+        }
+        return answer("error", "rows_" + kind + "_failed", "Baserow refused the rows (" + text + "). Nothing was written: one call writes all its rows or none.");
+      }
+      var rows = ensureArray(saved && saved.items).map(function (row) {
+        var out = { id: row.id };
+        if (primaryName.length && row && Object.prototype.hasOwnProperty.call(row, primaryName)) {
+          out[primaryName] = compactCell(row[primaryName], trimmed(primary.type), { truncated: 0 });
+        }
+        return out;
+      });
+      var done = { status: "ok", mode: "apply", table: table, rows: rows };
+      done[verb] = rows.length || items.length;
+      done.next = "The rows are " + verb + ": nocode-baserow-rows-list reads them, with their computed fields, if the user wants to see them.";
+      return done;
+    } catch (e) {
+      if (e && e.rowsCode) {
+        return answer("invalid_request", e.rowsCode, String(e.message) + " Nothing was written.");
+      }
+      return answer("error", "rows_" + kind + "_failed", String(e && e.message ? e.message : e) + ". Nothing was written.");
+    }
+  }
+
+  C8O.nocodeBaserow.rowsCreate = function (options) { return rowsWrite("create", options); };
+  C8O.nocodeBaserow.rowsUpdate = function (options) { return rowsWrite("update", options); };
+
   // nocode-baserow-schema-get: the read counterpart of nocode-baserow-schema-apply. The structure of tables of the
   // user's catalog, as lib_BaseRow.formscommon_SchemaApply mode describe (lib_BaseRow 1.2.0-beta24) reads it with the
   // Baserow account of the authenticated No Code user, never the admin account: one schema of the

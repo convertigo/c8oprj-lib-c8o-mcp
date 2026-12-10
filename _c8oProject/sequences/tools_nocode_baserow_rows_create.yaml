@@ -1,0 +1,42 @@
+accessibility: Private
+comment: |
+  Create rows of a No Code Baserow table
+  Creates rows in a Baserow table with the Baserow account of the authenticated No Code user, in one call of Baserow (200 rows at most): each row an object of field names and values, as nocode-baserow-rows-list answers them; a select by its option (its value or its id), a link by the ids of the rows it links, a checkbox true or false. A computed field (formula, lookup, rollup, count, created or modified on or by, autonumber, uuid) or a file field is refused before anything is written. mode plan checks the rows and writes nothing; apply (the default) writes them and answers their ids. A table the user may not change is refused by Baserow, nothing written. Create rows only when the user asked for them.
+responseTimeout: 300
+↓Run [steps.SimpleStep-1825000000201]: 
+  expression: |
+    'include("js/nocode_baserow.js");
+    result = C8O.nocodeBaserow.rowsCreate({
+      token: token,
+      table: typeof table === "undefined" ? null : table,
+      rows: typeof rows === "undefined" ? null : rows,
+      mode: typeof mode === "undefined" ? null : mode
+    });'
+↓result [steps.JsonToXmlStep-1825000000202]: 
+  jsonObject: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: JS
+        - →→: result
+  key: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: PLAIN
+        - →→: result
+↓token [variables.RequestableVariable-1825000000203]: 
+  comment: 'No Code Studio bearer token. Leave empty in the integrated assistant: the MCP bearer authentication supplies it.'
+  description: 'No Code Studio bearer token. Leave empty in the integrated assistant: the MCP bearer authentication supplies it.'
+↓table [variables.RequestableVariable-1825000000204]: 
+  comment: Id of the Baserow table, from nocode-baserow-catalog-list or forms_config.table_id_int of a form source; its path Workspace~>Base~>Table is accepted too.
+  description: Id of the Baserow table, from nocode-baserow-catalog-list or forms_config.table_id_int of a form source; its path Workspace~>Base~>Table is accepted too.
+  required: true
+↓rows [variables.RequestableVariable-1825000000205]: 
+  comment: 'List of the rows to create (JSON), 200 at most: each an object of field names and values, as nocode-baserow-rows-list answers them; no id.'
+  description: 'List of the rows to create (JSON), 200 at most: each an object of field names and values, as nocode-baserow-rows-list answers them; no id.'
+  required: true
+↓mode [variables.RequestableVariable-1825000000206]: 
+  comment: apply (the default) writes the rows; plan checks them and writes nothing.
+  description: apply (the default) writes the rows; plan checks them and writes nothing.
+  value: apply

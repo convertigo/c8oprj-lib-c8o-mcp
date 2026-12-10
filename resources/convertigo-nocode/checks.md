@@ -1,6 +1,6 @@
-# Reading Baserow rows and Preview capture
+# Baserow rows and Preview capture
 
-Read it before checking saved rows, a computed value or how a page renders. Summary: `SKILL.md`, in this folder.
+Read it before checking or writing rows, a computed value or how a page renders. Summary: `SKILL.md`, in this folder.
 
 ---
 
@@ -14,6 +14,15 @@ Read it before checking saved rows, a computed value or how a page renders. Summ
 - `table` is a table id from `nocode-baserow-catalog-list` or a source's `forms_config.table_id_int`. `fields` lists the columns you need (all by default). `filter` and `sort` take the shorthand of `quickReference.baserow` with literal values: `{ field }` reads a component at runtime and is refused here. `size` is 20 rows by default, 50 at most.
 - The answer gives `rows` (each with its `id`; a select by its label, a link as `{ id, value }`, a file by its name), `total` (the rows that match) and `nextPage` while more pages follow. Read further pages only when the check needs them, and show the user only the rows the check is about.
 - `unauthorized` (`table_not_readable`, `baserow_account_unavailable`): the user's account cannot read that table; say so and use no other tool to read it. `invalid_request` names the field, operator or page to fix; `baserow_refused_query` means an operator does not fit the type of its column.
+
+## Writing rows
+
+`nocode-baserow-rows-create` adds rows to an existing table and `nocode-baserow-rows-update` changes rows of it, with the user's own Baserow account: only tables that account may change (`table_not_writable` otherwise: say so, use no other tool). Write data only when the user asks for it (a record to add, a value to correct); never to test an application, unless the user asked for test rows.
+
+- `table` as for `nocode-baserow-rows-list`; `rows` lists the rows, each an object of its fields by their names as the table holds them, 200 rows a call at most. An update gives each row its `id` (from `nocode-baserow-rows-list`) and only the fields it changes. A create gives no `id`.
+- Values: a text, a number, a date (`YYYY-MM-DD`), `true` or `false`; a single select by its label (or option id), a multiple select as a list of labels; a link as the list of the ids of the linked rows. An empty value empties the field. Formula, lookup, rollup, count and other computed fields are never written (`read_only_field`, with the fields that are), nor file fields (`unsupported_field`).
+- `mode: "plan"` checks the rows and writes nothing; `mode: "apply"` (the default) writes them. One call writes all its rows or none: an error names the row and the field to fix. The answer lists the rows written with their `id` and their first field; tell the user how many and which.
+- New tables with sample rows are made by `nocode-baserow-schema-apply` (`sources.md`); rows are deleted with `nocode-baserow-rows-delete` (`workflow-existing.md`).
 
 ## Preview capture
 

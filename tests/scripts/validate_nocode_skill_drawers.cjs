@@ -79,7 +79,7 @@ const DRAWER_BUDGET = 12000;
 // Then the measure of 09/12 on MCP 0.3.0-beta.77: drawers read by their path even when the sampled file list of the
 // harness omits them, the folder never listed (SKILL.md Drawers); no read-back or capture after nocode-app-create, a
 // declined capture not asked again in the conversation (workflow-new.md step 0, generation-quality.md, checks.md).
-const SKILL_TEXT_SHA256 = 'c8d4113e84ea09bf8f5e1baff094518117d1d00ff2cdb0b9da71c780c44f77b4';
+const SKILL_TEXT_SHA256 = '896f82cea7022977969f96740a35ac1ba356fa4fa1baaaf1eb5a25cd72fe96a7';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

@@ -28,6 +28,7 @@ function sandbox(transport, files) {
     getAbsolutePath() { return this.path; }
     deleteOnExit() {}
     delete() { files.deleted.push(this.path); return true; }
+    toPath() { return this.path; }
     static createTempFile(prefix, suffix) { return new File(path.join('/tmp', prefix + (1000 + files.created.length) + suffix)); }
   }
   const empty = new Proxy(function () {}, { get: (_, key) => key === Symbol.toPrimitive ? () => '' : empty });
@@ -67,11 +68,21 @@ function sandbox(transport, files) {
   const context = {
     Packages: packages,
     java: {
-      util: { UUID: { randomUUID: () => require('node:crypto').randomUUID() } }, lang: { System: { currentTimeMillis: () => 1800000000000 }, String, reflect: { Array: { newInstance: () => [] } } },
-      io: { File },
+      util: { UUID: { randomUUID: () => require('node:crypto').randomUUID() }, Base64: { getDecoder: () => ({ decode: text => Buffer.from(String(text), 'base64') }) } },
+      lang: { System: { currentTimeMillis: () => 1800000000000 }, String, reflect: { Array: { newInstance: () => [] } } },
+      io: { File, ByteArrayInputStream: class { constructor(bytes) { this.bytes = bytes; } } },
+      nio: { file: { Files: { write(file, bytes) { (files.written = files.written || []).push({ path: String(file), bytes: Buffer.from(bytes) }); } } } },
       awt: { image: { BufferedImage }, Color: class { constructor(rgb) { this.rgb = rgb; } } }
     },
-    javax: { imageio: { ImageIO: { write(image, format, file) { files.created.push({ path: file.path, format, color: image.color, size: image.width }); return true; } } } },
+    javax: { imageio: { ImageIO: {
+      write(image, format, file) { files.created.push({ path: file.path, format, color: image.color, size: image.width }); return true; },
+      // a PNG read from its IHDR chunk, as ImageIO decodes it; anything else (a JPEG of these tests, a cut PNG) is null
+      read(stream) {
+        const bytes = stream.bytes;
+        if (bytes.length < 33 || bytes.toString('latin1', 12, 16) !== 'IHDR') return null;
+        return { getWidth: () => bytes.readUInt32BE(16), getHeight: () => bytes.readUInt32BE(20) };
+      }
+    } } },
     context: { httpServletRequest: { getHeader: () => null, getContextPath: () => '/convertigo' } }
   };
   vm.runInNewContext(read('js/nocode_forms.js'), context, { filename: 'nocode_forms.js' });
@@ -113,6 +124,11 @@ function harness(options = {}) {
           (meta.pwa && meta.pwa.originalFormId !== publishedId)) {
         return { document: { res: { error: 'unauthorized' } } };
       }
+      if (meta.publishing === false) {
+        // the screen that updates the progressive web app: its document only, no new version
+        Object.assign(state.docs[pwaId], { name: meta.pwa.name, shortName: meta.pwa.shortName, themeColor: meta.pwa.themeColor, backgroundColor: meta.pwa.backgroundColor, notAnonymous: meta.pwa.notAnonymous });
+        return { document: { res: '' } };
+      }
       if (!state.docs[pwaId] && !meta.pwa) return { document: { res: { pwa_required: true } } };
       const before = state.docs[publishedId];
       const anonymous = meta.pwa ? meta.pwa.notAnonymous === false : state.docs[pwaId].notAnonymous === false;
@@ -134,7 +150,9 @@ function harness(options = {}) {
   const C8O = sandbox(transport, files);
   const publish = (args = {}) => C8O.nocodePublish.publish(args.id === undefined ? DRAFT : args.id,
     Object.assign({ rev: '3-checked', confirm: true, token: 'unit-test-token-not-a-credential' }, args));
-  return { state, files, publish };
+  const pwaUpdate = (args = {}) => C8O.nocodePublish.pwaUpdate(args.id === undefined ? DRAFT : args.id,
+    Object.assign({ token: 'unit-test-token-not-a-credential' }, args));
+  return { state, files, publish, pwaUpdate };
 }
 
 function republished(access) {
@@ -365,4 +383,136 @@ test('the answer tells who the publication reaches, and warns about the accounts
   const plain = before.publish();
   assert.equal(plain.sharing, undefined);
   assert.equal((plain.warnings || []).some(item => item.code === 'access_removed'), false);
+});
+
+// ---- nocode-form-pwa-update (tester feedback 2026-12-10-2 M2) ------------------------------------------------------
+
+// A PNG of that size as ImageIO reads it (its signature and IHDR chunk; the fake ImageIO reads no more).
+function png(width, height) {
+  const bytes = Buffer.alloc(64);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(bytes, 0);
+  bytes.writeUInt32BE(13, 8);
+  bytes.write('IHDR', 12, 'latin1');
+  bytes.writeUInt32BE(width, 16);
+  bytes.writeUInt32BE(height, 20);
+  return bytes.toString('base64');
+}
+
+function installed(access, settings = {}) {
+  const docs = republished(access);
+  Object.assign(docs['published_' + DRAFT + '_pwa_document'], { name: 'Inscription', shortName: 'Inscr', themeColor: '#111111', backgroundColor: '#222222' }, settings);
+  return docs;
+}
+
+test('pwa-update changes the settings given of the installed application, keeps the rest and its access, and publishes no version', () => {
+  for (const access of ['authenticated', 'anonymous']) {
+    const h = harness({ docs: installed(access) });
+    const result = h.pwaUpdate({ shortName: 'Inscriptions', themeColor: '#0A7' });
+    assert.equal(result.status, 'ok', JSON.stringify(result));
+    assert.equal(result.updated, true);
+    assert.equal(h.state.publishes.length, 1);
+    const { meta, rev, file } = h.state.publishes[0];
+    assert.equal(meta.publishing, false, 'no new version');
+    assert.equal(rev, '');
+    assert.ok(!file, 'no icon file');
+    assert.deepEqual({ ...meta.pwa, querystr: undefined, queryStr: undefined }, {
+      backgroundColor: '#222222', name: 'Inscription', notAnonymous: access !== 'anonymous', originalFormId: 'published_' + DRAFT,
+      querystr: undefined, queryStr: undefined, shortName: 'Inscriptions', themeColor: '#00aa77', thumbnail: { fromVar: false, fromId: '', content_type: '' }
+    });
+    assert.ok(!('originalThumbnail' in meta.pwa), 'the thumbnail of the form is never sent');
+    assert.equal(h.state.docs['published_' + DRAFT].version, '4', 'the published version stays');
+    assert.deepEqual(clone(result.application), { name: 'Inscription', shortName: 'Inscriptions', themeColor: '#00aa77', backgroundColor: '#222222', icon: 'unchanged', access });
+    assert.match(result.link, /published_form-draft-1/);
+    assert.equal(result.warnings, undefined);
+  }
+});
+
+test('pwa-update checks that the icon is a PNG or JPEG image of a fitting size, then sends it as the file of the screen', () => {
+  const h = harness({ docs: installed('authenticated') });
+  const square = h.pwaUpdate({ icon: png(512, 512) });
+  assert.equal(square.status, 'ok', JSON.stringify(square));
+  const sent = h.state.publishes[0];
+  assert.match(sent.file, /\/c8o-nocode-thumbnail-\d+\.png$/, 'a file name C8Oforms takes as an MCP upload');
+  assert.deepEqual(sent.meta.pwa.thumbnail, { fromVar: true, fromId: '', content_type: 'image/png' });
+  assert.deepEqual(h.files.written.map(w => w.path), [sent.file]);
+  assert.equal(h.files.written[0].bytes.toString('base64'), png(512, 512), 'the image as given');
+  assert.ok(h.files.deleted.includes(sent.file), 'the file is deleted after the call');
+  assert.equal(square.application.icon, 'image/png, 512 x 512');
+  assert.equal(square.warnings, undefined);
+  // a data URL, or { base64, contentType }; a small or not square image is taken with warnings
+  const wide = h.pwaUpdate({ icon: 'data:image/png;base64,' + png(300, 200) });
+  assert.equal(wide.status, 'ok', JSON.stringify(wide));
+  assert.deepEqual(clone(wide.warnings).map(w => w.code), ['icon_not_square', 'icon_small']);
+  assert.equal(h.pwaUpdate({ icon: JSON.stringify({ base64: png(256, 256), contentType: 'image/png' }) }).status, 'ok');
+  // an icon of one color, as the screen draws it
+  const color = h.pwaUpdate({ iconColor: '#336699' });
+  assert.equal(color.status, 'ok', JSON.stringify(color));
+  assert.equal(h.state.publishes.at(-1).meta.pwa.thumbnail.fromVar, true);
+  assert.equal(color.application.icon, 'one color, #336699');
+  // refused before anything reaches C8Oforms
+  const calls = h.state.publishes.length;
+  const refusals = [
+    [{ icon: Buffer.from('hello, not an image').toString('base64') }, /not a PNG nor a JPEG image/],
+    [{ icon: 'data:image/png;base64,' + Buffer.from('<svg/>').toString('base64') }, /not a PNG nor a JPEG image \(its first bytes say so, whatever its type image\/png says\)/],
+    [{ icon: png(20, 20) }, /is 20 x 20 pixels: each side is 48 to 4096 pixels/],
+    [{ icon: png(5000, 512) }, /is 5000 x 512 pixels/],
+    [{ icon: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]).toString('base64') }, /could not be read as an image/],
+    [{ icon: 'not base64 !' }, /icon is an image in base64/],
+    [{ icon: 'A'.repeat(3 * 1024 * 1024) }, /over 2 MB/],
+    [{ icon: png(512, 512), iconColor: '#000' }, /give icon or iconColor, not both/],
+    [{ themeColor: 'blue' }, /themeColor is a color #RRGGBB or #RGB, not "blue"/],
+    [{ name: 'x'.repeat(46) }, /name has 45 characters at most/],
+    [{ shortName: 'x'.repeat(31) }, /shortName has 30 characters at most/]
+  ];
+  for (const [args, message] of refusals) {
+    const refused = h.pwaUpdate(args);
+    assert.equal(refused.status, 'invalid', JSON.stringify(args).slice(0, 80));
+    assert.equal(refused.error.code, 'invalid_pwa_settings');
+    assert.match(refused.error.message, /^Nothing was changed: /);
+    assert.match(refused.error.message, message);
+    assert.equal(refused.updated, false);
+  }
+  assert.equal(h.state.publishes.length, calls, 'nothing reached C8Oforms');
+});
+
+test('pwa-update needs a published form and the rights of the screen, and says what C8Oforms answered', () => {
+  assert.equal(harness({ docs: installed('authenticated') }).pwaUpdate({}).error.code, 'nothing_to_update');
+  assert.equal(harness({ docs: installed('authenticated') }).pwaUpdate({ id: 'published_' + DRAFT, name: 'x' }).error.code, 'published_id');
+  const draftOnly = harness();
+  const unpublished = draftOnly.pwaUpdate({ name: 'Inscriptions' });
+  assert.equal(unpublished.error.code, 'not_published');
+  assert.equal(draftOnly.state.publishes.length, 0);
+  // another account: C8Oforms refuses as the screen would
+  const other = harness({ docs: installed('authenticated'), user: 'other@example.invalid', draft: { '~c8oAcl': 'other@example.invalid' } });
+  other.state.user = 'stranger@example.invalid';
+  const refused = other.pwaUpdate({ name: 'Inscriptions' });
+  assert.equal(refused.status, 'unauthorized', JSON.stringify(refused));
+  assert.match(refused.error.message, /only the owner of the form or an editor with the publication right/);
+  const failed = harness({ docs: installed('authenticated'), serverError: true }).pwaUpdate({ icon: png(512, 512) });
+  assert.equal(failed.error.code, 'pwa_update_failed');
+  assert.match(failed.error.message, /Do not retry/);
+  assert.equal(harness({ docs: installed('authenticated'), refusal: 'pwa_generation_failed' }).pwaUpdate({ name: 'x' }).error.code, 'pwa_update_refused');
+  assert.equal(harness({ docs: installed('authenticated'), authFail: true }).pwaUpdate({ name: 'x' }).updated, false);
+  // the main color of the application is the theme color an installed application shows
+  const themed = harness({ docs: installed('authenticated'), draft: { config: { theme: { color: '#d81b60' } } } });
+  const warned = themed.pwaUpdate({ themeColor: '#0055aa' });
+  assert.equal(warned.status, 'ok', JSON.stringify(warned));
+  assert.deepEqual(clone(warned.warnings).map(w => w.code), ['theme_color_of_application']);
+  assert.match(warned.warnings[0].message, /#d81b60/);
+});
+
+test('pwa-update is a No Code write held by the confirmation of changes, run as a write job', () => {
+  const sequence = read('_c8oProject/sequences/tools_nocode_form_pwa_update.yaml');
+  assert.match(sequence, /^accessibility: Private$/m);
+  assert.match(read('c8oProject.yaml'), /tools_nocode_form_pwa_update \[sequences\.GenericSequence\]: 🗏 sequences\/tools_nocode_form_pwa_update\.yaml/);
+  for (const name of ['icon', 'iconColor', 'name', 'shortName', 'themeColor', 'backgroundColor', 'pwaId']) {
+    assert.match(sequence, new RegExp('^↓' + name + ' \\[variables\\.RequestableVariable-\\d+\\]', 'm'), name);
+  }
+  assert.match(read('js/nocode_form_write_job.js'), /C8O\.nocodePublish\.pwaUpdate\(/);
+  const context = { C8O: {} };
+  vm.runInNewContext(read('js/nocode_tool_policy.js'), context);
+  assert.equal(context.C8O.nocodeToolPolicy.allows('tools_nocode_form_pwa_update'), true);
+  const skill = read('resources/convertigo-nocode/SKILL.md');
+  assert.match(skill, /^- `nocode-form-pwa-update`$/m);
+  assert.match(read('resources/convertigo-nocode/publishing.md'), /`nocode-form-pwa-update` changes the installed application of a published form/);
 });

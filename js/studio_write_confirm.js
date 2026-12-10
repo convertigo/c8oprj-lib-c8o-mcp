@@ -73,6 +73,9 @@ C8O.studioWriteConfirm = C8O.studioWriteConfirm || {};
     tools_nocode_app_create: "nocode-app-create",
     tools_nocode_baserow_schema_apply: "nocode-baserow-schema-apply",
     tools_nocode_baserow_rows_delete: "nocode-baserow-rows-delete",
+    tools_nocode_baserow_rows_create: "nocode-baserow-rows-create",
+    tools_nocode_baserow_rows_update: "nocode-baserow-rows-update",
+    tools_nocode_form_pwa_update: "nocode-form-pwa-update",
     // a named version in the version history of an application: a write, never on a card (UNCONFIRMED_WRITES)
     tools_nocode_form_version_create: "nocode-form-version-create",
     // a group of No Code Studio: written only after the card of No Code Studio's Tigo (js/nocode_groups.js pass)
