@@ -93,7 +93,9 @@ const DRAWER_BUDGET = 12000;
 // Then the project mode of No Code (10/12, stage 1): the four project tools in the allowed list, the Project mode section
 // (requests, one decision at a time, validation of what is seen, publication on the go; asked in the text without the
 // tools) and its drawer project-mode.md.
-const SKILL_TEXT_SHA256 = 'a897bfb4b8bf32d2ecc30d1c2dfc65d273760a9253bcb5025af7d48f755af312';
+// Its Project mode section then left the rules of the mode to the drawer, keeping in SKILL.md only that a card ends the
+// turn and what to do without the cards (the installed SKILL.md back to 14,299 characters).
+const SKILL_TEXT_SHA256 = 'ab9dcd45ec5c750ffecda53a2291b9bc960fc81dacf9ef6d2be2bddf19dc04a4';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

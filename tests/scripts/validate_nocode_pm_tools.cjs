@@ -430,14 +430,12 @@ test('run dispatches each tool with the declaration read from the store of the s
 test('the No Code skill says when to use the cards, and what to do without them; its drawer the details', () => {
   const { skillText, readSkillFile } = require('../helpers/nocode_skill.cjs');
   const summary = readSkillFile('SKILL.md');
-  assert.match(summary, /^- the project tools `nocode-requests-update`, `nocode-decision-ask`, `nocode-validation-ask`, `nocode-publish-ask`, when listed \(see Project mode\)$/m);
-  assert.match(summary, /^## Project mode\n\nWhen the project tools are listed, you are the project manager of the open application/m);
-  assert.match(summary, /ask a decision only when the answer changes what you build \(one at a time\)/);
-  assert.match(summary, /publish only on the user's go\. A decision, a validation or a go ends your turn\./);
-  assert.match(summary, /Not listed, or `panel_unsupported`: ask in your text, one question, no card\./);
+  assert.match(summary, /^- `nocode-requests-update`, `nocode-\*-ask`, when listed \(see Project mode\)$/m);
+  assert.match(summary, /^## Project mode\n\nA decision, validation or go card ends your turn; without cards, or on `panel_unsupported`, ask in your text: one question, no card\.$/m);
   assert.match(summary, /^> Drawer `project-mode\.md` — Project mode: read it once when the project tools are listed or the turn context lists requests\.$/m);
   const drawer = readSkillFile('project-mode.md');
-  for (const rule of [/never name a tool, a session, a brief or a contract to them/, /To decide and to validate are never set by you/,
+  for (const rule of [/note each thing they ask as a request, ask a decision only when the answer changes what you build, one at a time, have each visible change validated, and publish only on their go/,
+    /never name a tool, a session, a brief or a contract to them/, /To decide and to validate are never set by you/,
     /One decision at a time, never two in a turn/, /Never add Other or Later: the panel adds them/, /A change nobody sees .* needs no validation/,
     /call `nocode-form-publish` with `id`, that `rev`, `confirm: true` and that `accessKey`/, /`access_moved`: who the publication reaches changed since the go/,
     /Never tell the user who gains or loses the access unless a card or a publication computed it/,
