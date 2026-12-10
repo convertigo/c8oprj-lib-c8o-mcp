@@ -149,6 +149,8 @@ test('an edit or an update given a rev the form is no longer at is refused befor
       assert.equal(answer.error.code, 'revision_changed');
       assert.equal(answer.rev, '47-77aa0e');
       assert.match(answer.error.message, new RegExp('Nothing was saved: the form is at revision 47-77aa0e now, not ' + rev));
+      // the answer says how to go on: read again, apply the change to what is read, call the same tool with the new rev
+      assert.match(answer.next, new RegExp('^Read the form again with nocode-form-get \\{id: "app"\\} \\(no rev\\), apply your change to what it answers.*then call nocode-form-' + name + ' again with rev "47-77aa0e"\\. Do not stop on this conflict'));
     }
     // the latest given, whole or by its number: no revision_changed, the write goes on (to the contract of C8Oforms, which
     // this test does not carry)

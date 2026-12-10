@@ -2375,7 +2375,8 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   }
   // The rev an edit or an update is given is the revision the agent read: the form is read as it is now, and a form at
   // another revision now is refused before anything is changed (2026-12-10 B1: the rev was lost, an older one ignored).
-  function latestForWrite(id, options) {
+  // A conflict says how to go on (a Tigo that stopped on it left the change undone): read again, apply, call again.
+  function latestForWrite(id, options, tool) {
     var expected = trimmed(options && options.rev);
     var current = getForm(id, withoutKey(options || {}, "rev"));
     if (current && current.fetched === false) {
@@ -2383,15 +2384,18 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       return current;
     }
     if (expected.length && current && current._rev != null && !sameRevision(expected, current._rev)) {
+      var latest = String(current._rev);
       return {
         status: "conflict",
         saved: false,
         id: String(current._id),
-        rev: String(current._rev),
+        rev: latest,
         error: {
           code: "revision_changed",
-          message: "Nothing was saved: the form is at revision " + String(current._rev) + " now, not " + expected + " (the rev given). Read it again with nocode-form-get and reconsider the change; never retry it blindly."
-        }
+          message: "Nothing was saved: the form is at revision " + latest + " now, not " + expected + " (the rev given): it was saved since you read it."
+        },
+        next: "Read the form again with nocode-form-get {id: \"" + String(current._id) + "\"} (no rev), apply your change to what it answers (it may already hold part of it, " +
+          "or no longer have what the change names), then call " + tool + " again with rev \"" + latest + "\". Do not stop on this conflict, and do not send the same call again unread."
       };
     }
     return current;
@@ -2400,7 +2404,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   C8O.nocodeForms.update = function (id, patch, options) {
     if (!patch || typeof patch !== "object" || Array.isArray(patch) || !Object.keys(patch).length) { return nothingToSave("empty_patch", "The patch changes nothing"); }
     try { resolveAttachmentImages(patch, options); } catch (attachmentError) { return attachmentFailure(attachmentError); }
-    var current = latestForWrite(id, options);
+    var current = latestForWrite(id, options, "nocode-form-update");
     if (current && (current.fetched === false || current.status === "conflict")) {
       return current;
     }
@@ -2604,7 +2608,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
         if (requestedOperations.length !== 1) { throw new Error("finalize_baserow_bindings must be the only operation; resume the saved creation before other edits"); }
         return resumeBaserowFinalization(id, options);
       }
-      var current = latestForWrite(id, options);
+      var current = latestForWrite(id, options, "nocode-form-edit");
       if (current && (current.fetched === false || current.status === "conflict")) {
         return current;
       }
