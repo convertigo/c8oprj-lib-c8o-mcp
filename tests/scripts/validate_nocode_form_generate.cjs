@@ -247,6 +247,23 @@ test('a data application goes to nocode-app-create with the slips of its spec fi
   assert.equal(calls.create.length, 0);
 });
 
+test('the answer of a data application says what its first agent turn needs: new or reused tables, their rows, the entities', () => {
+  // test-nocode 10/12: the note of the first turn said "new and empty tables" of a table an earlier application filled
+  const sandbox = load();
+  forms(sandbox);
+  sandbox.appAnswers = [{ status: 'ok', saved: true, id: 'app-2', pages: [{ name: 'Projets' }, { name: 'Nouveau projet' }],
+    baserow: { base: { id: 3001, name: 'Suivi de projets 2', created: true, insteadOf: 'Suivi de projets' }, note: 'The application has a base of its own, Suivi de projets 2: base Suivi de projets already has a table Projets (6895) whose primary field is Projet.',
+      tables: [{ id: 7001, name: 'Projets', created: true, rows: 0, columns: ['Nom du projet', 'Statut'] }] } }];
+  const spec = { name: 'Suivi de projets', entities: [{ name: 'projet', fields: [{ name: 'Nom du projet', type: 'text', required: true }, { name: 'Statut', type: 'single_select', options: ['A', 'B'] }],
+    screens: { list: true, form: true, detail: false } }] };
+  const out = plain(sandbox.C8O.nocodeFormGenerate.run(Object.assign({}, PARAMS, { request: 'Créé une appli de suivi de projets' }), host([{ content: { flash: 'app', spec } }]).host));
+  assert.equal(out.status, 'created');
+  assert.deepEqual(out.base, { id: 3001, name: 'Suivi de projets 2', created: true, insteadOf: 'Suivi de projets' });
+  assert.match(out.baseNote, /already has a table Projets \(6895\) whose primary field is Projet/);
+  assert.deepEqual(out.tables, [{ id: 7001, name: 'Projets', created: true, rows: 0, columns: ['Nom du projet', 'Statut'] }]);
+  assert.deepEqual(out.entities, [{ name: 'projet', fields: ['Nom du projet:text*', 'Statut:single_select'], screens: ['list', 'form'] }]);
+});
+
 test('a save refused with auth_required is tried once more', () => {
   const sandbox = load();
   const calls = forms(sandbox, [{ status: 'auth_required', saved: false, authentication: { authenticated: false } }]);

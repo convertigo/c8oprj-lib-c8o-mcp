@@ -2725,6 +2725,38 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
           fieldsByTableName[spec.name.toLowerCase()] = [];
         }
       }
+      // A table that exists keeps its primary field: a primaryField of the schema that is none of its fields would be created
+      // beside it as a second name column (test-nocode 10/12: « Nom du projet » added next to the primary « Projet » of the
+      // table an earlier application had filled, and left empty in its rows). Nothing is changed: the schema names the
+      // primary field as the table has it, or renames it ({ name: <current>, rename: <new name> }).
+      var primaryClashes = [];
+      schema.tables.forEach(function (spec) {
+        var wantedPrimary = trimmed(spec.primaryField);
+        var held = fieldsByTableName[spec.name.toLowerCase()] || [];
+        if (!wantedPrimary.length || !held.length) {
+          return;
+        }
+        var key = wantedPrimary.toLowerCase();
+        var current = held.filter(function (item) { return item && (item.primary === true || item.primary === "true"); })[0];
+        if (!current || held.some(function (item) { return trimmed(item && item.name).toLowerCase() === key; })) {
+          return;
+        }
+        var renamed = spec.fields.some(function (item) { return item.name.toLowerCase() === trimmed(current.name).toLowerCase() && item.rename.toLowerCase() === key; });
+        if (!renamed) {
+          primaryClashes.push({ table: spec.name, primaryField: trimmed(current.name), asked: wantedPrimary });
+        }
+      });
+      if (primaryClashes.length) {
+        return failedPlan(plan, {
+          code: "primary_field_conflict",
+          message: "Nothing was changed: " + primaryClashes.map(function (item) {
+            return "table " + item.table + " already has the primary field " + item.primaryField + ", so primaryField " + item.asked + " would be a second name column";
+          }).join("; ") + ". Write primaryField as the table has it (and its rows with that name), or rename the primary field with " +
+            "{ name: \"" + primaryClashes[0].primaryField + "\", rename: \"" + primaryClashes[0].asked + "\" } when the user wants that name " +
+            "(the forms that read the old name must then be changed too).",
+          tables: primaryClashes
+        });
+      }
       var outsideTables = {
         catalog: catalog,
         base: base,
@@ -2888,6 +2920,32 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
   C8O.nocodeBaserow.tableFields = function (tableId, editor, bearer) {
     var token = trimmed(bearer).length ? trimmed(bearer) : editorBaserowBearer();
     return { bearer: token, fields: readTableFields(tableId, editor, token) };
+  };
+
+  // The number of rows of a table, read with the Baserow account of the user (one row asked: Baserow answers the count),
+  // null when it cannot be read. nocode-app-create checks a table of the same name with it; the outline of an
+  // application says it.
+  C8O.nocodeBaserow.rowCount = function (tableId, bearer) {
+    var token = trimmed(bearer).length ? trimmed(bearer) : editorBaserowBearer();
+    if (!token.length || numberOrNull(tableId) == null) {
+      return null;
+    }
+    try {
+      var read = withoutLogs(function () {
+        return callC8oSequenceNative("lib_BaseRow", "TableGetDataNative", {
+          table_id: baserowId(tableId), page: "1", size: "1", raw_json: "true", describeStructure: "false", authorization: token
+        });
+      });
+      var rawText = nativeText(read && read.raw);
+      var parsed = rawText == null ? null : (typeof rawText === "string" ? JSON.parse(rawText) : rawText);
+      if (!parsed || nativeError(read && read.error) || parsed.error) {
+        return null;
+      }
+      var count = Number(parsed.count);
+      return isFinite(count) && count >= 0 ? count : null;
+    } catch (_noCount) {
+      return null;
+    }
   };
 
   // nocode-baserow-rows-list: one page of the rows of a table, read with the Baserow account of the authenticated No
