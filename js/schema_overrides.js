@@ -1449,7 +1449,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         },
         rev: {
           type: "string",
-          description: "Optional expected document revision. When provided, it is sent back with the patched document."
+          description: "Optional revision you read (rev of nocode-form-get or of your last write). A form at another revision now is refused before anything is saved (conflict, revision_changed): read it again."
         },
         patch: jsonObjectOrStringSchema("JSON Merge Patch object (required, except with updateId) applied to the fetched form, then validated and persisted only through C8Oforms APIs. To upload a thumbnail image, include patch.thumbnailImage={attachment:'<file name>'} (an image the user attached) or {contentType:'image/png',base64:'...'}; it is checked, consumed by the tool and not stored in the form JSON."),
         updateId: {
@@ -2053,7 +2053,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         },
         rev: {
           type: "string",
-          description: "Optional expected document revision. When provided, it is forwarded to APIV2_getDocument."
+          description: "Optional revision you read (rev of nocode-form-get or of your last write). A form at another revision now is refused before anything is saved (conflict, revision_changed): read it again."
         },
         operations: {
           description: "Ordered semantic edit operations, or one operation object. Use this instead of nocode-form-update for structural edits. Examples: [{action:'add_page', name:'Details'}], [{action:'add_field', pageName:'Details', fieldObject:{type:'text', name:'child_name', description:'Child name'}}], [{action:'remove_field', fieldName:'obsolete_field'}]. The tool applies them in memory, validates, then persists only through C8Oforms.APIV2_updateFormulaireDocument.",
@@ -3701,7 +3701,8 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         type: "object",
         properties: {
           id: { type: "string", description: "Existing form document id from the current No Code context." },
-          rev: { type: "string", description: "Optional document revision. Omit to read the latest saved version." },
+          rev: { type: "string", description: "Optional revision to read: a whole revision (45-3fc5…) or the number of its generation (45), read with the rights you have on the form now and at that revision; the answer revision says which one was read (current false for an older one, read only). One no longer kept answers revision_unavailable with the revisions still kept, never another revision. Omit to read the latest saved version." },
+          revisions: { type: "boolean", description: "Optional. true adds to the answer the revisions of the form still kept (revision.available, newest first), to choose one to read with rev." },
           find: { type: "string", description: "Optional word or text. Answers the texts of the form a user sees that hold it (matches: names of the form and pages, labels, texts, placeholders, choices, flow names, toast and alert messages, each with its stored value (raw) when it is HTML or holds references), then the stored values the application runs that hold it (codeMatches: card templates, expressions, defaultFrom declarations, filters, record variables of a save, conditions, sources, styles), case and accents ignored, each with its path and its component, page or flow, instead of the whole form. Use it before changing a word everywhere, or to find which component reads a field." },
           component: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }], description: "Optional name or id of a component, or a list of them. Answers those components only, as saved, each with the page it is shown on and, for a container (layout, modal, card), its children (id, name, type): ask a child by name to read it." },
           page: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }], description: "Optional name, pageTechName or number from 1 of a page, or a list of them. Answers each page with its components." },
