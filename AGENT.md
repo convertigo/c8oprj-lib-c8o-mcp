@@ -219,6 +219,30 @@ DeepSeek V4.1 Flash found the same seeded defects with no false alarm, 4.2 times
   line, and the usage block names the model that answered (rows of the Bridge per model).
 Tests: `node --test tests/scripts/validate_conversation_model.cjs` (Bridge: `tests/conversation_vision_model.test.js`).
 
+## The model of the Flash generator (contract with lib_ConvertigoAssistant)
+
+`js/nocode_form_generate.js` (sequence `nocode_form_generate`, the Flash mode of the No Code panel) writes with the
+model of the panel when it is one of `MODELS`, else with `DEFAULT_MODEL` (DeepSeek V4.1 Flash). Measured on 10/12 on 12 held-out requests
+(forms, data applications, declines; report `~/dev/test-assistant/flash-deepseek/rapport.md`): DeepSeek V4.1 Flash and
+Mistral Large 4 both wrote valid results with the right route every time, DeepSeek two to three times faster and cheaper.
+- `AgentFlashForm` passes the panel's model (`model`: the Agent Bridge alias such as `deepseek-v4-1-flash-1017`, or a
+  gateway name) and effort (`reasoning`, minimal to max) on the first call only; a resumed call (`jobId`) keeps the
+  job's model.
+- The effort goes to each model as a level the gateway takes (the levels the Bridge probed): never `medium` to
+  DeepSeek V4.1 Flash (high instead), never `none` to Large 4; xhigh becomes max.
+- `FALLBACK_MODEL` (Large 4, which every Convertigo key reaches) takes over once per job, with the same messages and
+  its own effort, when the gateway refuses the chosen model (403 `tier_not_allowed` of a preview model, 401
+  `key_model_access_denied`, `model_not_allowed`, 404 or an invalid model name) or fails on it (5xx, 429). Never on a
+  budget refusal: the fallback would meet the same budget.
+- The answer names the model that wrote it: `model`, `modelLabel`, `requestedModel` when it differs, `modelFallback
+  {from, to, reason}`, `usage.model`, and per call in `usage.perCall` its `model`, `status` (a refused call), `format`
+  (`json`, `fenced`, `wrapped` or `none`: whether the answer kept the one-JSON-object rule) and reasoning tokens. A
+  running answer names the model too. The Assistant shows it on the card and in the summary, and records it in the
+  conversation (`flash`).
+- A new model in `MODELS` needs a measure on the held-out set first; the panel keeps the same list for its label
+  (`flashModelPlan` in `Page.yaml`).
+Tests: `node --test tests/scripts/validate_nocode_form_generate.cjs` (Assistant: `tests/assistant_flash_mode.test.cjs`).
+
 ## The Server symbols page of C8Oforms (SymbolsCatalog)
 
 The « Server symbols » page of the C8Oforms administration lists the global symbols of the server. It knows the ones of

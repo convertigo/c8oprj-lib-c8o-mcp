@@ -99,7 +99,7 @@ function host(answers, options = {}) {
       call.left -= wait;
       if (call.left > 0) return null;
       if (call.answer.status) return { status: call.answer.status, body: call.answer.body || '', cost: '', callId: '' };
-      const content = typeof call.answer.content === 'string' ? call.answer.content : JSON.stringify(call.answer.content);
+      const content = call.answer.text != null ? call.answer.text : (typeof call.answer.content === 'string' ? call.answer.content : JSON.stringify(call.answer.content));
       return { status: 200, body: JSON.stringify({ id: 'chat-' + state.chats.length, choices: [{ message: { content }, finish_reason: 'stop' }],
         usage: { prompt_tokens: 9000, completion_tokens: 400, prompt_tokens_details: { cached_tokens: 7168 }, completion_tokens_details: { reasoning_tokens: 120 } } }),
         cost: '0.0025', callId: 'call-' + state.chats.length };
@@ -126,15 +126,16 @@ test('a questionnaire is written, checked and saved in one model call', () => {
   assert.equal(out.usage.cost, 0.0025);
   assert.equal(out.usage.keySource, 'server');
   assert.equal(out.usage.cachedTokens, 7168);
-  assert.equal(out.reasoning, 'medium');
+  assert.equal(out.reasoning, 'high');
+  assert.equal(out.model, 'mistral/deepseek-v4-1-flash-1017');
   assert.equal(calls.create.length, 1);
   assert.deepEqual(plain(calls.create[0].options), { project: 'C8Oforms', token: 'tok-A' });
 
   const body = h.chats[0].body;
-  assert.equal(body.model, 'mistral/mistral-large-4');
+  assert.equal(body.model, 'mistral/deepseek-v4-1-flash-1017', 'no model from the panel: the default model');
+  assert.equal(body.reasoning_effort, 'high', 'medium is high on DeepSeek V4.1 Flash');
   assert.equal(body.temperature, 0);
   assert.equal(body.top_p, 1);
-  assert.equal(body.reasoning_effort, 'medium');
   const system = body.messages[0].content;
   assert.ok(system.startsWith('You are the expert author of C8Oforms No Code forms.'));
   assert.ok(system.includes('CONTRACT 2026-11-19.test'));
@@ -346,9 +347,152 @@ test('the generator is a private sequence, listed to no agent', () => {
   const sequence = read('_c8oProject/sequences/nocode_form_generate.yaml');
   assert.match(sequence, /^accessibility: Private\n/);
   assert.match(sequence, /C8O\.nocodeFormGenerate\.run\(/);
-  for (const name of ['request', 'tables', 'language', 'mode', 'reasoning', 'project', 'token', 'userId', 'gatewayKeyHandle', 'jobId']) {
+  assert.match(sequence, /model: textOf\(model\), reasoning: textOf\(reasoning\)/, 'the panel\'s model reaches the generator');
+  for (const name of ['request', 'tables', 'language', 'mode', 'model', 'reasoning', 'project', 'token', 'userId', 'gatewayKeyHandle', 'jobId']) {
     assert.match(sequence, new RegExp('\\n↓' + name + ' \\[variables\\.RequestableVariable-\\d+\\]: \\n'), name);
   }
   assert.doesNotMatch(read('js/nocode_tool_policy.js'), /form_generate/);
   assert.doesNotMatch(read('js/schema_overrides.js'), /form_generate/);
+});
+
+const DEEPSEEK = 'mistral/deepseek-v4-1-flash-1017';
+const LARGE4 = 'mistral/mistral-large-4';
+
+test('the panel\'s model writes when Flash knows it, by its gateway name or the Agent Bridge alias; else the default model', () => {
+  const sandbox = load();
+  forms(sandbox);
+  const api = sandbox.C8O.nocodeFormGenerate;
+  for (const [given, used] of [['deepseek-v4-1-flash-1017', DEEPSEEK], [DEEPSEEK, DEEPSEEK], ['mistral-large-4', LARGE4], ['', api.DEFAULT_MODEL],
+    ['gpt-5.5', api.DEFAULT_MODEL], ['glm-5-3', api.DEFAULT_MODEL], ['deepseek-v4-1-flash-1203', api.DEFAULT_MODEL]]) {
+    const h = host([{ content: FORM }]);
+    const out = plain(api.run(Object.assign({ model: given }, PARAMS), h.host));
+    assert.equal(h.chats[0].body.model, used, given);
+    assert.equal(out.model, used, given);
+    assert.equal(out.usage.model, used, given);
+    assert.equal(out.modelLabel, api.MODELS[used].label);
+    assert.equal(out.usage.perCall[0].model, used);
+    if (given && used !== given) assert.equal(out.requestedModel, given); else assert.equal(out.requestedModel, undefined);
+    assert.equal(out.modelFallback, undefined, 'a model Flash does not know is no fallback: no call was refused');
+  }
+});
+
+test('the panel\'s effort goes to each model as a level it takes: never medium to DeepSeek V4.1 Flash', () => {
+  const sandbox = load();
+  forms(sandbox);
+  const api = sandbox.C8O.nocodeFormGenerate;
+  const cases = [[DEEPSEEK, 'medium', 'high'], [DEEPSEEK, 'Medium', 'high'], [DEEPSEEK, 'low', 'low'], [DEEPSEEK, 'minimal', 'low'], [DEEPSEEK, 'high', 'high'],
+    [DEEPSEEK, 'xhigh', 'max'], [DEEPSEEK, 'max', 'max'], [DEEPSEEK, '', undefined], [DEEPSEEK, 'none', undefined],
+    [LARGE4, 'medium', 'medium'], [LARGE4, 'low', 'low'], [LARGE4, 'max', 'max'], [LARGE4, 'xhigh', 'max'], [LARGE4, '', undefined], [LARGE4, 'none', undefined]];
+  for (const [model, effort, sent] of cases) {
+    const h = host([{ content: FORM }]);
+    const out = plain(api.run(Object.assign({ model, reasoning: effort }, PARAMS), h.host));
+    assert.equal(h.chats[0].body.reasoning_effort, sent, model + ' ' + effort);
+    assert.equal(out.reasoning, sent || 'default');
+  }
+  for (const name of Object.keys(api.MODELS)) {
+    const levels = Object.values(api.MODELS[name].efforts);
+    if (name === DEEPSEEK) assert.ok(!levels.includes('medium'), 'DeepSeek V4.1 Flash refuses medium');
+    assert.ok(!levels.includes('none'), 'Mistral Large 4 refuses none; no Flash model gets it');
+  }
+});
+
+test('a model the gateway refuses for the key gives way to Mistral Large 4 once, with the same messages and its own effort', () => {
+  for (const refusal of [
+    { status: 403, body: '{"error":{"message":"litellm.PermissionDeniedError: MistralException - {\\"object\\":\\"error\\",\\"message\\":\\"Model not available in your subscription tier\\",\\"type\\":\\"tier_not_allowed\\",\\"code\\":\\"1910\\"}","type":null,"code":"403"}}' },
+    { status: 401, body: '{"error":{"message":"key not allowed to access model. This key can only access models=[\'mistral/mistral-large-4\']. Tried to access mistral/deepseek-v4-1-flash-1017","type":"key_model_access_denied","code":"401"}}' },
+    { status: 400, body: '{"error":{"message":"model_not_allowed: The gateway does not give access to the model","code":"400"}}' },
+    { status: 404, body: '{"error":{"message":"Invalid model name passed in model=mistral/deepseek-v4-1-flash-1017"}}' },
+    { status: 503, body: '{"error":{"message":"Service Unavailable"}}' },
+    // the gateway's answer on 10/12 for a model the key does not reach (163 ms, nothing billed)
+    { status: 403, body: '{"error":{"message":"The requested model \'mistral/deepseek-v4-1-flash-0000\' is not available for this API key, or the model name is invalid. Check the models available to you and try again.","type":"key_model_access_denied","param":"model","code":"403"}}' }
+  ]) {
+    const sandbox = load();
+    const calls = forms(sandbox);
+    const h = host([refusal, { content: FORM }]);
+    const out = plain(sandbox.C8O.nocodeFormGenerate.run(Object.assign({ model: 'deepseek-v4-1-flash-1017', reasoning: 'medium' }, PARAMS), h.host));
+    assert.equal(out.status, 'created', refusal.status + ' ' + JSON.stringify(out.error));
+    assert.equal(h.chats.length, 2);
+    assert.equal(h.chats[0].body.model, DEEPSEEK);
+    assert.equal(h.chats[0].body.reasoning_effort, 'high');
+    assert.equal(h.chats[1].body.model, LARGE4);
+    assert.equal(h.chats[1].body.reasoning_effort, 'medium', 'the panel\'s effort as Large 4 takes it');
+    assert.deepEqual(h.chats[1].body.messages, h.chats[0].body.messages);
+    assert.equal(out.model, LARGE4);
+    assert.equal(out.modelLabel, 'Mistral Large 4');
+    assert.equal(out.requestedModel, 'deepseek-v4-1-flash-1017');
+    assert.equal(out.modelFallback.from, DEEPSEEK);
+    assert.equal(out.modelFallback.to, LARGE4);
+    assert.match(out.modelFallback.reason, new RegExp('^HTTP ' + refusal.status + ': '));
+    assert.equal(out.attempts, 1, 'a refused call is no repair');
+    assert.equal(out.usage.requests, 2);
+    assert.deepEqual(out.usage.perCall.map(c => [c.model, c.status || 200, c.usd]), [[DEEPSEEK, refusal.status, 0], [LARGE4, 200, 0.0025]]);
+    assert.equal(calls.create.length, 1);
+  }
+});
+
+test('no fallback for a budget, for Mistral Large 4 itself, or twice in a job', () => {
+  const budget = '{"error":{"message":"Budget has been exceeded! Current cost: 300.1, Max budget: 300.0","type":"budget_exceeded","code":"400"}}';
+  let sandbox = load();
+  forms(sandbox);
+  let h = host([{ status: 429, body: budget }]);
+  let out = plain(sandbox.C8O.nocodeFormGenerate.run(Object.assign({ model: DEEPSEEK }, PARAMS), h.host));
+  assert.equal(out.status, 'error');
+  assert.equal(out.error.code, 'gateway_budget');
+  assert.equal(h.chats.length, 1, 'Large 4 would meet the same budget');
+
+  sandbox = load();
+  forms(sandbox);
+  h = host([{ status: 403, body: '{"error":{"message":"tier_not_allowed"}}' }]);
+  out = plain(sandbox.C8O.nocodeFormGenerate.run(Object.assign({ model: LARGE4 }, PARAMS), h.host));
+  assert.equal(out.status, 'error');
+  assert.equal(out.error.code, 'gateway_error');
+  assert.equal(h.chats.length, 1, 'the fallback model has no fallback');
+
+  sandbox = load();
+  forms(sandbox);
+  h = host([{ status: 503, body: 'busy' }, { status: 503, body: 'busy' }]);
+  out = plain(sandbox.C8O.nocodeFormGenerate.run(Object.assign({ model: DEEPSEEK }, PARAMS), h.host));
+  assert.equal(out.status, 'error');
+  assert.equal(h.chats.length, 2, 'one fallback per job');
+  assert.equal(out.modelFallback.to, LARGE4);
+
+  // a request the model refuses as such (not the model) is not a refusal of the model
+  sandbox = load();
+  forms(sandbox);
+  h = host([{ status: 400, body: '{"error":{"message":"Prompt contains too many tokens"}}' }]);
+  out = plain(sandbox.C8O.nocodeFormGenerate.run(Object.assign({ model: DEEPSEEK }, PARAMS), h.host));
+  assert.equal(out.status, 'error');
+  assert.equal(h.chats.length, 1);
+  assert.equal(out.model, DEEPSEEK);
+});
+
+test('a running answer names the model; a repair keeps the model the job fell back to', () => {
+  const sandbox = load();
+  forms(sandbox);
+  const bad = Object.assign({}, FORM, { bad: true });
+  const h = host([{ status: 403, body: 'tier_not_allowed' }, { content: bad, pendingMs: 50000 }, { content: FORM }]);
+  const first = plain(sandbox.C8O.nocodeFormGenerate.run(Object.assign({ model: DEEPSEEK, reasoning: 'high' }, PARAMS), h.host));
+  assert.equal(first.status, 'running');
+  assert.equal(first.model, LARGE4);
+  assert.equal(first.modelLabel, 'Mistral Large 4');
+  const done = plain(sandbox.C8O.nocodeFormGenerate.run({ jobId: first.jobId, token: PARAMS.token, userId: PARAMS.userId }, h.host));
+  assert.equal(done.status, 'created');
+  assert.equal(h.chats[2].body.model, LARGE4, 'the repair stays on the fallback model');
+  assert.equal(h.chats[2].body.reasoning_effort, 'high');
+  assert.deepEqual(done.usage.perCall.map(c => c.stage), ['generate', 'generate', 'repair']);
+});
+
+test('each answer says whether it kept the one-JSON-object rule', () => {
+  const sandbox = load();
+  forms(sandbox);
+  const api = sandbox.C8O.nocodeFormGenerate;
+  const json = JSON.stringify(FORM);
+  for (const [text, format] of [[json, 'json'], ['```json\n' + json + '\n```', 'fenced'], ['Voici le formulaire :\n' + json, 'wrapped'], ['Je ne peux pas.', 'none']]) {
+    assert.equal(api.internals.answerFormat(text), format);
+  }
+  const h = host([{ text: '```json\n' + json + '\n```' }]);
+  const out = plain(api.run(Object.assign({ model: DEEPSEEK }, PARAMS), h.host));
+  assert.equal(out.status, 'created', 'a fenced answer is still read');
+  assert.equal(out.usage.perCall[0].format, 'fenced');
+  assert.equal(out.usage.perCall[0].reasoning, 120);
 });
