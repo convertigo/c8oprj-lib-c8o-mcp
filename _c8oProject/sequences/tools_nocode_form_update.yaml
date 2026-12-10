@@ -49,8 +49,8 @@ responseTimeout: 300
   comment: Form document id to update.
   description: Form document id to update.
 ↓rev [variables.RequestableVariable-1780100000405]: 
-  comment: Optional revision forwarded to APIV2_getDocument.
-  description: Optional revision forwarded to APIV2_getDocument.
+  comment: 'Optional revision you read: a form at another revision now is refused before anything is saved (conflict, revision_changed): read it again.'
+  description: 'Optional revision you read: a form at another revision now is refused before anything is saved (conflict, revision_changed): read it again.'
 ↓patch [variables.RequestableVariable-1780100000406]: 
   comment: JSON merge patch to apply to the fetched form document.
   description: JSON merge patch to apply to the fetched form document.

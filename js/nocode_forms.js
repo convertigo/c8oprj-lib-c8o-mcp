@@ -1368,9 +1368,14 @@ C8O.nocodeForms = C8O.nocodeForms || {};
         authentication: authentication || { authenticated: false }
       };
     }
+    // 2026-12-10 B1: the revision asked was lost on the way and the latest one answered without a word. C8Oforms reads it
+    // now (APIV2_getDocument rev, its answer revision), with the rights of the user on the form now and at that revision.
+    var askedRevision = trimmed(opts.rev);
+    var listRevisions = opts.revisions === true || trimmed(opts.revisions).toLowerCase() === "true";
     var response = callC8oSequence(opts.project || opts.projectName || "C8Oforms", "APIV2_getDocument", {
       id: String(id),
-      rev: opts.rev || "",
+      rev: askedRevision,
+      revisions: listRevisions ? "true" : "false",
       fromResponse: "false",
       exportForm: "false"
     });
@@ -1383,6 +1388,10 @@ C8O.nocodeForms = C8O.nocodeForms || {};
         error: error,
         response: unwrapApiResult(response)
       };
+    }
+    var revision = revisionAnswered(response);
+    if (revision && trimmed(revision.error).length) {
+      return revisionRefused(revision, askedRevision);
     }
     var form = unwrapApiResult(response);
     if (form && Object.prototype.hasOwnProperty.call(form, "res")) {
@@ -1398,7 +1407,48 @@ C8O.nocodeForms = C8O.nocodeForms || {};
         }
       };
     }
+    if (askedRevision.length && !revision) {
+      // a C8Oforms that does not read a revision answers the latest one: said, never taken for the revision asked
+      revision = { asked: askedRevision, latest: String(form._rev), unsupported: !sameRevision(askedRevision, form._rev) };
+      if (!revision.unsupported) { revision.read = String(form._rev); revision.current = true; }
+    }
+    if (revision) {
+      // kept beside the form, never in it: a form read is saved again by the writes
+      Object.defineProperty(form, "__c8oRevision", { value: revision, enumerable: false, configurable: true, writable: true });
+    }
     return form;
+  }
+
+  // The answer revision of C8Oforms APIV2_getDocument (2026-12-10 B1), or null (none asked nor listed, an older C8Oforms).
+  function revisionAnswered(response) {
+    var document = response && (response.document || (response.doc && response.doc.document));
+    var revision = document && document.revision;
+    return revision && typeof revision === "object" && trimmed(revision.latest).length ? revision : null;
+  }
+
+  // A revision asked as a whole revision ("45-3fc5…") or the number of its generation ("45").
+  function sameRevision(asked, rev) {
+    var wanted = trimmed(asked);
+    var actual = trimmed(rev);
+    return wanted === actual || (/^[0-9]+$/.test(wanted) && actual.indexOf(wanted + "-") === 0);
+  }
+
+  function revisionList(revision) {
+    return ensureArray(revision && revision.available).map(function (item) { return String(item); });
+  }
+
+  function revisionRefused(revision, asked) {
+    var available = revisionList(revision);
+    var kept = available.length ? " The revisions still kept, newest first: " + available.slice(0, 20).join(", ") + (available.length > 20 ? ", ..." : "") + "." : "";
+    var message = trimmed(revision.error) === "revision_not_allowed"
+      ? "Revision " + asked + " of this form was not shared with the authenticated No Code user: it is not read, and no other revision is answered instead."
+      : "Revision " + asked + " of this form is no longer kept, or is not one of its revisions: nothing is read, and no other revision is answered instead.";
+    return {
+      status: "unavailable",
+      fetched: false,
+      error: { code: trimmed(revision.error), message: message + kept + " The latest is " + trimmed(revision.latest) + "." },
+      revision: { asked: asked, latest: trimmed(revision.latest), available: available }
+    };
   }
 
   // What each section of the guidance holds, for the index of the core; the C8Oforms of the server describes its own.
@@ -2323,12 +2373,35 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   function nothingToSave(code, message) {
     return { status: "error", saved: false, error: { code: code, message: message + ": nothing was saved. Read a form with nocode-form-get" } };
   }
+  // The rev an edit or an update is given is the revision the agent read: the form is read as it is now, and a form at
+  // another revision now is refused before anything is changed (2026-12-10 B1: the rev was lost, an older one ignored).
+  function latestForWrite(id, options) {
+    var expected = trimmed(options && options.rev);
+    var current = getForm(id, withoutKey(options || {}, "rev"));
+    if (current && current.fetched === false) {
+      current.saved = false;
+      return current;
+    }
+    if (expected.length && current && current._rev != null && !sameRevision(expected, current._rev)) {
+      return {
+        status: "conflict",
+        saved: false,
+        id: String(current._id),
+        rev: String(current._rev),
+        error: {
+          code: "revision_changed",
+          message: "Nothing was saved: the form is at revision " + String(current._rev) + " now, not " + expected + " (the rev given). Read it again with nocode-form-get and reconsider the change; never retry it blindly."
+        }
+      };
+    }
+    return current;
+  }
+
   C8O.nocodeForms.update = function (id, patch, options) {
     if (!patch || typeof patch !== "object" || Array.isArray(patch) || !Object.keys(patch).length) { return nothingToSave("empty_patch", "The patch changes nothing"); }
     try { resolveAttachmentImages(patch, options); } catch (attachmentError) { return attachmentFailure(attachmentError); }
-    var current = getForm(id, options);
-    if (current && current.fetched === false) {
-      current.saved = false;
+    var current = latestForWrite(id, options);
+    if (current && (current.fetched === false || current.status === "conflict")) {
       return current;
     }
     var currentForm = current && current.res ? current.res : current;
@@ -2531,9 +2604,8 @@ C8O.nocodeForms = C8O.nocodeForms || {};
         if (requestedOperations.length !== 1) { throw new Error("finalize_baserow_bindings must be the only operation; resume the saved creation before other edits"); }
         return resumeBaserowFinalization(id, options);
       }
-      var current = getForm(id, options);
-      if (current && current.fetched === false) {
-        current.saved = false;
+      var current = latestForWrite(id, options);
+      if (current && (current.fetched === false || current.status === "conflict")) {
         return current;
       }
       var currentForm = current && current.res ? current.res : current;
@@ -2862,10 +2934,46 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   // nocode-form-get: the saved form, some of its parts (component, page, flow), its outline, or the texts that hold a
   // word (find). A form whose view is over AGENT_FORM_MAX_CHARS answers its outline unless whole:true is asked. The whole
   // form and the outline come with the shared style sheets of the application by name (sharedStyleSheets).
+  // nocode-form-get: the form as saved, or the revision asked (2026-12-10 B1), whose answer says which revision it is.
   C8O.nocodeForms.read = function (id, ask, options) {
-    var question = ask || {};
     var current = getForm(id, options);
     if (current && current.fetched === false) { return current; }
+    var revision = current && current.__c8oRevision;
+    if (revision && revision.unsupported) {
+      return {
+        status: "unavailable",
+        fetched: false,
+        error: {
+          code: "revision_not_supported",
+          message: "The C8Oforms of this server reads the latest revision of a form only (" + revision.latest + "): revision " + revision.asked +
+            " was not read, and the latest is not answered instead. Read the latest without rev, or ask the user to look in the version history of No Code Studio."
+        },
+        revision: { asked: revision.asked, latest: revision.latest }
+      };
+    }
+    return withRevision(readSaved(current, ask, options), revision);
+  };
+
+  // The revision a read answered, when one was asked or listed: an older one is said, never taken for the latest.
+  function withRevision(answer, revision) {
+    if (!revision || !answer || typeof answer !== "object") { return answer; }
+    var out = { latest: String(revision.latest) };
+    if (revision.asked != null) {
+      out.asked = String(revision.asked);
+      out.read = String(revision.read);
+      out.current = revision.current === true;
+      if (!out.current) {
+        out.note = "This is revision " + out.read + ", not the latest (" + out.latest + "): what it holds is how the form was then, read only. " +
+          "To change the form, read the latest without rev first; a write with this rev is refused (revision_changed).";
+      }
+    }
+    if (revision.available != null) { out.available = revisionList(revision); }
+    answer.revision = out;
+    return answer;
+  }
+
+  function readSaved(current, ask, options) {
+    var question = ask || {};
     var wanted = trimmed(question.find);
     var asksParts = partRefs(question.component).length + partRefs(question.page).length + partRefs(question.flow).length > 0;
     var answer;
@@ -2924,7 +3032,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       }
     }
     return withStyleSheets({ status: "ok", fetched: true, form: view }, current, options);
-  };
+  }
 
   // Where a stored value is, in words, from its path (generic: the keys the components, steps and sources use).
   function codePlace(path) {

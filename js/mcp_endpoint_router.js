@@ -597,6 +597,8 @@ var ARGUMENT_ALIASES = {
   tools_nocode_group_list: { query: "name", q: "name", search: "name", filter: "name", group: "name", groupName: "name" },
   tools_nocode_group_create: { group: "name", groupName: "name", group_name: "name", role: "name", roleName: "name", users: "members", emails: "members", member: "members", user: "members", email: "members" },
   tools_nocode_group_member_add: { name: "group", groupName: "group", group_name: "group", role: "group", roleName: "group", users: "members", emails: "members", member: "members", user: "members", email: "members" },
+  // 2026-12-10 B1: the revision to read and the list of the revisions kept, by the names CouchDB and the agents give them
+  tools_nocode_form_get: { revision: "rev", _rev: "rev", version: "rev", revs_info: "revisions", listRevisions: "revisions", list_revisions: "revisions", revsInfo: "revisions" },
   tools_nocode_form_list: { query: "name", q: "name", search: "name", filter: "name", text: "name", size: "limit", pageSize: "limit", page_size: "limit", nextCursor: "cursor", pageToken: "cursor", page_token: "cursor", next: "cursor" },
   // a path the agent saw keeps only its file name (js/attachment_read.js)
   tools_nocode_attachment_read: { file: "name", fileName: "name", filename: "name", file_name: "name", attachment: "name", attachmentName: "name", path: "name", sheetName: "sheet", sheet_name: "sheet", tab: "sheet", nextOffset: "offset", next_offset: "offset", start: "offset", cursor: "offset", rows: "limit", size: "limit", pageSize: "limit", page_size: "limit", maxRows: "limit" },

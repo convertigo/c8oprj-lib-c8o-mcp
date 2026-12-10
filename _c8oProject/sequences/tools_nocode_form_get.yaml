@@ -14,7 +14,7 @@ comment: |
         outline: typeof outline === "undefined" ? null : outline,
         whole: typeof whole === "undefined" ? null : whole,
         warnings: typeof warnings === "undefined" ? null : warnings
-      }, { project: "C8Oforms", rev: rev, token: token });
+      }, { project: "C8Oforms", rev: rev, revisions: typeof revisions === "undefined" ? null : revisions, token: token });
     } catch (e) {
       result = { status: "error", fetched: false, error: { code: "form_read_failed", message: "Unable to read the form through the No Code API." } };
     }'
@@ -36,7 +36,11 @@ comment: |
   description: Form document id.
   required: true
 ↓rev [variables.RequestableVariable-1789129239384]: 
-  comment: Optional revision. Empty reads latest.
+  comment: 'Optional revision to read: a whole revision (45-3fc5…) or the number of its generation (45), read with the rights the user has on the form now and at that revision; the answer revision says which one was read. One no longer kept answers revision_unavailable with the revisions still kept, never another revision. Empty reads the latest.'
+  description: 'Optional revision to read: a whole revision (45-3fc5…) or the number of its generation (45), read with the rights the user has on the form now and at that revision; the answer revision says which one was read. One no longer kept answers revision_unavailable with the revisions still kept, never another revision. Empty reads the latest.'
+↓revisions [variables.RequestableVariable-1825000000101]: 
+  comment: Optional, true adds to the answer the revisions of the form still kept (revision.available, newest first), to choose one to read with rev.
+  description: Optional, true adds to the answer the revisions of the form still kept (revision.available, newest first), to choose one to read with rev.
 ↓find [variables.RequestableVariable-1793300000001]: 
   comment: Optional text. Answers the visible texts of the form that hold it (matches), then the stored values that hold it (codeMatches, card templates, expressions, filters, record variables, conditions), case and accents ignored, each with its path, instead of the whole form.
   description: Optional text. Answers the visible texts of the form that hold it (matches), then the stored values that hold it (codeMatches, card templates, expressions, filters, record variables, conditions), case and accents ignored, each with its path, instead of the whole form.
