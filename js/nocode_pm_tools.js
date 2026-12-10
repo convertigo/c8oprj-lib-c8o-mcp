@@ -550,7 +550,11 @@ C8O.nocodePmTools = C8O.nocodePmTools || {};
       }
     };
     if (sharing.firstPublication === true) {
+      // as No Code Studio before publishing (popOverPublishDoc): a first publication shows whom it reaches, not who gains
+      // the access (everyone does); the key still covers the whole lists
       out.firstPublication = true;
+      delete out.gaining;
+      delete out.gainingCount;
     }
     return out;
   };

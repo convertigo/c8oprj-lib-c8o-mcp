@@ -272,7 +272,7 @@ test('go: settingsChanged compares the access settings of the draft and of the v
   assert.equal(api.settingsDiffer(Object.assign({}, draft, { sharedAnonymous: true }), online), true);
   assert.equal(api.settingsDiffer(draft, null), false);
   const equal = plain(api.publishAsk({ id: 'f1' }, fresh(), fakeHost({ preview: { error: 'unauthorized' }, published: Object.assign({}, online), form: Object.assign({}, FORM, { c8oGrp: online.c8oGrp }) })));
-  assert.deepEqual(equal.access, { status: 'unavailable', reason: 'unauthorized' }, 'false is never shown');
+  assert.deepEqual(equal.access, { status: 'unavailable', reason: 'unauthorized' }, 'false is never shown; an author without the right to edit gets no list');
   assert.equal(plain(api.publishAsk({ id: 'f1' }, fresh(), fakeHost({ preview: { error: 'preview_failed' } }))).access.reason, 'preview_failed');
 });
 
@@ -287,6 +287,13 @@ test('go: nothing new, blocking issues or a first publication', () => {
   assert.equal(first.current, null);
   assert.equal(first.access.firstPublication, true);
   assert.equal(first.access.losingCount, 0, 'computed: no one loses the access');
+  // as No Code Studio before publishing: a first publication shows whom it reaches, never a list of who gains the access
+  const firstReach = plain(api.publishAsk({ id: 'f1' }, fresh(), fakeHost({ published: null, preview: { ok: true, sharing: {
+    accounts: [account('C8Oreserved_ines@example.org', ['edit']), account('Salariés')], gaining: [account('C8Oreserved_ines@example.org', ['edit']), account('Salariés')],
+    losing: [], changed: [], firstPublication: true } } })));
+  assert.equal(firstReach.access.gaining, undefined);
+  assert.equal(firstReach.access.gainingCount, undefined);
+  assert.deepEqual(firstReach.access.reach, { users: 1, groups: 1, anyone: false });
 });
 
 test('go: five names at their bounds in each list answer under 1,800 characters', () => {
