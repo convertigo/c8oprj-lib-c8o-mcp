@@ -402,7 +402,9 @@ test('a model the gateway refuses for the key gives way to Mistral Large 4 once,
     { status: 401, body: '{"error":{"message":"key not allowed to access model. This key can only access models=[\'mistral/mistral-large-4\']. Tried to access mistral/deepseek-v4-1-flash-1017","type":"key_model_access_denied","code":"401"}}' },
     { status: 400, body: '{"error":{"message":"model_not_allowed: The gateway does not give access to the model","code":"400"}}' },
     { status: 404, body: '{"error":{"message":"Invalid model name passed in model=mistral/deepseek-v4-1-flash-1017"}}' },
-    { status: 503, body: '{"error":{"message":"Service Unavailable"}}' }
+    { status: 503, body: '{"error":{"message":"Service Unavailable"}}' },
+    // the gateway's answer on 10/12 for a model the key does not reach (163 ms, nothing billed)
+    { status: 403, body: '{"error":{"message":"The requested model \'mistral/deepseek-v4-1-flash-0000\' is not available for this API key, or the model name is invalid. Check the models available to you and try again.","type":"key_model_access_denied","param":"model","code":"403"}}' }
   ]) {
     const sandbox = load();
     const calls = forms(sandbox);
