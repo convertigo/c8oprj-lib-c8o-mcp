@@ -1809,13 +1809,25 @@ function planApp(spec, tables = [TICKETS], options = {}) {
       return { status: 'ok', schema, actions: schema.tables.filter(t => t.id == null).map(t => ({ type: 'create_table', table: t.name })), created: {} };
     }
   });
-  if (options.features) C8O.nocodeForms.servedFeatures = () => options.features;
+  // the output of a C8Oforms without the theme model (contract before v95), whatever the export: the themed output has its
+  // own tests (validate_nocode_app_theme.cjs)
+  C8O.nocodeForms.servedFeatures = () => options.features || { columnFormats: true };
   let compiled = null;
   const compile = C8O.nocodeForms.compile;
-  C8O.nocodeForms.compile = (reduced, o) => (compiled = compile(reduced, o));
+  C8O.nocodeForms.compile = (reduced, o) => {
+    compiled = compile(reduced, o);
+    // The styles written by hand a C8Oforms with the theme model warns (contract v99): such a server gets the themed
+    // output (validate_nocode_app_theme.cjs), never the output of before these tests pin.
+    if (compiled && compiled.validation && !options.features) {
+      compiled.validation.warnings = compiled.validation.warnings.filter(w => !THEMED_SERVER_WARNINGS.includes(w.code));
+      compiled.validation.warningCount = compiled.validation.warnings.length;
+    }
+    return compiled;
+  };
   const result = C8O.nocodeApp.create({ mode: 'plan', ...spec }, { token: 't' });
   return { result: clone(result), form: compiled && clone(compiled.form), validation: compiled && clone(compiled.validation), calls };
 }
+const THEMED_SERVER_WARNINGS = ['inline_style', 'hex_equals_theme', 'repeated_box_style'];
 const byName = (form, name) => form.formulaire.find(item => item.name === name);
 const flowOf = (form, id) => form.flows.find(flow => flow.id === id);
 const byId = (form, id) => form.formulaire.find(item => String(item.id) === String(id));

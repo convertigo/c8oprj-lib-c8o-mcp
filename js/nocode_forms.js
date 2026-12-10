@@ -1724,11 +1724,25 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   C8O.nocodeForms.unwrittenSettings = unwrittenSettings;
 
   // What the C8Oforms of the server writes beyond its first contracts, read from the contract it serves (never from its
-  // version number): columnFormats, the number format of a column of a grid or a card list (C8Oforms contract v91).
+  // version number): columnFormats, the number format of a column of a grid or a card list (C8Oforms contract v91);
+  // theme, the theme of the application (rootFields.theme, v93); pageHeader, the header a page draws itself
+  // (pageFields.header, v94); productStyles, the ids of the ready-made styles of the product that follow the theme
+  // (styleRendering.productStyles, v95, with the text classes of the theme).
   C8O.nocodeForms.servedFeatures = function (options) {
     try {
-      var text = JSON.stringify(formsRun("contract", {}, options || {}));
-      return { columnFormats: text.indexOf("columnFormats") >= 0 };
+      var forms = formsRun("contract", {}, options || {});
+      var sections = forms && forms.sections && typeof forms.sections === "object" ? forms.sections : {};
+      function part(name, key) { var section = sections[name]; return section && typeof section === "object" ? section[key] : null; }
+      var product = part("styleRendering", "productStyles");
+      var styles = product && Array.isArray(product.styles) ? product.styles.map(function (style) { return style && style.id ? String(style.id) : ""; }).filter(Boolean) : [];
+      var theme = part("rootFields", "theme");
+      var header = part("pageFields", "header");
+      return {
+        columnFormats: JSON.stringify(forms).indexOf("columnFormats") >= 0,
+        theme: !!(theme && typeof theme === "object"),
+        pageHeader: !!(header && typeof header === "object"),
+        productStyles: styles
+      };
     } catch (_noContract) {
       return {};
     }
