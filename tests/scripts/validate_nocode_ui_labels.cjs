@@ -110,9 +110,10 @@ test('the answers that name a screen, a menu or a button of the Studio say which
     for (const pattern of patterns) assert.match(read(file), pattern, file);
   }
   const baserow = read('js/nocode_baserow.js');
-  assert.equal((baserow.match(/open Home \(Database\) in the side menu of No Code Studio once/g) || []).length, 4);
+  // one more since rows-create and rows-update (2026-12-10-2 M7), which share one message
+  assert.equal((baserow.match(/open Home \(Database\) in the side menu of No Code Studio once/g) || []).length, 5);
   assert.equal((baserow.match(/Home \(Database\) in the side menu of No Code Studio once, then retry; this tool does not create a workspace/g) || []).length, 1);
-  assert.equal((baserow.match(/\["homeDatabase"\]/g) || []).length, 5);
+  assert.equal((baserow.match(/\["homeDatabase"\]/g) || []).length, 6);
   for (const file of ['js/nocode_baserow.js', 'js/nocode_app.js', 'js/nocode_publish.js', 'js/nocode_workflow_tools.js', 'js/nocode_form_version.js']) {
     assert.doesNotMatch(read(file), /No Code Studio data tab|Manage access rights|Settings, Group management|« Nouvelle demande » in French/, file);
   }

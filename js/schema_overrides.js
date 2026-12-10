@@ -1002,6 +1002,57 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     };
   }
 
+  // 2026-12-10-2 M7: rows written in a table of the user's catalog, by field name, with the user's own Baserow account.
+  function nocodeBaserowRowsWriteInputSchema(update) {
+    return {
+      type: "object",
+      properties: {
+        table: { description: "Id of the Baserow table (a number): from nocode-baserow-catalog-list, or forms_config.table_id_int of a source or an action read by nocode-form-get. Its path Workspace~>Base~>Table is accepted too." },
+        rows: {
+          type: "array",
+          minItems: 1,
+          maxItems: 200,
+          items: { type: "object", additionalProperties: true },
+          description: update ?
+            "The rows to change, 200 at most: each { id, <field name>: <value>, ... } with its id (nocode-baserow-rows-list answers it) and the fields it changes; the other fields keep their values. A select by its option (its value or its id), a link by the ids of the rows it links (the whole list), a checkbox true or false. A computed field (formula, lookup, rollup, count...) or a file field is refused." :
+            "The rows to create, 200 at most: each an object of field names and values, as nocode-baserow-rows-list answers them, without id. A select by its option (its value or its id), a link by the ids of the rows it links, a checkbox true or false. A computed field (formula, lookup, rollup, count...) or a file field is refused."
+        },
+        mode: { type: "string", enum: ["apply", "plan"], default: "apply", description: "apply (the default) writes the rows; plan checks them and writes nothing." },
+        token: nocodeFormsTokenProperty()
+      },
+      required: ["table", "rows"],
+      additionalProperties: false
+    };
+  }
+
+  // 2026-12-10-2 M2: the installed application of a published form, through APIV2_Publish without a new version.
+  function nocodeFormPwaUpdateInputSchema() {
+    var color = function (text) { return { type: "string", pattern: "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$", description: text }; };
+    return {
+      type: "object",
+      properties: {
+        project: nocodeFormsProjectProperty(),
+        id: { type: "string", description: "Draft form document id of the published application (nocode-form-list), without the published_ prefix." },
+        name: { type: "string", maxLength: 45, description: "Name of the installed application." },
+        shortName: { type: "string", maxLength: 30, description: "Short name, under the icon on a phone (about 12 characters show)." },
+        themeColor: color("Theme color #RRGGBB: the status bar of the installed application. The main color of the application (its settings, Styles), when it has one, wins (warning theme_color_of_application)."),
+        backgroundColor: color("Background color #RRGGBB of the splash screen of the installed application."),
+        icon: {
+          anyOf: [
+            { type: "string" },
+            { type: "object", properties: { base64: { type: "string" }, contentType: { type: "string" } }, required: ["base64"], additionalProperties: false }
+          ],
+          description: "Icon: a PNG or JPEG image in base64, a data URL (data:image/png;base64,...), or { base64, contentType }. Checked to be such an image: 2 MB and 48 to 4096 pixels a side at most; 512 x 512 is best (a smaller or not square one answers a warning)."
+        },
+        iconColor: color("In place of icon: an icon of one color #RRGGBB, as No Code Studio draws one."),
+        pwaId: { type: "string", description: "pwaId of an update that answered status running: given with id, the call waits for that same update and answers its result; with a pwaId the tool never updates again." },
+        token: nocodeFormsTokenProperty()
+      },
+      required: ["id"],
+      additionalProperties: false
+    };
+  }
+
   function nocodeBaserowRowsListInputSchema() {
     var condition = {
       type: "object",
@@ -3733,6 +3784,12 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     if (seq === "tools_nocode_baserow_rows_list") {
       return nocodeBaserowRowsListInputSchema();
     }
+    if (seq === "tools_nocode_baserow_rows_create" || seq === "tools_nocode_baserow_rows_update") {
+      return nocodeBaserowRowsWriteInputSchema(seq === "tools_nocode_baserow_rows_update");
+    }
+    if (seq === "tools_nocode_form_pwa_update") {
+      return nocodeFormPwaUpdateInputSchema();
+    }
     if (seq === "tools_nocode_baserow_rows_delete") {
       return nocodeBaserowRowsDeleteInputSchema();
     }
@@ -4145,6 +4202,10 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     tools_nocode_app_create: true,
     tools_nocode_baserow_schema_apply: true,
     tools_nocode_baserow_rows_delete: true,
+    // 2026-12-10-2 M7 and M2
+    tools_nocode_baserow_rows_create: true,
+    tools_nocode_baserow_rows_update: true,
+    tools_nocode_form_pwa_update: true,
     // refused in read-only mode only (C8O.studioWriteConfirm.UNCONFIRMED_WRITES)
     tools_nocode_form_version_create: true,
     // always held on a card of the Tigo panel (js/nocode_groups.js, js/nocode_write_confirm.js ALWAYS_CONFIRM)

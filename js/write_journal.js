@@ -711,6 +711,8 @@ if (typeof C8O === "undefined") {
     tools_nocode_form_edit: form("changed"),
     tools_nocode_form_update: form("changed"),
     tools_nocode_form_publish: form("changed", "published"),
+    // 2026-12-10-2 M2: the installed application of the form
+    tools_nocode_form_pwa_update: form("changed", "installed application"),
     tools_nocode_baserow_schema_apply: baserowSchema,
     // batch-call records each of its writes itself (js/tools_batch_call.js), with the whole answer of its tool
     tools_batch_call: nothing,

@@ -224,6 +224,219 @@ C8O.nocodePublish = C8O.nocodePublish || {};
     return { res: res && typeof res === "object" ? res : {} };
   }
 
+  // ---- nocode-form-pwa-update (2026-12-10-2 M2) ---------------------------------------------------------------------
+  // The installed application of a published form (its PWA: name, short name, theme color, splash color, icon) was set only
+  // in No Code Studio (Published > ... > Update the progressive web application), the icon chosen as a file of the device.
+  // The same sequence as that screen: C8Oforms.APIV2_Publish with publishing false (no new version) and the settings of the
+  // application, with the same rights (the owner or an editor with the publication right). The access of the application
+  // is sent back as it is (APIV2_Publish computes it from the call: left out, it would make it anonymous). The icon is given
+  // in base64 (PNG or JPEG), checked to be one: its type from its first bytes, decoded as an image, 2 MB and 48 to 4096
+  // pixels a side at most; or iconColor, an icon of one color as the screen draws it.
+  var PWA_ICON_MAX_BYTES = 2 * 1024 * 1024;
+  var PWA_ICON_MIN_SIDE = 48;
+  var PWA_ICON_MAX_SIDE = 4096;
+  var PWA_NAME_MAX = 45;
+  var PWA_SHORT_NAME_MAX = 30;
+
+  function pwaIconOf(value) {
+    var given = value && typeof value === "object" ? value : { base64: value };
+    var text = trimmed(given.base64 != null ? given.base64 : given.data);
+    var declared = trimmed(given.contentType || given.content_type || given.mimeType).toLowerCase();
+    var dataUrl = /^data:([^;,]+)?(;base64)?,/i.exec(text);
+    if (dataUrl) {
+      declared = declared || trimmed(dataUrl[1]).toLowerCase();
+      text = text.substring(dataUrl[0].length);
+    }
+    text = text.replace(/\s+/g, "");
+    if (!text.length || !/^[A-Za-z0-9+\/]+={0,2}$/.test(text)) {
+      return { error: "icon is an image in base64 (PNG or JPEG), as a text or a data URL (data:image/png;base64,...)." };
+    }
+    if (Math.floor(text.length * 3 / 4) > PWA_ICON_MAX_BYTES + 3) {
+      return { error: "The icon is over 2 MB: give a smaller image (512 x 512 pixels is enough)." };
+    }
+    var bytes;
+    try {
+      bytes = java.util.Base64.getDecoder().decode(new java.lang.String(text));
+    } catch (_badBase64) {
+      return { error: "icon is not valid base64." };
+    }
+    if (bytes.length > PWA_ICON_MAX_BYTES) {
+      return { error: "The icon is over 2 MB: give a smaller image (512 x 512 pixels is enough)." };
+    }
+    var b = function (i) { return i < bytes.length ? (bytes[i] & 0xff) : -1; };
+    var type = b(0) === 0x89 && b(1) === 0x50 && b(2) === 0x4e && b(3) === 0x47 && b(4) === 0x0d && b(5) === 0x0a && b(6) === 0x1a && b(7) === 0x0a ? "image/png" :
+      (b(0) === 0xff && b(1) === 0xd8 && b(2) === 0xff ? "image/jpeg" : null);
+    if (!type) {
+      return { error: "The icon is not a PNG nor a JPEG image (its first bytes say so" + (declared.length ? ", whatever its type " + declared + " says" : "") + "): give a PNG or a JPEG image." };
+    }
+    var image = null;
+    try {
+      image = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(bytes));
+    } catch (_unreadable) {
+      image = null;
+    }
+    if (image == null) {
+      return { error: "The icon could not be read as an image: give a valid PNG or JPEG image." };
+    }
+    var width = image.getWidth();
+    var height = image.getHeight();
+    if (width < PWA_ICON_MIN_SIDE || height < PWA_ICON_MIN_SIDE || width > PWA_ICON_MAX_SIDE || height > PWA_ICON_MAX_SIDE) {
+      return { error: "The icon is " + width + " x " + height + " pixels: each side is " + PWA_ICON_MIN_SIDE + " to " + PWA_ICON_MAX_SIDE + " pixels (512 x 512 is best)." };
+    }
+    var warnings = [];
+    if (width !== height) {
+      warnings.push({ code: "icon_not_square", message: "The icon is " + width + " x " + height + " pixels: an installed application shows it in a square, so it is cut or framed. A square image is best." });
+    }
+    if (width < 512 || height < 512) {
+      warnings.push({ code: "icon_small", message: "The icon is " + width + " x " + height + " pixels: it is enlarged for the 512 pixels of an installed application and may look blurred." });
+    }
+    return { bytes: bytes, contentType: type, extension: type === "image/png" ? ".png" : ".jpg", width: width, height: height, warnings: warnings };
+  }
+
+  // The file name is one C8Oforms accepts as an MCP upload (js/upload_path.js): c8o-nocode-thumbnail-<n>.png or .jpg.
+  function writeIconFile(icon) {
+    var file = java.io.File.createTempFile("c8o-nocode-thumbnail-", icon.extension);
+    file.deleteOnExit();
+    java.nio.file.Files.write(file.toPath(), icon.bytes);
+    return file;
+  }
+
+  C8O.nocodePublish.pwaUpdate = function (id, options) {
+    var opts = options || {};
+    var project = trimmed(opts.project) || "C8Oforms";
+    var formId = trimmed(id);
+    var out = function (status, code, message, extra) {
+      var answer = refused(status, code, message, extra);
+      delete answer.published;
+      answer.updated = false;
+      return answer;
+    };
+    if (!formId.length) {
+      return out("invalid", "missing_id", "id is the draft form id of the published application (nocode-form-list).");
+    }
+    if (formId.indexOf("published_") === 0) {
+      return out("invalid", "published_id", "Pass the draft form id, without the published_ prefix.");
+    }
+    var has = function (key) { return opts[key] != null && trimmed(opts[key]).length > 0; };
+    var settings = {};
+    var problems = [];
+    if (has("name")) {
+      settings.name = trimmed(opts.name);
+      if (settings.name.length > PWA_NAME_MAX) { problems.push("name has " + PWA_NAME_MAX + " characters at most."); }
+    }
+    if (has("shortName")) {
+      settings.shortName = trimmed(opts.shortName);
+      if (settings.shortName.length > PWA_SHORT_NAME_MAX) { problems.push("shortName has " + PWA_SHORT_NAME_MAX + " characters at most (about 12 show under the icon of a phone)."); }
+    }
+    ["themeColor", "backgroundColor", "iconColor"].forEach(function (key) {
+      if (has(key)) {
+        settings[key] = hexColor(opts[key]);
+        if (!settings[key]) { problems.push(key + " is a color #RRGGBB or #RGB, not " + JSON.stringify(trimmed(opts[key])) + "."); }
+      }
+    });
+    var icon = null;
+    if (opts.icon != null && trimmed(typeof opts.icon === "object" ? JSON.stringify(opts.icon) : opts.icon).length) {
+      if (settings.iconColor) {
+        problems.push("give icon or iconColor, not both.");
+      } else {
+        icon = pwaIconOf(typeof opts.icon === "string" && /^\s*\{/.test(opts.icon) ? JSON.parse(opts.icon) : opts.icon);
+        if (icon.error) { problems.push(icon.error); }
+      }
+    }
+    if (problems.length) {
+      return out("invalid", "invalid_pwa_settings", "Nothing was changed: " + problems.join(" "), { id: formId });
+    }
+    if (!Object.keys(settings).length && !icon) {
+      return out("invalid", "nothing_to_update", "Give at least one of name, shortName, themeColor, backgroundColor, icon (base64) or iconColor.", { id: formId });
+    }
+
+    var draft = C8O.nocodeForms.get(formId, { project: project, token: opts.token });
+    if (!draft || draft.fetched === false) {
+      var unread = draft || { status: "error" };
+      delete unread.fetched;
+      unread.updated = false;
+      return unread;
+    }
+    if (draft.c8o_view_type_drafts_form !== true && trimmed(draft.c8o_view_type_drafts_form) !== "true") {
+      return out("invalid", "not_a_draft", "This document is not a No Code form draft.", { id: formId });
+    }
+    var publishedId = "published_" + formId;
+    var pwaBefore = readDocument(project, publishedId + "_pwa_document");
+    var publishedBefore = readDocument(project, publishedId);
+    if (!pwaBefore || !publishedBefore) {
+      return out("invalid", "not_published", "This form has no installed application yet: it is made at its first publication (nocode-form-publish, on the request of the user). Nothing was changed.", { id: formId });
+    }
+    var access = accessOf(pwaBefore, publishedBefore);
+    var pwa = {
+      backgroundColor: settings.backgroundColor || trimmed(pwaBefore.backgroundColor) || DEFAULT_BACKGROUND_COLOR,
+      name: settings.name || trimmed(pwaBefore.name) || trimmed(draft.name) || formId,
+      notAnonymous: access !== "anonymous",
+      originalFormId: publishedId,
+      querystr: pwaBefore.queryStr != null ? String(pwaBefore.queryStr) : "",
+      queryStr: pwaBefore.queryStr != null ? String(pwaBefore.queryStr) : "",
+      shortName: settings.shortName || trimmed(pwaBefore.shortName) || trimmed(draft.name) || formId,
+      themeColor: settings.themeColor || trimmed(pwaBefore.themeColor) || DEFAULT_THEME_COLOR,
+      // no new icon: the one of the application stays; originalThumbnail is never sent (it would change the thumbnail of
+      // the form too)
+      thumbnail: { fromVar: false, fromId: "", content_type: "" }
+    };
+    var file = null;
+    var warnings = icon ? icon.warnings.slice() : [];
+    var appColor = draft.config && draft.config.theme && typeof draft.config.theme.color === "string" ? trimmed(draft.config.theme.color) : "";
+    if (settings.themeColor && appColor.length && appColor.toLowerCase() !== settings.themeColor.toLowerCase()) {
+      warnings.push({ code: "theme_color_of_application", message: "The application has a main color (" + appColor + ", its settings, Styles): the installed application takes it as its theme color, not " +
+        settings.themeColor + ". To change it, change the main color (nocode-form-edit set_root themeColor), then call this tool again." });
+    }
+    var outcome;
+    try {
+      if (icon) {
+        file = writeIconFile(icon);
+        pwa.thumbnail = { fromVar: true, fromId: "", content_type: icon.contentType };
+      } else if (settings.iconColor) {
+        file = writeColorIcon(settings.iconColor);
+        pwa.thumbnail = { fromVar: true, fromId: "", content_type: "image/png" };
+      }
+      outcome = callPublish(project, formId, "", { publishing: false, pwa: pwa }, file);
+    } finally {
+      if (file) {
+        try { file["delete"](); } catch (_ignoreIconDelete) {}
+      }
+    }
+    if (outcome.error) {
+      var detail = typeof outcome.error === "object" ? trimmed(outcome.error.message || outcome.error.code) : trimmed(outcome.error);
+      return out("error", "pwa_update_failed", "C8Oforms reported an error while updating the installed application" + (detail.length ? " (" + detail + ")" : "") +
+        ": part of it may be updated. Do not retry: tell the user to check it in No Code Studio (Published).", { id: formId });
+    }
+    var serverRefusal = trimmed(outcome.res.error);
+    if (serverRefusal === "unauthorized") {
+      return out("unauthorized", "unauthorized", "C8Oforms refused: only the owner of the form or an editor with the publication right may change its installed application.", { id: formId });
+    }
+    if (serverRefusal.length) {
+      return out("error", "pwa_update_refused", "C8Oforms refused the update of the installed application (" + serverRefusal + "). Do not retry: tell the user.", { id: formId });
+    }
+    var pwaAfter = readDocument(project, publishedId + "_pwa_document") || {};
+    var published = readDocument(project, publishedId);
+    var result = {
+      status: "ok",
+      updated: true,
+      id: formId,
+      application: {
+        name: trimmed(pwaAfter.name || pwa.name),
+        shortName: trimmed(pwaAfter.shortName || pwa.shortName),
+        themeColor: trimmed(pwaAfter.themeColor || pwa.themeColor),
+        backgroundColor: trimmed(pwaAfter.backgroundColor || pwa.backgroundColor),
+        icon: icon ? icon.contentType + ", " + icon.width + " x " + icon.height : (settings.iconColor ? "one color, " + settings.iconColor : "unchanged"),
+        access: accessOf(pwaAfter, published) || access
+      },
+      link: publishedLink(project, published, publishedId, opts.linkRoot),
+      next: "Tell the user what changed with the names of No Code Studio. An installed application takes the new name, colors and icon when the phone or the browser updates it; reinstalling it shows them at once."
+    };
+    if (warnings.length) {
+      result.warnings = warnings;
+    }
+    return result;
+  };
+
   C8O.nocodePublish.publish = function (id, options) {
     var opts = options || {};
     var project = trimmed(opts.project) || "C8Oforms";

@@ -62,10 +62,17 @@ test('nocode-form-get and nocode-baserow-rows-delete: what the code reads is dec
   const get = inputOf('tools_nocode_form_get');
   assert.deepEqual(askKeys.filter(key => !(key in get.properties)), [], 'nocode-form-get keys missing from the schema');
   const baserow = read('js/nocode_baserow.js');
-  const del = baserow.slice(baserow.indexOf('C8O.nocodeBaserow.rowsDelete = function'), baserow.indexOf('// nocode-baserow-schema-get: the read counterpart'));
+  const del = baserow.slice(baserow.indexOf('C8O.nocodeBaserow.rowsDelete = function'), baserow.indexOf('// nocode-baserow-rows-create and nocode-baserow-rows-update'));
   const optKeys = [...new Set([...del.matchAll(/opts\.([A-Za-z]+)/g)].map(m => m[1]))].filter(key => key !== 'token');
   const rowsDelete = inputOf('tools_nocode_baserow_rows_delete');
   assert.deepEqual(optKeys.filter(key => !(key in rowsDelete.properties)), [], 'rows-delete keys missing from the schema');
+  // nocode-baserow-rows-create and -update (2026-12-10-2 M7) read the same keys
+  const write = baserow.slice(baserow.indexOf('// nocode-baserow-rows-create and nocode-baserow-rows-update'), baserow.indexOf('// nocode-baserow-schema-get: the read counterpart'));
+  const writeKeys = [...new Set([...write.matchAll(/opts\.([A-Za-z]+)/g)].map(m => m[1]))].filter(key => key !== 'token');
+  assert.deepEqual(writeKeys.sort(), ['mode', 'rows', 'table']);
+  for (const sequence of ['tools_nocode_baserow_rows_create', 'tools_nocode_baserow_rows_update']) {
+    assert.deepEqual(writeKeys.filter(key => !(key in inputOf(sequence).properties)), [], sequence + ' keys missing from the schema');
+  }
 });
 
 // normalizeSchema reads a field under several names; the schema publishes one of each. A key read and neither published

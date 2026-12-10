@@ -1,0 +1,42 @@
+accessibility: Private
+comment: |
+  Update rows of a No Code Baserow table
+  Changes rows of a Baserow table with the Baserow account of the authenticated No Code user, in one call of Baserow (200 rows at most): each row gives its id (nocode-baserow-rows-list answers it) and the fields it changes, by field name; the other fields keep their values. A select by its option (its value or its id), a link by the ids of the rows it links (the whole list), a checkbox true or false. A computed field or a file field is refused before anything is written; a row that does not exist refuses the whole call (rows_missing). mode plan checks the rows and writes nothing; apply (the default) writes them. A table the user may not change is refused by Baserow, nothing written. Change rows only when the user asked for it.
+responseTimeout: 300
+↓Run [steps.SimpleStep-1825000000301]: 
+  expression: |
+    'include("js/nocode_baserow.js");
+    result = C8O.nocodeBaserow.rowsUpdate({
+      token: token,
+      table: typeof table === "undefined" ? null : table,
+      rows: typeof rows === "undefined" ? null : rows,
+      mode: typeof mode === "undefined" ? null : mode
+    });'
+↓result [steps.JsonToXmlStep-1825000000302]: 
+  jsonObject: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: JS
+        - →→: result
+  key: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: PLAIN
+        - →→: result
+↓token [variables.RequestableVariable-1825000000303]: 
+  comment: 'No Code Studio bearer token. Leave empty in the integrated assistant: the MCP bearer authentication supplies it.'
+  description: 'No Code Studio bearer token. Leave empty in the integrated assistant: the MCP bearer authentication supplies it.'
+↓table [variables.RequestableVariable-1825000000304]: 
+  comment: Id of the Baserow table, from nocode-baserow-catalog-list or forms_config.table_id_int of a form source; its path Workspace~>Base~>Table is accepted too.
+  description: Id of the Baserow table, from nocode-baserow-catalog-list or forms_config.table_id_int of a form source; its path Workspace~>Base~>Table is accepted too.
+  required: true
+↓rows [variables.RequestableVariable-1825000000305]: 
+  comment: 'List of the rows to change (JSON), 200 at most: each { id, <field name>: <value>, ... } with the fields it changes.'
+  description: 'List of the rows to change (JSON), 200 at most: each { id, <field name>: <value>, ... } with the fields it changes.'
+  required: true
+↓mode [variables.RequestableVariable-1825000000306]: 
+  comment: apply (the default) writes the rows; plan checks them and writes nothing.
+  description: apply (the default) writes the rows; plan checks them and writes nothing.
+  value: apply

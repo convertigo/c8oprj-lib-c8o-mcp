@@ -47,6 +47,9 @@ C8O.nocodeWriteConfirm = C8O.nocodeWriteConfirm || {};
     tools_nocode_app_create: "nocode-app-create",
     tools_nocode_baserow_schema_apply: "nocode-baserow-schema-apply",
     tools_nocode_baserow_rows_delete: "nocode-baserow-rows-delete",
+    tools_nocode_baserow_rows_create: "nocode-baserow-rows-create",
+    tools_nocode_baserow_rows_update: "nocode-baserow-rows-update",
+    tools_nocode_form_pwa_update: "nocode-form-pwa-update",
     tools_nocode_workflow_create: "nocode-workflow-create",
     tools_nocode_workflow_update: "nocode-workflow-update",
     tools_nocode_workflow_form_create: "nocode-workflow-form-create",
@@ -117,7 +120,9 @@ C8O.nocodeWriteConfirm = C8O.nocodeWriteConfirm || {};
     tools_nocode_app_create: { id: "createId", inputs: ["spec"] },
     tools_nocode_baserow_schema_apply: { id: "applyId", inputs: ["schema"] },
     // a publishId only waits: the tool starts no publication with it
-    tools_nocode_form_publish: { id: "publishId", inputs: [] }
+    tools_nocode_form_publish: { id: "publishId", inputs: [] },
+    // a pwaId only waits: the tool starts no update with it
+    tools_nocode_form_pwa_update: { id: "pwaId", inputs: [] }
   };
 
   function asksNothing(value) {
@@ -155,6 +160,10 @@ C8O.nocodeWriteConfirm = C8O.nocodeWriteConfirm || {};
     }
     if (sequence === "tools_nocode_baserow_schema_apply" || sequence === "tools_nocode_baserow_rows_delete") {
       return trimmed(args.mode).toLowerCase() === "apply";
+    }
+    // rows written: apply is their default, plan writes nothing
+    if (sequence === "tools_nocode_baserow_rows_create" || sequence === "tools_nocode_baserow_rows_update") {
+      return trimmed(args.mode).toLowerCase() !== "plan";
     }
     if (sequence === "tools_nocode_app_create") {
       var spec = parsed(args.spec);
@@ -411,6 +420,15 @@ C8O.nocodeWriteConfirm = C8O.nocodeWriteConfirm || {};
       var rows = list(args.ids).length || Number(trimmed(args.expectedCount)) || 0;
       summary.formName = target;
       items.push({ action: "delete_rows", target: target, detail: rows ? String(rows) : (truthy(args.all) ? "all" : "") });
+    } else if (sequence === "tools_nocode_baserow_rows_create" || sequence === "tools_nocode_baserow_rows_update") {
+      // the table and how many rows (the panel words them as for a deletion)
+      var writtenTable = parsed(args.table);
+      var writtenTarget = trimmed(writtenTable && typeof writtenTable === "object" ? (writtenTable.path || writtenTable.id) : writtenTable);
+      summary.formName = writtenTarget;
+      items.push({ action: sequence === "tools_nocode_baserow_rows_create" ? "create_rows" : "update_rows", target: writtenTarget, detail: String(list(args.rows).length || "") });
+    } else if (sequence === "tools_nocode_form_pwa_update") {
+      // the settings of the installed application that change
+      items.push({ action: "update_pwa", target: summary.formName || trimmed(args.id), detail: ["name", "shortName", "themeColor", "backgroundColor", "icon", "iconColor"].filter(function (key) { return trimmed(args[key]).length; }).join(", ") });
     } else if (/^tools_nocode_workflow_/.test(sequence)) {
       workflowItems(sequence, args, form, workflow || {}, summary);
     }

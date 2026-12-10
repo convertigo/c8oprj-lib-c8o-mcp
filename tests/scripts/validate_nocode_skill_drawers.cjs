@@ -88,7 +88,9 @@ const DRAWER_BUDGET = 12000;
 // Then the first agent turn on an application (10/12): an existing form is read by its outline (the turn context, or
 // nocode-form-get outline "app"), then by parts; the same revision read whole again in a conversation answers its
 // outline (SKILL.md tool order, workflow-existing.md step 4, the two bullets on reading merged to stay within budget).
-const SKILL_TEXT_SHA256 = '3f9a79a6e54f91f00d61fca40c8818361981dbd443f5e58c64604d640e06cde9';
+// Then the rows written by the agent and the installed application of a published form (10/12): nocode-baserow-rows-create
+// and -update, nocode-form-pwa-update, the drawer publishing.md and "Writing rows" in checks.md.
+const SKILL_TEXT_SHA256 = '249fdfa217019ebffe2fa365614c3301bde656c9b2f0d080982100f6e7472fca';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

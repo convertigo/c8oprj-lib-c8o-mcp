@@ -17,6 +17,8 @@ C8O.nocodeToolPolicy = {
       "tools_nocode_group_list", "tools_nocode_group_create", "tools_nocode_group_member_add",
       "tools_nocode_baserow_catalog_list", "tools_nocode_baserow_rows_list", "tools_nocode_baserow_schema_apply",
       "tools_nocode_baserow_rows_delete",
+      // 2026-12-10-2 M7 and M2: rows written, the installed application of a published form
+      "tools_nocode_baserow_rows_create", "tools_nocode_baserow_rows_update", "tools_nocode_form_pwa_update",
       "tools_nocode_baserow_schema_get",
       // Listed only on a server with the workflow libraries (mcp_tools_list).
       "tools_nocode_workflow_list", "tools_nocode_workflow_get", "tools_nocode_workflow_create",

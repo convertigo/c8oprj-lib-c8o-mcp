@@ -71,6 +71,11 @@ C8O.nocodeFormWriteJob = C8O.nocodeFormWriteJob || {};
       waitNote: ": with the publishId it waits and never publishes again",
       maybe: "The form may have been published", check: "read the form with nocode-form-get", once: "it was not published again.",
       tell: PUBLISH_TELL },
+    // 2026-12-10-2 M2: the settings of the installed application, through APIV2_Publish (publishing false) and the generation
+    // of its assets
+    pwa: { tool: "nocode-form-pwa-update", idName: "pwaId", form: true, noun: "update of the installed application", input: "settings", again: "do not update it again",
+      failCode: "pwa_update_failed", maybe: "The installed application may have been updated", check: "read the form with nocode-form-get",
+      once: "it was not updated again." },
     // a read: its retry joins it instead of reading every table again, and a read that cannot be found is simply made again
     describe: { tool: "nocode-baserow-schema-get", idName: "describeId", form: false, read: true, noun: "read of the schema", input: "tables",
       again: "a call with the same arguments waits for it too", failCode: "baserow_schema_get_failed",
@@ -197,7 +202,7 @@ C8O.nocodeFormWriteJob = C8O.nocodeFormWriteJob || {};
   function told(kind, answer) {
     var spec = KINDS[kind];
     var made = answer && typeof answer === "object" && answer.status !== "error" &&
-      (kind === "publish" ? answer.published === true : answer.saved === true);
+      (kind === "publish" ? answer.published === true : kind === "pwa" ? answer.updated === true : answer.saved === true);
     if (spec.tell && made) {
       answer.next = answer.next ? String(answer.next) + " " + spec.tell : spec.tell;
     }
@@ -425,6 +430,7 @@ C8O.nocodeFormWriteJob = C8O.nocodeFormWriteJob || {};
           case "app": return C8O.nocodeApp.create(input, options);
           case "schema": return C8O.nocodeBaserow.schemaApply(merged());
           case "publish": return C8O.nocodePublish.publish(id, merged());
+          case "pwa": return C8O.nocodePublish.pwaUpdate(id, merged());
           case "describe": return C8O.nocodeBaserow.schemaGet(merged());
           default: return C8O.nocodeForms.edit(id, input, options);
         }
