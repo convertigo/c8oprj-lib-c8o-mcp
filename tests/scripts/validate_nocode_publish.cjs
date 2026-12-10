@@ -124,6 +124,8 @@ function harness(options = {}) {
         state.docs[pwaId] = { _id: pwaId, '~c8oAcl': draft.creator, notAnonymous: meta.pwa.notAnonymous, name: meta.pwa.name };
         state.docs[publishedId].pwa_subPath = 'pwas/' + publishedId + '/index.html';
       }
+      // C8Oforms 2.4: who the publication reaches
+      if (options.sharing) return { document: { res: { sharing: clone(options.sharing) } } };
       // An empty JSON object comes back from the XML response as an empty string.
       return { document: { res: '' } };
     }
@@ -341,4 +343,26 @@ test('the tool asks for the checked revision and the confirmation, and offers on
   assert.match(skill, /^- `nocode-form-publish`$/m);
   assert.match(skill, /^## Publishing$/m);
   assert.match(skill, /Never publish on your own initiative/);
+});
+
+test('the answer tells who the publication reaches, and warns about the accounts that lost the access', () => {
+  const sharing = {
+    accounts: [{ who: 'C8Oreserved_editor@example.invalid', roles: ['edit', 'access'] }],
+    gaining: [],
+    losing: [{ who: 'C8Oreserved_stray@example.invalid', roles: ['access'] }],
+    changed: [],
+    firstPublication: false
+  };
+  const h = harness({ sharing });
+  const result = h.publish();
+  assert.equal(result.status, 'ok', JSON.stringify(result));
+  assert.deepEqual(clone(result.sharing), sharing);
+  const warning = (result.warnings || []).find(item => item.code === 'access_removed');
+  assert.ok(warning, JSON.stringify(result.warnings));
+  assert.match(warning.message, /C8Oreserved_stray@example\.invalid/);
+  // a C8Oforms without it: nothing more, as before
+  const before = harness();
+  const plain = before.publish();
+  assert.equal(plain.sharing, undefined);
+  assert.equal((plain.warnings || []).some(item => item.code === 'access_removed'), false);
 });
