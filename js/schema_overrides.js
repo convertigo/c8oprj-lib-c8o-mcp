@@ -2021,6 +2021,10 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
           type: "string",
           description: "publishId of a publication that answered status running: given with id, rev and confirm as its next says, the call waits for that same publication and answers its result; with a publishId the tool never publishes again."
         },
+        accessKey: {
+          type: "string",
+          description: "After the user's go on a go card (nocode-publish-ask): its access.key. Who the publication reaches is read again just before it; when it changed since the go, nothing is published (access_moved)."
+        },
         token: nocodeFormsTokenProperty()
       },
       required: ["id", "rev", "confirm"],
@@ -2229,6 +2233,158 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
   }
 
   // next-steps (js/next_steps.js): the agent's offers at the end of a turn, shown under its answer in the Tigo panel.
+  // The project mode of No Code (js/nocode_pm_tools.js): the cards of the Tigo panel. Closed inputs with the public names
+  // (the router passes requests, options and checks to variables of other names); open outputs, every field typed.
+  function pmToolsInputSchema(seq) {
+    var token = nocodeFormsTokenProperty();
+    var project = nocodeFormsProjectProperty();
+    var requestIdProperty = { type: "string", pattern: "^r[0-9a-z]{5}$", description: "The id of a request, as the context of the turn lists it (r and five letters or digits)." };
+    var formIdProperty = { type: "string", description: "The open application, as the context of the turn names it (Current form/application id)." };
+    if (seq === "tools_nocode_requests_update") {
+      return {
+        type: "object",
+        properties: {
+          requests: {
+            type: "array",
+            minItems: 1,
+            maxItems: 4,
+            description: "1 to 4 requests of the user for the open application; call again for more.",
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string", pattern: "^r[0-9a-z]{5}$", description: "An existing request, as the context of the turn lists it; leave it out for a new one." },
+                title: { type: "string", maxLength: 70, description: "What the user asks, in their language (Ajouter le motif d'absence)." },
+                status: { type: "string", enum: ["not_started", "in_progress", "done", "dropped"], description: "not_started (default for a new one), in_progress, done, or dropped when the user gives it up. To decide and to validate come from the cards." },
+                page: { type: "string", maxLength: 40, description: "Optional: the page it is about, as No Code Studio names it." },
+                note: { type: "string", maxLength: 100, description: "Optional: one line under the title." },
+                after: { type: "string", pattern: "^r[0-9a-z]{5}$", description: "Optional: the id of a request it waits for." },
+                attachment: { type: "string", maxLength: 60, description: "Optional: the name of the attached file it comes from (a pasted capture), never its content." }
+              },
+              additionalProperties: false
+            }
+          },
+          project: project,
+          token: token
+        },
+        required: ["requests"],
+        additionalProperties: false
+      };
+    }
+    if (seq === "tools_nocode_decision_ask") {
+      return {
+        type: "object",
+        properties: {
+          question: { type: "string", maxLength: 140, description: "The question, in the user's language: asked only when the answer changes what you build." },
+          why: { type: "string", maxLength: 140, description: "Optional: what the answer changes." },
+          topic: { type: "string", maxLength: 40, description: "Optional: a few words naming the decision (Motif d'absence)." },
+          requestId: requestIdProperty,
+          options: {
+            type: "array",
+            minItems: 2,
+            maxItems: 4,
+            description: "2 to 4 choices, the recommended one first. The panel adds Other answer and Decide later itself.",
+            items: {
+              type: "object",
+              properties: {
+                label: { type: "string", maxLength: 80, description: "The choice as the user reads it." },
+                detail: { type: "string", maxLength: 110, description: "Optional: what this choice gives or costs." },
+                short: { type: "string", maxLength: 30, description: "Optional: a few words for the line Decided." },
+                recommended: { type: "boolean", description: "true on the one choice you recommend, at most one." }
+              },
+              required: ["label"],
+              additionalProperties: false
+            }
+          },
+          project: project,
+          token: token
+        },
+        required: ["question", "options"],
+        additionalProperties: false
+      };
+    }
+    if (seq === "tools_nocode_validation_ask") {
+      return {
+        type: "object",
+        properties: {
+          id: formIdProperty,
+          requestId: requestIdProperty,
+          page: { type: "string", maxLength: 80, description: "The page to look at: the name it shows, its pageTechName or its number from 1." },
+          title: { type: "string", maxLength: 70, description: "Optional: the title of the card, else the one of the request." },
+          summary: { type: "string", maxLength: 140, description: "Optional: one line under the title." },
+          project: project,
+          token: token
+        },
+        required: ["id", "requestId", "page"],
+        additionalProperties: false
+      };
+    }
+    return {
+      type: "object",
+      properties: {
+        id: formIdProperty,
+        checks: { type: "array", maxItems: 3, items: { type: "string", maxLength: 60 }, description: "Optional: up to 3 short lines saying what you checked." },
+        note: { type: "string", maxLength: 90, description: "Optional: a remark for the card." },
+        project: project,
+        token: token
+      },
+      required: ["id"],
+      additionalProperties: false
+    };
+  }
+
+  function pmToolsOutputSchema(seq) {
+    var error = openObjectSchema({ code: { type: "string" }, message: { type: "string" } });
+    var dropped = { type: "array", items: openObjectSchema({ index: { type: "integer" }, reason: { type: "string" }, why: { type: "string" } }) };
+    var base = {
+      status: { type: "string", description: "ok, or error with error {code, message}: panel_unsupported means ask in the text of your answer." },
+      id: { type: "string" },
+      error: error,
+      next: { type: "string" }
+    };
+    if (seq === "tools_nocode_requests_update") {
+      base.requests = { type: "array", items: openObjectSchema({ id: { type: "string" }, title: { type: "string" }, status: { type: "string" }, page: { type: "string" }, note: { type: "string" }, after: { type: "string" }, attachment: { type: "string" } }) };
+      base.created = stringArraySchema();
+      base.dropped = dropped;
+    } else if (seq === "tools_nocode_decision_ask") {
+      base.question = { type: "string" };
+      base.why = { type: "string" };
+      base.topic = { type: "string" };
+      base.requestId = { type: "string" };
+      base.options = { type: "array", items: openObjectSchema({ label: { type: "string" }, detail: { type: "string" }, short: { type: "string" }, recommended: { type: "boolean" } }) };
+    } else if (seq === "tools_nocode_validation_ask") {
+      base.requestId = { type: "string" };
+      base.title = { type: "string" };
+      base.summary = { type: "string" };
+      base.page = openObjectSchema({ name: { type: "string" }, pageTechName: { type: "string" } });
+      base.after = openObjectSchema({ url: { type: "string" } });
+      base.before = { type: ["object", "null"], properties: { url: { type: "string" }, version: { type: "string" } }, additionalProperties: true };
+      base.neverPublished = { type: "boolean" };
+      base.pages = stringArraySchema();
+    } else {
+      var account = openObjectSchema({ who: { type: "string" }, kind: { type: "string" }, roles: stringArraySchema() });
+      base.rev = { type: "string" };
+      base.access = openObjectSchema({
+        status: { type: "string", description: "computed (by C8Oforms) or unavailable: never say who loses the access when it is not computed." },
+        reason: { type: "string" },
+        key: { type: "string", description: "Pass it as accessKey to nocode-form-publish after the user's go." },
+        losing: { type: "array", items: account },
+        losingCount: { type: "integer" },
+        gaining: { type: "array", items: account },
+        gainingCount: { type: "integer" },
+        reach: openObjectSchema({ users: { type: "integer" }, groups: { type: "integer" }, anyone: { type: "boolean" } }),
+        firstPublication: { type: "boolean" },
+        settingsChanged: { type: "boolean" }
+      });
+      base.version = { type: "string" };
+      base.current = { type: ["object", "null"], properties: { version: { type: "string" }, access: { type: "string" } }, additionalProperties: true };
+      base.validation = openObjectSchema({ errorCount: { type: "integer" }, warningCount: { type: "integer" } });
+      base.checks = stringArraySchema();
+      base.note = { type: "string" };
+      base.errorCount = { type: "integer" };
+    }
+    return openObjectSchema(base);
+  }
+
   function nextStepsInputSchema() {
     return {
       type: "object",
@@ -3633,6 +3789,9 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     if (seq === "tools_next_steps") {
       return nextStepsInputSchema();
     }
+    if (seq === "tools_nocode_requests_update" || seq === "tools_nocode_decision_ask" || seq === "tools_nocode_validation_ask" || seq === "tools_nocode_publish_ask") {
+      return pmToolsInputSchema(seq);
+    }
     if (seq === "tools_skill_install") {
       return skillInstallInputSchema();
     }
@@ -4068,6 +4227,9 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     }
     if (seq === "tools_next_steps") {
       return nextStepsOutputSchema();
+    }
+    if (seq === "tools_nocode_requests_update" || seq === "tools_nocode_decision_ask" || seq === "tools_nocode_validation_ask" || seq === "tools_nocode_publish_ask") {
+      return pmToolsOutputSchema(seq);
     }
     if (seq === "tools_skill_install") {
       return skillInstallOutputSchema();

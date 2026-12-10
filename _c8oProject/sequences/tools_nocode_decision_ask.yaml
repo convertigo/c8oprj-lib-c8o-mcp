@@ -1,0 +1,55 @@
+accessibility: Private
+comment: |
+  Ask the user a decision, as a card of the Tigo panel
+  Asks one question whose answer changes what you build, with 2 to 4 options (label, detail, short, recommended on one at most, put first): the Tigo panel shows it as a card with its choices, Other answer and Decide later. Write one sentence that announces it, then end your turn: the answer comes as the next message, and the context of that turn says which option it is. One decision at a time, and only when the answer changes the result. Writes nothing.
+responseTimeout: 120
+↓Run [steps.SimpleStep-1830310000001]: 
+  expression: |
+    'include("js/nocode_forms.js");
+    include("js/nocode_publish.js");
+    include("js/reporting.js");
+    include("js/nocode_pm_tools.js");
+    try {
+      result = C8O.nocodePmTools.run("tools_nocode_decision_ask", { question: question, why: why, topic: topic, requestId: requestId, options: optionList }, { project: project, token: C8O.nocodeForms.callerToken({ token: token }), conversationId: conversationId });
+    } catch (e) {
+      result = { status: "error", error: { code: "decision_ask_failed", message: "The call failed: " + (e && e.message ? e.message : e) } };
+    }'
+↓result [steps.JsonToXmlStep-1830310000002]: 
+  jsonObject: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: JS
+        - →→: result
+  key: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: PLAIN
+        - →→: result
+↓project [variables.RequestableVariable-1830310000003]: 
+  comment: 'C8Oforms project name. Defaults to C8Oforms.'
+  description: 'C8Oforms project name. Defaults to C8Oforms.'
+  value: C8Oforms
+↓question [variables.RequestableVariable-1830310000004]: 
+  comment: 'The question, in the user''s language (140 characters at most).'
+  description: 'The question, in the user''s language (140 characters at most).'
+↓why [variables.RequestableVariable-1830310000005]: 
+  comment: 'Optional: what the answer changes (140 characters at most).'
+  description: 'Optional: what the answer changes (140 characters at most).'
+↓topic [variables.RequestableVariable-1830310000006]: 
+  comment: 'Optional: a few words naming the decision, for the line Decided (40 characters at most).'
+  description: 'Optional: a few words naming the decision, for the line Decided (40 characters at most).'
+↓requestId [variables.RequestableVariable-1830310000007]: 
+  comment: 'Optional: the id of the request it blocks (r and five letters or digits).'
+  description: 'Optional: the id of the request it blocks (r and five letters or digits).'
+↓optionList [variables.RequestableVariable-1830310000008]: 
+  comment: 'The argument options (the router passes it here): 2 to 4 options {label, detail?, short?, recommended?}.'
+  description: 'The argument options (the router passes it here): 2 to 4 options {label, detail?, short?, recommended?}.'
+↓token [variables.RequestableVariable-1830310000009]: 
+  comment: 'No Code Studio bearer token. Leave empty in the integrated assistant: the MCP bearer authentication supplies it.'
+  description: 'No Code Studio bearer token. Leave empty in the integrated assistant: the MCP bearer authentication supplies it.'
+↓conversationId [variables.RequestableVariable-1830310000010]: 
+  comment: 'Set by the MCP router from the X-Convertigo-Conversation-Id header of the managed agent hosts.'
+  description: 'Set by the MCP router from the X-Convertigo-Conversation-Id header of the managed agent hosts.'
+  value: ''

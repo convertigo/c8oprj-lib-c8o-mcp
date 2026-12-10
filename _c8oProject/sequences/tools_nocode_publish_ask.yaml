@@ -1,0 +1,49 @@
+accessibility: Private
+comment: |
+  Ask the user the go to publish, as a card of the Tigo panel
+  Before publishing, asks the go of the user: the Tigo panel shows what the new version holds and does not hold, who the publication reaches (computed by C8Oforms when it can, else the access online), the blocking errors (none, or the tool refuses) and what you checked, with Publish and Not now. Write one sentence, then end your turn: publish only when the next message gives the go, with nocode-form-publish confirm:true and the accessKey it names. Refused when there is nothing new to publish or a blocking issue. Reads the application with the rights of the user; writes nothing.
+responseTimeout: 120
+↓Run [steps.SimpleStep-1830330000001]: 
+  expression: |
+    'include("js/nocode_forms.js");
+    include("js/nocode_publish.js");
+    include("js/reporting.js");
+    include("js/nocode_pm_tools.js");
+    try {
+      result = C8O.nocodePmTools.run("tools_nocode_publish_ask", { id: id, checks: checkList, note: note }, { project: project, token: C8O.nocodeForms.callerToken({ token: token }), conversationId: conversationId });
+    } catch (e) {
+      result = { status: "error", error: { code: "publish_ask_failed", message: "The call failed: " + (e && e.message ? e.message : e) } };
+    }'
+↓result [steps.JsonToXmlStep-1830330000002]: 
+  jsonObject: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: JS
+        - →→: result
+  key: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: PLAIN
+        - →→: result
+↓project [variables.RequestableVariable-1830330000003]: 
+  comment: 'C8Oforms project name. Defaults to C8Oforms.'
+  description: 'C8Oforms project name. Defaults to C8Oforms.'
+  value: C8Oforms
+↓id [variables.RequestableVariable-1830330000004]: 
+  comment: 'The open application, as the context of the turn names it (Current form/application id).'
+  description: 'The open application, as the context of the turn names it (Current form/application id).'
+↓checkList [variables.RequestableVariable-1830330000005]: 
+  comment: 'The argument checks (the router passes it here): up to 3 lines saying what you checked.'
+  description: 'The argument checks (the router passes it here): up to 3 lines saying what you checked.'
+↓note [variables.RequestableVariable-1830330000006]: 
+  comment: 'Optional: a remark for the card (140 characters at most).'
+  description: 'Optional: a remark for the card (140 characters at most).'
+↓token [variables.RequestableVariable-1830330000007]: 
+  comment: 'No Code Studio bearer token. Leave empty in the integrated assistant: the MCP bearer authentication supplies it.'
+  description: 'No Code Studio bearer token. Leave empty in the integrated assistant: the MCP bearer authentication supplies it.'
+↓conversationId [variables.RequestableVariable-1830330000008]: 
+  comment: 'Set by the MCP router from the X-Convertigo-Conversation-Id header of the managed agent hosts.'
+  description: 'Set by the MCP router from the X-Convertigo-Conversation-Id header of the managed agent hosts.'
+  value: ''

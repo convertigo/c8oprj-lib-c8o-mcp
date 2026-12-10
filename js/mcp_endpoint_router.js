@@ -609,6 +609,12 @@ var ARGUMENT_ALIASES = {
   tools_attachment_read: { file: "name", fileName: "name", filename: "name", file_name: "name", attachment: "name", attachmentName: "name", path: "name", sheetName: "sheet", sheet_name: "sheet", tab: "sheet", nextOffset: "offset", next_offset: "offset", start: "offset", cursor: "offset", rows: "limit", size: "limit", pageSize: "limit", page_size: "limit", maxRows: "limit" },
   // the agent's offers (js/next_steps.js): its argument steps, and the names agents give it, reach the variable stepList (an
   // engine drops a sequence variable named steps: the call ran without it, measured on an 8.5 engine 10/12)
+  // the project mode of No Code (js/nocode_pm_tools.js): the lists reach variables of other names (an engine drops a
+  // sequence variable named steps; requests, options and checks are passed the same way)
+  tools_nocode_requests_update: { requests: "requestList", items: "requestList", list: "requestList" },
+  tools_nocode_decision_ask: { options: "optionList", choices: "optionList", title: "question", request: "requestId" },
+  tools_nocode_validation_ask: { formId: "id", applicationId: "id", appId: "id", pageName: "page", pageTechName: "page", request: "requestId" },
+  tools_nocode_publish_ask: { checks: "checkList", formId: "id", applicationId: "id", appId: "id" },
   tools_next_steps: { steps: "stepList", nextSteps: "stepList", next_steps: "stepList", items: "stepList", suggestions: "stepList", offers: "stepList", followUps: "stepList" },
   // Its answer gives nextCursor and says to browse with cursor, which the sequence reads as _nextCursor: an agent that
   // passed cursor got the first page again.
@@ -1172,6 +1178,11 @@ if (methodName === "initialize") {
       }
       // next-steps tells whether a Tigo panel shows the steps: the conversation of the call, never one the model names.
       if (targetSequence === "tools_next_steps") {
+        callVariables.conversationId = managedConversationId;
+      }
+      // the project mode checks the declaration of the panel of the conversation of the call (js/nocode_pm_tools.js)
+      if (targetSequence === "tools_nocode_requests_update" || targetSequence === "tools_nocode_decision_ask" ||
+          targetSequence === "tools_nocode_validation_ask" || targetSequence === "tools_nocode_publish_ask") {
         callVariables.conversationId = managedConversationId;
       }
       // A form read whole again at the same revision in the same conversation answers its outline (js/nocode_forms.js).

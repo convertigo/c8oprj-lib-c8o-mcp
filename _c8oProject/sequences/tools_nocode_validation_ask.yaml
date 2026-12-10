@@ -1,0 +1,55 @@
+accessibility: Private
+comment: |
+  Have the user validate a visible change, as a card of the Tigo panel
+  Asks the user to look at a page you changed and validate it or ask a retouch: the Tigo panel shows the page as it is online (when the application was published) and as the draft shows it now, with Validate and Retouch. Give the open application (id), the request (requestId) and the page (its name, pageTechName or number). Write one sentence, then end your turn: the answer comes as the next message. Reads the application with the rights of the user; writes nothing.
+responseTimeout: 120
+↓Run [steps.SimpleStep-1830320000001]: 
+  expression: |
+    'include("js/nocode_forms.js");
+    include("js/nocode_publish.js");
+    include("js/reporting.js");
+    include("js/nocode_pm_tools.js");
+    try {
+      result = C8O.nocodePmTools.run("tools_nocode_validation_ask", { id: id, requestId: requestId, page: page, title: title, summary: summary }, { project: project, token: C8O.nocodeForms.callerToken({ token: token }), conversationId: conversationId });
+    } catch (e) {
+      result = { status: "error", error: { code: "validation_ask_failed", message: "The call failed: " + (e && e.message ? e.message : e) } };
+    }'
+↓result [steps.JsonToXmlStep-1830320000002]: 
+  jsonObject: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: JS
+        - →→: result
+  key: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: PLAIN
+        - →→: result
+↓project [variables.RequestableVariable-1830320000003]: 
+  comment: 'C8Oforms project name. Defaults to C8Oforms.'
+  description: 'C8Oforms project name. Defaults to C8Oforms.'
+  value: C8Oforms
+↓id [variables.RequestableVariable-1830320000004]: 
+  comment: 'The open application, as the context of the turn names it (Current form/application id).'
+  description: 'The open application, as the context of the turn names it (Current form/application id).'
+↓requestId [variables.RequestableVariable-1830320000005]: 
+  comment: 'The id of the request to validate (r and five letters or digits).'
+  description: 'The id of the request to validate (r and five letters or digits).'
+↓page [variables.RequestableVariable-1830320000006]: 
+  comment: 'The page to look at: its name, its pageTechName or its number from 1.'
+  description: 'The page to look at: its name, its pageTechName or its number from 1.'
+↓title [variables.RequestableVariable-1830320000007]: 
+  comment: 'Optional: the title of the card, else the one of the request (70 characters at most).'
+  description: 'Optional: the title of the card, else the one of the request (70 characters at most).'
+↓summary [variables.RequestableVariable-1830320000008]: 
+  comment: 'Optional: one line under the title (140 characters at most).'
+  description: 'Optional: one line under the title (140 characters at most).'
+↓token [variables.RequestableVariable-1830320000009]: 
+  comment: 'No Code Studio bearer token. Leave empty in the integrated assistant: the MCP bearer authentication supplies it.'
+  description: 'No Code Studio bearer token. Leave empty in the integrated assistant: the MCP bearer authentication supplies it.'
+↓conversationId [variables.RequestableVariable-1830320000010]: 
+  comment: 'Set by the MCP router from the X-Convertigo-Conversation-Id header of the managed agent hosts.'
+  description: 'Set by the MCP router from the X-Convertigo-Conversation-Id header of the managed agent hosts.'
+  value: ''

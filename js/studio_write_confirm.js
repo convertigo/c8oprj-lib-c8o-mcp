@@ -164,7 +164,13 @@ C8O.studioWriteConfirm = C8O.studioWriteConfirm || {};
     // answers the files of a skill for the agent to write in its own folder; writes nothing (js/skill_package.js)
     tools_skill_install: true,
     // echoes the agent's offers for the Tigo panel to show under its answer; writes nothing (js/next_steps.js)
-    tools_next_steps: true
+    tools_next_steps: true,
+    // the cards of the project mode of a No Code conversation: they check what the agent declares, two read the
+    // application with the rights of the user; none writes (js/nocode_pm_tools.js)
+    tools_nocode_requests_update: true,
+    tools_nocode_decision_ask: true,
+    tools_nocode_validation_ask: true,
+    tools_nocode_publish_ask: true
   };
 
   // requestable-execute of these projects changes Tigo itself.

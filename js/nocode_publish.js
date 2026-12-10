@@ -184,6 +184,29 @@ C8O.nocodePublish = C8O.nocodePublish || {};
   }
   C8O.nocodePublish.linkRoot = linkRoot;
 
+  // For the go card of the project mode (js/nocode_pm_tools.js): a document read with the rights of the user, and who
+  // a publication would reach. C8Oforms.APIV2_PublishAccessPreview (2.4.0-beta20, contract v100) answers it without
+  // publishing nor writing anything, with the function APIV2_Publish uses (js/publish_access.js plan): {ok, sharing}, or
+  // {error} (unauthorized: the user may not edit the application), {unsupported: true} on a C8Oforms without it.
+  C8O.nocodePublish.readDocument = function (project, id) {
+    return readDocument(trimmed(project) || "C8Oforms", id);
+  };
+  C8O.nocodePublish.accessPreview = function (project, id) {
+    var response;
+    try {
+      response = callC8oSequence(trimmed(project) || "C8Oforms", "APIV2_PublishAccessPreview", { id: id });
+    } catch (e) {
+      return /sequence|not found|does not exist|unknown/i.test(String(e && e.message ? e.message : e)) ? { unsupported: true } : { error: "preview_failed" };
+    }
+    var error = apiError(response);
+    if (error) {
+      var detail = typeof error === "object" ? String(error.message || error.code || "") : String(error);
+      return /sequence|not found|does not exist|unknown/i.test(detail) ? { unsupported: true } : { error: "preview_failed" };
+    }
+    var res = apiResult(response);
+    return res && typeof res === "object" ? res : { error: "preview_failed" };
+  };
+
   // The link No Code Studio opens: <server>/convertigo/projects/C8Oforms/DisplayObjects/<pwa_subPath>.
   function publishedLink(project, publishedDoc, publishedId, root) {
     var subPath = publishedDoc && trimmed(publishedDoc.pwa_subPath) ? trimmed(publishedDoc.pwa_subPath) : "pwas/" + publishedId + "/index.html";
@@ -495,6 +518,14 @@ C8O.nocodePublish = C8O.nocodePublish || {};
         { id: formId, rev: rev, access: accessBefore }), ["shareApplication"]);
     }
 
+    // The go of the project mode bound to the access its card showed (js/nocode_pm_tools.js checkAccessKey): who the
+    // publication reaches is read again just before it, and nothing is published when it changed since the user's go.
+    if (trimmed(opts.accessKey).length && typeof C8O.nocodePmTools !== "undefined") {
+      var accessRefusal = C8O.nocodePmTools.checkAccessKey(opts.accessKey, C8O.nocodePublish.accessPreview(project, formId));
+      if (accessRefusal) {
+        return refused("refused", "access_moved", accessRefusal.error.message, { id: formId, rev: rev, access: accessRefusal.access });
+      }
+    }
     var outcome = callPublish(project, formId, rev, { publishing: true }, null);
     var firstPublication = false;
     if (!outcome.error && isTrue(outcome.res.pwa_required)) {
