@@ -90,7 +90,10 @@ const DRAWER_BUDGET = 12000;
 // outline (SKILL.md tool order, workflow-existing.md step 4, the two bullets on reading merged to stay within budget).
 // Then the rows written by the agent and the installed application of a published form (10/12): nocode-baserow-rows-create
 // and -update, nocode-form-pwa-update, the drawer publishing.md and "Writing rows" in checks.md.
-const SKILL_TEXT_SHA256 = '249fdfa217019ebffe2fa365614c3301bde656c9b2f0d080982100f6e7472fca';
+// Then the project mode of No Code (10/12, stage 1): the four project tools in the allowed list, the Project mode section
+// (requests, one decision at a time, validation of what is seen, publication on the go; asked in the text without the
+// tools) and its drawer project-mode.md.
+const SKILL_TEXT_SHA256 = 'a897bfb4b8bf32d2ecc30d1c2dfc65d273760a9253bcb5025af7d48f755af312';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

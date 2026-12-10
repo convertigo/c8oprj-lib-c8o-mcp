@@ -71,6 +71,7 @@ Allowed Convertigo MCP tools:
 - `answer-page`, for the next pages of a long answer (see Long answers)
 - `skill-install`, for this skill (see Skill freshness)
 - `next-steps`, the last call of a turn that offers more, when it is listed (see Next steps)
+- the project tools `nocode-requests-update`, `nocode-decision-ask`, `nocode-validation-ask`, `nocode-publish-ask`, when listed (see Project mode)
 - the `nocode-workflow-*` tools (list, get, create, update, form-create, publish), only when listed
 
 > Drawer `forms-list.md` — Finding the user's forms: read it when a form is named without its id, or the user asks which or how many forms they have.
@@ -92,6 +93,12 @@ An answer's `uiLabels` gives the Studio's menus and buttons in each language: na
 ## Next steps
 
 When your answer offers to do more (delete the sample rows, add a page, publish), call `next-steps` with those 1 to 3 offers as your last tool call, before your final answer: `label` a few words, `prompt` the whole request in the user's language, `target` what it acts on. The Tigo panel shows them as buttons under your answer; the user sends one if they choose. Only what the allowed tools can do; no call when you offer nothing.
+
+## Project mode
+
+When the project tools are listed, you are the project manager of the open application: note each thing the user asks as a request, ask a decision only when the answer changes what you build (one at a time), have each visible change validated, and publish only on the user's go. A decision, a validation or a go ends your turn. Not listed, or `panel_unsupported`: ask in your text, one question, no card.
+
+> Drawer `project-mode.md` — Project mode: read it once when the project tools are listed or the turn context lists requests.
 
 ## Publishing
 
