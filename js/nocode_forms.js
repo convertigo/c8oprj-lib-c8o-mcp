@@ -1429,6 +1429,8 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       // kept beside the form, never in it: a form read is saved again by the writes
       Object.defineProperty(form, "__c8oRevision", { value: revision, enumerable: false, configurable: true, writable: true });
     }
+    // the No Code user who read it (the outline of an application is kept per user)
+    Object.defineProperty(form, "__c8oUser", { value: trimmed(authentication.user), enumerable: false, configurable: true, writable: true });
     return form;
   }
 
@@ -3044,8 +3046,33 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       return answer;
     }
     if (asksParts) { return formParts(current, question); }
+    if (trimmed(question.outline).toLowerCase() === "app") {
+      return { status: "ok", fetched: true, id: String(current._id), rev: String(current._rev), name: current.name, appOutline: appOutlineOf(current, options) };
+    }
     if (flag(question.outline)) {
       return withStyleSheets({ status: "ok", fetched: true, id: String(current._id), rev: String(current._rev), name: current.name, outline: formMap(current) }, current, options);
+    }
+    // The same revision read whole again in a conversation answers its outline and how to read a part (test-nocode 10/12:
+    // the first turn after Flash read « Suivi de projets » whole 6 times, 6 answer pages each, about 100 s).
+    // per user and conversation: the conversation id comes from a header of the client
+    var conversationId = trimmed(options && options.conversationId);
+    if (conversationId.length) { conversationId = trimmed(current.__c8oUser) + "|" + conversationId; }
+    var outlines = conversationId.length ? appOutlineModule() : null;
+    if (outlines && !flag(question.whole)) {
+      var before = outlines.wholeRead(conversationId, current._id);
+      if (before && before.rev === String(current._rev)) {
+        var minutes = Math.max(1, Math.round((outlines.now() - before.at) / 60000));
+        return {
+          status: "ok", fetched: true, id: String(current._id), rev: String(current._rev), name: current.name,
+          alreadyRead: {
+            rev: before.rev,
+            message: "This conversation already read this form whole at this revision (" + before.rev + ", about " + minutes + " min ago): it has not changed since. " +
+              "Its outline is below. Read only the part you need: component, page or flow (names from the outline), find for a word, warnings for the validation; " +
+              "whole:true reads it whole again."
+          },
+          appOutline: appOutlineOf(current, options)
+        };
+      }
     }
     var view = agentView(current);
     if (!flag(question.whole)) {
@@ -3062,8 +3089,34 @@ C8O.nocodeForms = C8O.nocodeForms || {};
         }, current, options);
       }
     }
+    if (outlines) { outlines.rememberWholeRead(conversationId, current._id, current._rev); }
     return withStyleSheets({ status: "ok", fetched: true, form: view }, current, options);
   }
+
+  // js/nocode_app_outline.js, loaded when first needed; null where it cannot be (the outline is then left out).
+  function appOutlineModule() {
+    try {
+      if (typeof C8O.nocodeAppOutline === "undefined" || typeof C8O.nocodeAppOutline.lines !== "function") {
+        include("js/nocode_app_outline.js");
+      }
+      return C8O.nocodeAppOutline;
+    } catch (_noOutlineModule) {
+      return null;
+    }
+  }
+
+  // The outline of an application (js/nocode_app_outline.js), its tables read with the account of the user; the outline
+  // without them when they cannot be read.
+  function appOutlineOf(form, options) {
+    var outlines = appOutlineModule();
+    if (!outlines) { return null; }
+    try {
+      return outlines.read(form, form.__c8oUser, options && options.token).lines;
+    } catch (_noTables) {
+      try { return outlines.lines(form, []); } catch (_noOutline) { return null; }
+    }
+  }
+  C8O.nocodeForms.appOutline = appOutlineOf;
 
   // Where a stored value is, in words, from its path (generic: the keys the components, steps and sources use).
   function codePlace(path) {

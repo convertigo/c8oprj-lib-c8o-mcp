@@ -506,9 +506,25 @@ C8O.nocodeFormGenerate = C8O.nocodeFormGenerate || {};
       base: app.baserow && app.baserow.base ? str(app.baserow.base.name) : "", language: str(spec.language), navigationMode: "custom", route: "app" };
     var out = { status: app.saved === true ? "created" : (spec.mode === "plan" && app.status === "ok" ? "draft" : "error"), saved: app.saved === true, route: "app",
       appMs: host.now() - t0, validation: { ok: app.saved === true && app.status === "ok" || !!(app.validation && (app.validation.valid === true || app.validation.ok === true)) },
-      tables: tables.map(function (t) { return { id: t.id, name: t.name, created: t.created }; }),
+      // created or reused, with the rows a reused table already holds (Flash writes none): the agent's first turn reads it
+      tables: tables.map(function (t) {
+        var table = { id: t.id, name: t.name, created: t.created };
+        if (t.rows != null) { table.rows = t.rows; }
+        if (Array.isArray(t.columns)) { table.columns = t.columns; }
+        return table;
+      }),
       base: app.baserow && app.baserow.base ? { id: app.baserow.base.id, name: str(app.baserow.base.name) } : null,
       pages: (Array.isArray(app.pages) ? app.pages : []).map(function (p) { return p && p.name; }) };
+    if (out.base && app.baserow.base.created === true) { out.base.created = true; }
+    if (out.base && str(app.baserow.base.insteadOf).length) { out.base.insteadOf = str(app.baserow.base.insteadOf); out.baseNote = str(app.baserow.note); }
+    // what the spec asked: the entities with their fields and screens, for the first turn of the agent after Flash
+    out.entities = (Array.isArray(spec.entities) ? spec.entities : []).map(function (en) {
+      var screens = en && en.screens;
+      var names = Array.isArray(screens) ? screens : (screens && typeof screens === "object" ? Object.keys(screens).filter(function (k) { return screens[k] !== false && screens[k] != null; }) : ["list", "form"]);
+      return { name: str(en && (en.name || en.singular)), fields: (Array.isArray(en && en.fields) ? en.fields : []).map(function (f) {
+        return typeof f === "string" ? f : str(f && f.name) + ":" + str(f && f.type || "text") + (f && f.required === true ? "*" : "");
+      }), screens: names };
+    });
     if (app.id) { out.id = app.id; }
     if (app.error) { out.error = app.error; }
     if (app.authRetried) { out.authRetried = true; }

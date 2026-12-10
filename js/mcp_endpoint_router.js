@@ -1170,6 +1170,10 @@ if (methodName === "initialize") {
       if (targetSequence === "tools_next_steps") {
         callVariables.conversationId = managedConversationId;
       }
+      // A form read whole again at the same revision in the same conversation answers its outline (js/nocode_forms.js).
+      if (targetSequence === "tools_nocode_form_get") {
+        callVariables.conversationId = managedConversationId;
+      }
       // skill-install answers the skills of the caller's kind (js/skill_package.js): the kind of its token, never an argument.
       if (targetSequence === "tools_skill_install") {
         callVariables.authKind = typeof mcpAuthentication !== "undefined" && mcpAuthentication && mcpAuthentication.kind

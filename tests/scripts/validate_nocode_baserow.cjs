@@ -115,6 +115,11 @@ function fakeBaserow(options = {}) {
         const results = (state.rows || []).filter(r => r.table === Number(params.table_id)).map(r => r.row);
         return { document: { object: { count: results.length, next: null, results } } };
       }
+      // a page of rows read natively (nocode-app-create counts the rows of a table of the same name with it)
+      case 'TableGetDataNative': {
+        const results = (state.rows || []).filter(r => r.table === Number(params.table_id)).map(r => r.row);
+        return { document: { raw: JSON.stringify({ count: results.length, results: results.slice(0, Number(params.size) || 20) }) } };
+      }
       case 'TableUpdateRow': {
         const kept = (state.rows || []).find(r => r.table === Number(params.table_id) && r.row.id === Number(params.row_id));
         Object.assign(kept.row, JSON.parse(params.data));
@@ -395,7 +400,7 @@ function appHarness(options = {}) {
     return fake.transport(name, params);
   };
   const sandbox = load(transport, ['js/nocode_forms.js', 'js/nocode_app_design.js', 'js/nocode_app.js']);
-  return { fake, forms, writes, create: spec => plain(sandbox.C8O.nocodeApp.create(spec, { token: 't' })) };
+  return { fake, forms, writes, sandbox, create: spec => plain(sandbox.C8O.nocodeApp.create(spec, { token: 't' })) };
 }
 const purchases = { name: "Demandes d'achat", baserow: { workspaceId: 10, baseName: 'Achats' }, entities: [{ name: 'demande', plural: 'demandes', feminine: true, table: 'Demandes',
   fields: [{ name: 'Demandeur', required: true, default: 'user' }, { name: 'Article', required: true }, { name: 'Quantité', type: 'number' }, { name: 'Prix', type: 'number', decimals: 2 },
@@ -495,8 +500,9 @@ test('nocode-app-create refuses a destination it cannot use, and a plan writes n
   assert.equal(outside.error.path, 'entities[0].table');
 });
 
-test('nocode-app-create reuses a table of the same name without showing a primary column the spec does not name', () => {
-  // test-nocode, S3: base Suivi des visites held a table Visites with only its primary Name from an earlier run.
+test('nocode-app-create reuses a bare table of the same name: its primary field takes the name of the first text field', () => {
+  // test-nocode, S3: base Suivi des visites held a table Visites with only its primary Name from an earlier run. The
+  // primary field is renamed, never doubled by a second name column (10/12).
   const h = appHarness();
   h.fake.state.tables.push({ id: 40, name: 'Visites', baseId: 20 });
   h.fake.state.fields[40] = [{ id: 401, name: 'Name', type: 'text', primary: true, table_id: 40 }];
@@ -507,6 +513,155 @@ test('nocode-app-create reuses a table of the same name without showing a primar
   const form = h.forms[r.id];
   assert.equal(form.formulaire.find(i => i.name === 'Name'), undefined, 'no input for the unnamed primary column');
   assert.deepEqual(JSON.parse(form.formulaire.find(i => i.name === 'visite_list').sources['lib_BaseRow.formssource_GetTableData'].vars.forms_config.str).columns, ['Date', 'Personne visitée']);
+  assert.equal(r.baserow.tables[0].renamed, 'Name -> Personne visitée');
+  assert.deepEqual(h.fake.state.fields[40].map(f => [f.name, f.primary === true]), [['Personne visitée', true], ['Date', false]], 'one name column: the primary field');
+});
+
+// test-nocode 10/12: Flash's « Suivi de projets » met the base and the table of the « Suivi de projets » of the day
+// before (primary field Projet, 6 rows), added its own name column « Nom du projet » beside it, and its list showed the
+// 6 rows with empty names.
+function earlierProjects(h, columns = ['Projet', 'Statut', 'Responsable'], rows = 6) {
+  h.fake.state.bases.push({ id: 25, name: 'Suivi de projets', workspaceId: 10 });
+  h.fake.state.tables.push({ id: 50, name: 'Projets', baseId: 25 });
+  h.fake.state.fields[50] = columns.map((name, i) => ({ id: 500 + i, name, type: name === 'Statut' ? 'single_select' : 'text', primary: !i, table_id: 50,
+    select_options: name === 'Statut' ? [{ id: 1, value: 'En cours' }, { id: 2, value: 'Terminé' }] : undefined }));
+  for (let i = 1; i <= rows; i++) h.fake.state.rows = (h.fake.state.rows || []).concat([{ table: 50, row: { id: i, [columns[0]]: 'Projet ' + i } }]);
+}
+const projectsSpec = (extra = {}) => ({ name: 'Suivi de projets', ...extra, entities: [{ name: 'projet', plural: 'projets', fields: [{ name: 'Nom du projet', required: true }, { name: 'Client' },
+  { name: 'Statut', type: 'single_select', options: ['En cours', 'Terminé'] }, { name: 'Budget', type: 'number' }], screens: { list: true, form: true, detail: true } }] });
+
+test('nocode-app-create never adds a second name column to a table of another application: the application gets its own base', () => {
+  const h = appHarness();
+  earlierProjects(h);
+  const before = JSON.stringify(h.fake.state.fields[50]);
+  const r = h.create(projectsSpec());
+  assert.equal(r.status, 'ok', JSON.stringify(r));
+  assert.equal(JSON.stringify(h.fake.state.fields[50]), before, 'the table of the earlier application is unchanged');
+  assert.deepEqual([r.baserow.base.name, r.baserow.base.created, r.baserow.base.insteadOf], ['Suivi de projets 2', true, 'Suivi de projets']);
+  assert.match(r.baserow.note, /Suivi de projets 2: base Suivi de projets already has a table Projets \(50\) whose primary field is Projet/);
+  const table = h.fake.state.tables.find(t => t.baseId === r.baserow.base.id && t.name === 'Projets');
+  assert.deepEqual(h.fake.state.fields[table.id].filter(f => f.type === 'text').map(f => [f.name, f.primary === true]), [['Nom du projet', true], ['Client', false]]);
+  assert.deepEqual(r.baserow.tables.map(t => [t.id, t.created, t.rows]), [[table.id, true, 0]], 'a new table, no row');
+  // the list and the detail read the primary field the save writes
+  const form = h.forms[r.id];
+  const list = JSON.parse(form.formulaire.find(i => i.name === 'projet_list').sources['lib_BaseRow.formssource_GetTableData'].vars.forms_config.str);
+  assert.equal(list.table_id_int, table.id);
+  assert.equal(list.columns[0], 'Nom du projet');
+  // a retry after a lost answer reuses the base of the application, it does not make a third one
+  const again = h.create(projectsSpec());
+  assert.equal(again.status, 'ok', JSON.stringify(again));
+  assert.equal(again.baserow.base.name, 'Suivi de projets 2');
+  assert.equal(h.fake.state.bases.filter(b => /^Suivi de projets/.test(b.name)).length, 2);
+  assert.deepEqual(again.baserow.tables.map(t => [t.id, t.created]), [[table.id, false]]);
+});
+
+test('a table of the same name is reused when it is the same: its primary field first, every field there or no row yet', () => {
+  // an identical earlier table with rows: reused as it is, its rows said
+  const same = appHarness();
+  earlierProjects(same, ['Nom du projet', 'Client', 'Statut', 'Budget'], 3);
+  const r = same.create(projectsSpec());
+  assert.equal(r.status, 'ok', JSON.stringify(r));
+  assert.deepEqual([r.baserow.base.name, r.baserow.base.insteadOf], ['Suivi de projets', undefined]);
+  assert.deepEqual(r.baserow.tables.map(t => [t.id, t.created, t.rows]), [[50, false, 3]]);
+  assert.ok(!same.writes.includes('TableCreateColumn'), 'no column added');
+  // the same primary field but fields missing in a table holding rows: those rows would show them empty
+  const partial = appHarness();
+  earlierProjects(partial, ['Nom du projet', 'Statut'], 2);
+  const p = partial.create(projectsSpec());
+  assert.equal(p.status, 'ok', JSON.stringify(p));
+  assert.equal(p.baserow.base.name, 'Suivi de projets 2');
+  assert.match(p.baserow.note, /holding 2 rows without Client, Budget/);
+  // the same, empty (a call that stopped half way): the missing fields are added
+  const empty = appHarness();
+  earlierProjects(empty, ['Nom du projet', 'Statut'], 0);
+  const e = empty.create(projectsSpec());
+  assert.equal(e.status, 'ok', JSON.stringify(e));
+  assert.equal(e.baserow.base.name, 'Suivi de projets');
+  assert.deepEqual(empty.fake.state.fields[50].map(f => f.name), ['Nom du projet', 'Statut', 'Client', 'Budget']);
+});
+
+test('in a base the spec names, a table of another application is refused with what to write instead', () => {
+  const h = appHarness();
+  earlierProjects(h);
+  const named = h.create(projectsSpec({ baserow: { baseId: 25 } }));
+  assert.equal(named.status, 'invalid_spec');
+  assert.equal(named.error.path, 'entities[0].table');
+  assert.match(named.error.message, /table Projets \(50\) whose primary field is Projet.*another table name, or that table by its id \("table": 50\) with Projet as its first text field/);
+  // an existing table given by its id: its primary field is the first text field, never a new name column beside it
+  const byId = h.create({ name: 'Suivi', entities: [{ ...projectsSpec().entities[0], table: 50 }] });
+  assert.equal(byId.status, 'invalid_spec');
+  assert.equal(byId.error.path, 'entities[0].fields[0].name');
+  assert.match(byId.error.message, /primary field of table Projets is Projet.*Nom du projet would be a second name column/);
+  assert.deepEqual(h.writes, [], 'nothing written to Baserow nor C8Oforms');
+});
+
+test('nocode-baserow-schema-apply refuses a primaryField that would be a second name column of an existing table', () => {
+  const fake = fakeBaserow();
+  const C8O = load(fake.transport).C8O;
+  const refused = plain(C8O.nocodeBaserow.schemaApply({ token: 't', mode: 'apply', view: 'compact', schema: { baseId: 20, tables: [{ name: 'Deals', primaryField: 'Deal name',
+    fields: [{ name: 'Deal name', type: 'text' }, { name: 'Amount', type: 'number' }] }] } }));
+  assert.equal(refused.status, 'error');
+  assert.equal(refused.error.code, 'primary_field_conflict');
+  assert.match(refused.error.message, /^Nothing was changed: table Deals already has the primary field Name, so primaryField Deal name would be a second name column/);
+  assert.deepEqual(fake.state.fields[30].map(f => f.name), ['Name', 'Stage', 'Company']);
+  // renamed in the same schema, or named as the table has it: applied
+  const renamed = plain(C8O.nocodeBaserow.schemaApply({ token: 't', mode: 'apply', view: 'compact', schema: { baseId: 20, tables: [{ name: 'Deals', primaryField: 'Deal name',
+    fields: [{ name: 'Name', rename: 'Deal name' }] }] } }));
+  assert.equal(renamed.status, 'ok', JSON.stringify(renamed.error));
+  assert.equal(fake.state.fields[30][0].name, 'Deal name');
+});
+
+// A store shared between requests, as context.server and its ConcurrentHashMap answer it.
+function fakeStore() {
+  const map = () => {
+    const m = new Map();
+    return { get: k => m.has(String(k)) ? m.get(String(k)) : null, put: (k, v) => m.set(String(k), v), putIfAbsent: (k, v) => { if (!m.has(String(k))) m.set(String(k), v); },
+      remove: k => m.delete(String(k)), size: () => m.size, keySet: () => ({ toArray: () => [...m.keys()] }), values: () => ({ toArray: () => [...m.values()] }) };
+  };
+  const server = map();
+  return { server: { get: server.get, set: server.put }, newMap: map };
+}
+
+test('nocode-form-get outline app: the tables, the data of each page and what each button does, in a few thousand characters', () => {
+  const h = appHarness();
+  earlierProjects(h, ['Nom du projet', 'Client', 'Statut', 'Budget'], 4);
+  const r = h.create({ ...projectsSpec(), entities: [{ ...projectsSpec().entities[0], screens: { list: { search: true, filters: ['Statut'] }, form: true, detail: true } }] });
+  assert.equal(r.status, 'ok', JSON.stringify(r));
+  h.sandbox.include('js/nocode_app_outline.js');
+  const read = plain(h.sandbox.C8O.nocodeForms.read(r.id, { outline: 'app' }, { token: 't' }));
+  assert.equal(read.status, 'ok', JSON.stringify(read));
+  const text = read.appOutline.join('\n');
+  assert.ok(text.length < 3000, text.length + ' characters:\n' + text);
+  assert.match(text, /^Application « Suivi de projets » \(id form-1, rev 2-x, fr\): 3 pages, \d+ flows, \d+ components/);
+  assert.match(text, /- Projets \(table 50, database « Suivi de projets », 4 rows\): Nom du projet\* text, Client text, Statut select \[En cours\|Terminé\], Budget/);
+  assert.match(text, /grid projet_list ← Projets \[Nom du projet, Client, Statut, Budget\] where Statut single_select_equal projet_filter_statut AND \(Nom du projet contains projet_search OR Client contains projet_search/);
+  assert.match(text, /projet_filter_statut select \(choices of Projets\.Statut\)/);
+  assert.match(text, /projet_detail_nom_du_projet ← projet_list\.Nom du projet/);
+  assert.match(text, /projet_save « Enregistrer »: add a row to Projets \{Nom du projet, Client, Statut, Budget\}, toast, refresh projet_list, reset page, → Projets/);
+  assert.match(text, /projet_list_detail « Voir le détail »: → Projet \(disabled while projet_list is empty\)/);
+});
+
+test('nocode-form-get: the same revision read whole again in a conversation answers its outline and how to read a part', () => {
+  const h = appHarness();
+  const r = h.create(projectsSpec());
+  h.sandbox.include('js/nocode_app_outline.js');
+  const outlines = h.sandbox.C8O.nocodeAppOutline;
+  const store = fakeStore();
+  outlines.store = () => store.server;
+  outlines.newMap = store.newMap;
+  const read = options => plain(h.sandbox.C8O.nocodeForms.read(r.id, {}, { token: 't', ...options }));
+  assert.ok(read({ conversationId: 'c1' }).form, 'the first read answers the form');
+  const again = read({ conversationId: 'c1' });
+  assert.equal(again.form, undefined);
+  assert.match(again.alreadyRead.message, /already read this form whole at this revision \(2-x, about 1 min ago\).*component, page or flow.*whole:true reads it whole again/);
+  assert.match(again.appOutline[0], /^Application « Suivi de projets »/);
+  assert.ok(JSON.stringify(again).length < 4000, JSON.stringify(again).length + ' characters');
+  assert.ok(read({ conversationId: 'c2' }).form, 'another conversation reads it whole');
+  assert.ok(read({}).form, 'a call outside a conversation reads it whole');
+  assert.ok(plain(h.sandbox.C8O.nocodeForms.read(r.id, { whole: true }, { token: 't', conversationId: 'c1' })).form, 'whole:true reads it whole again');
+  // a new revision is read whole
+  h.forms[r.id]._rev = '3-y';
+  assert.ok(read({ conversationId: 'c1' }).form);
 });
 
 test('nocode-app-create saves no form when Baserow refuses the schema, and says the retry is safe', () => {

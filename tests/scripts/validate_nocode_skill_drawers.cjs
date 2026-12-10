@@ -85,7 +85,10 @@ const DRAWER_BUDGET = 12000;
 // Then the agent's offers at the end of a turn (10/12): next-steps in the allowed list and its Next steps section; the
 // list of forbidden tools said in one sentence (the allowed list says the rest) and the switch "Confirmer avant de
 // modifier" placed in the Tigo panel, not next to the input bar (it moved to the + menu), to stay within the budget.
-const SKILL_TEXT_SHA256 = '420c0770fd0342ca1db8b0b1e36d9a25f9e244e147aa339dbfe4617b6fc2aea7';
+// Then the first agent turn on an application (10/12): an existing form is read by its outline (the turn context, or
+// nocode-form-get outline "app"), then by parts; the same revision read whole again in a conversation answers its
+// outline (SKILL.md tool order, workflow-existing.md step 4, the two bullets on reading merged to stay within budget).
+const SKILL_TEXT_SHA256 = '3f9a79a6e54f91f00d61fca40c8818361981dbd443f5e58c64604d640e06cde9';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);
@@ -134,7 +137,7 @@ test('SKILL.md keeps the rules of every turn and says how to read a drawer befor
   assert.ok(head.indexOf('## Drawers') < head.indexOf('## Skill freshness'));
   for (const rule of [/next to this `SKILL\.md`, in the skill's base directory/, /also where no other file may be read/,
     /never guess what it says/, /one `nocode-app-create` call/, /`nocode-form-contract-get` once per conversation/,
-    /read with `nocode-form-get` before any proposal or change/, /after `nocode-form-list` when it is named without its id/]) {
+    /read by outline then by parts before any proposal or change/, /after `nocode-form-list` when it is named without its id/]) {
     assert.match(head, rule);
   }
   for (const rule of [/^- Skill guidance version: `[^`]+`\.$/m, /^- Expected MCP endpoint: `[^`]+`\.$/m, /^## Hard Tool Boundary$/m,

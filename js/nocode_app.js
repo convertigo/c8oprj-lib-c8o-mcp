@@ -415,7 +415,7 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
     if (given.baseId != null) {
       base = catalog.bases.filter(function (item) { return Number(item.id) === Number(given.baseId); })[0];
       if (!base) { return { error: { code: "base_not_in_catalog", message: "Base " + given.baseId + " is not among the bases of the authenticated user.", workspaces: workspaceSummary(catalog) } }; }
-      return { base: base };
+      return { base: base, chosen: "given" };
     }
     var workspace = null;
     if (given.workspaceId != null || trimmed(given.workspaceName).length) {
@@ -425,7 +425,7 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
     var baseName = trimmed(given.baseName);
     if (!baseName.length && !needsBase && existing.length) {
       base = catalog.bases.filter(function (item) { return Number(item.id) === Number(existing[0].baseId); })[0];
-      return { base: base };
+      return { base: base, chosen: "tables" };
     }
     if (!workspace) {
       if (existing.length) {
@@ -439,9 +439,105 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
         workspace = choice.workspace;
       }
     }
+    // "name": the base is the application's by its name only, nobody chose it (see clashes)
+    var chosen = baseName.length ? "given" : "name";
     baseName = baseName || app.name;
     base = catalog.bases.filter(function (item) { return item.workspaceId === workspace.id && trimmed(item.name).toLowerCase() === baseName.toLowerCase(); })[0];
-    return base ? { base: base } : { base: { id: null, name: baseName, workspaceId: workspace.id, workspaceName: workspace.name }, newBase: true };
+    return base ? { base: base, chosen: chosen } : { base: { id: null, name: baseName, workspaceId: workspace.id, workspaceName: workspace.name }, newBase: true, chosen: chosen };
+  }
+
+  // The first text field of an entity: the primary field of its table, the value that names a record.
+  function primaryFieldOf(entity) {
+    return entity.fields.filter(function (field) { return field.type === "text"; })[0] || null;
+  }
+
+  // The columns of an existing table once a plan is applied: its primary field renamed, the fields of the spec it lacks.
+  function plannedColumns(entity, columns, rename) {
+    var out = columns.map(function (column) {
+      var copy = {};
+      Object.keys(column).forEach(function (key) { copy[key] = column[key]; });
+      if (rename && isPrimaryColumn(column)) { copy.name = rename.to; }
+      return copy;
+    });
+    var known = {};
+    out.forEach(function (column) { known[trimmed(column.name).toLowerCase()] = true; });
+    entity.fields.forEach(function (field) {
+      if (!known[field.name.toLowerCase()]) {
+        out.push({ name: field.name, type: field.type, select_options: (field.options || []).map(function (option) { return { value: option }; }) });
+      }
+    });
+    return out;
+  }
+
+  function isPrimaryColumn(column) {
+    return column != null && (column.primary === true || column.primary === "true");
+  }
+
+  // A table of the base named like the table of a new entity is that table only when it is the same one: its primary
+  // field is the first text field of the entity, and it holds every field of the spec or no row yet (a call that stopped
+  // half way). Any other is a table of something else, most often an earlier application of the same name: on
+  // test-nocode (10/12) Flash's « Suivi de projets » met the table Projets of the « Suivi de projets » of the day
+  // before (primary field Projet, 6 rows), added its own name column « Nom du projet » and 3 others to it, and showed
+  // the 6 rows with empty names. A clash: { entity (index), table {id, name}, reason primary|rows, primary, rows, missing }.
+  // A table holding nothing but its primary field and no row (left by a call that stopped half way, or Baserow's own
+  // first table) is the entity's: its primary field takes the name of the first text field (renames, by entity key).
+  function tableClashes(app, catalog, base, readColumns, rowCount, renames) {
+    if (!base || base.id == null) { return []; }
+    var clashes = [];
+    app.entities.forEach(function (entity, e) {
+      if (entity.tableId != null) { return; }
+      var table = baseTable(catalog, base.id, entity.tableName);
+      if (!table) { return; }
+      var columns = readColumns(table.id);
+      var known = {};
+      columns.forEach(function (column) { known[trimmed(column.name).toLowerCase()] = true; });
+      var primary = columns.filter(isPrimaryColumn)[0];
+      var wanted = primaryFieldOf(entity);
+      var clash = null;
+      if (primary && wanted && trimmed(primary.name).toLowerCase() !== wanted.name.toLowerCase()) {
+        if (columns.length === 1 && rowCount(table.id) === 0 && !known[wanted.name.toLowerCase()]) {
+          if (renames) { renames[entity.key] = { from: trimmed(primary.name), to: wanted.name }; }
+        } else {
+          clash = { reason: "primary", primary: primary.name };
+        }
+      } else {
+        var missing = entity.fields.filter(function (field) { return !known[field.name.toLowerCase()]; }).map(function (field) { return field.name; });
+        var rows = missing.length ? rowCount(table.id) : 0;
+        if (missing.length && rows !== 0) { clash = { reason: "rows", rows: rows, missing: missing }; }
+      }
+      if (clash) {
+        clash.entity = e;
+        clash.table = { id: table.id, name: table.name };
+        clashes.push(clash);
+      }
+    });
+    return clashes;
+  }
+
+  function clashText(clash, baseName) {
+    return "base " + baseName + " already has a table " + clash.table.name + " (" + clash.table.id + ") " + (clash.reason === "primary"
+      ? "whose primary field is " + clash.primary + ": its first text field would be a second name column beside it"
+      : "holding " + (clash.rows == null ? "rows" : clash.rows + " rows") + " without " + clash.missing.join(", ") + ": they would show empty there");
+  }
+
+  // The base of an application whose name met tables of something else: the first of « <name> 2 », « <name> 3 »... that
+  // is free, or whose tables are the application's own (a call that stopped half way, made again).
+  function ownBase(app, catalog, target, readColumns, rowCount, renames) {
+    var workspaceId = target.base.workspaceId;
+    var workspace = catalog.workspaces.filter(function (item) { return item.id === workspaceId; })[0] || {};
+    for (var n = 2; n < 100; n++) {
+      var name = target.base.name + " " + n;
+      var found = catalog.bases.filter(function (item) { return item.workspaceId === workspaceId && trimmed(item.name).toLowerCase() === name.toLowerCase(); })[0];
+      if (!found) {
+        return { base: { id: null, name: name, workspaceId: workspaceId, workspaceName: target.base.workspaceName || workspace.name }, newBase: true, chosen: "name" };
+      }
+      var kept = {};
+      if (!tableClashes(app, catalog, found, readColumns, rowCount, kept).length) {
+        Object.keys(kept).forEach(function (key) { renames[key] = kept[key]; });
+        return { base: found, chosen: "name" };
+      }
+    }
+    fail("name", "bases " + target.base.name + " 2 to " + target.base.name + " 99 all hold tables of other applications: give baserow.baseName");
   }
 
   function schemaField(field, app) {
@@ -456,7 +552,7 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
   }
 
   // The tables to create, and the fields an existing table of the target base lacks.
-  function buildSchema(app, catalog, target, columnsByEntity) {
+  function buildSchema(app, catalog, target, columnsByEntity, renames) {
     var tables = [];
     app.entities.forEach(function (entity) {
       entity.fields.forEach(function (field) {
@@ -468,7 +564,10 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
       });
       if (entity.tableId == null) {
         var primary = entity.fields.filter(function (field) { return field.type === "text"; })[0];
-        var fields = entity.fields.map(function (field) { return schemaField(field, app); });
+        var rename = renames && renames[entity.key];
+        // the primary field of a bare table of that name is renamed, never doubled by a second name column
+        var fields = entity.fields.filter(function (field) { return !rename || field !== primary; }).map(function (field) { return schemaField(field, app); });
+        if (rename) { fields.unshift({ name: rename.from, rename: rename.to }); }
         if (entity.monthField) { fields.push({ name: entity.monthField.name, type: "formula", formula: entity.monthField.formula }); }
         tables.push({ name: entity.tableName, primaryField: primary.name, fields: fields });
         return;
@@ -478,6 +577,16 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
       var missing = entity.fields.filter(function (field) { return !known[field.name.toLowerCase()]; });
       if (!missing.length) { return; }
       var table = catalogTable(catalog, entity.tableId);
+      // The first text field is the primary field: a new one beside the primary field of the table, which the spec does
+      // not name, would be a second name column, empty in the rows the table holds.
+      var primaryColumn = ensureArray(columnsByEntity[entity.key]).filter(isPrimaryColumn)[0];
+      var wanted = primaryFieldOf(entity);
+      if (primaryColumn && wanted && !known[wanted.name.toLowerCase()] &&
+          !entity.fields.some(function (field) { return field.name.toLowerCase() === trimmed(primaryColumn.name).toLowerCase(); })) {
+        fail("entities[" + app.entities.indexOf(entity) + "].fields[" + entity.fields.indexOf(wanted) + "].name", "the primary field of table " + table.name + " is " +
+          primaryColumn.name + ", and the first text field of an entity is its primary field: " + wanted.name + " would be a second name column beside it. " +
+          "Name that field " + primaryColumn.name + " (the list header reads it), or list " + primaryColumn.name + " among the fields too.");
+      }
       if (target.base.id == null || Number(table.baseId) !== Number(target.base.id)) {
         fail("entities[" + app.entities.indexOf(entity) + "].fields", "table " + table.name + " has no column " + missing.map(function (field) { return field.name; }).join(", ") + ", and it is not in the base of the application: add them with nocode-baserow-schema-apply first");
       }
@@ -1357,7 +1466,28 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
       });
       var target = destination(app, catalog, user);
       if (target.error) { return noCodeUiLabels({ status: "error", saved: false, error: target.error }, target.ui || []); }
-      var schema = buildSchema(app, catalog, target, columnsByEntity);
+      var rowCounts = {};
+      var rowCount = function (tableId) {
+        if (!hasOwn(rowCounts, tableId)) {
+          rowCounts[tableId] = C8O.nocodeBaserow.rowCount ? C8O.nocodeBaserow.rowCount(tableId, bearer) : null;
+        }
+        return rowCounts[tableId];
+      };
+      // A new table is never merged into a table of something else that has its name: the application named like an
+      // earlier one gets a base of its own; in a base the spec chose, the spec names another table or that one.
+      var renames = {};
+      var clashes = tableClashes(app, catalog, target.base, readColumns, rowCount, renames);
+      var insteadOf = null;
+      if (clashes.length) {
+        if (target.chosen !== "name") {
+          fail("entities[" + clashes[0].entity + "].table", clashText(clashes[0], target.base.name) + ". Give the entity another table name, or that table by its id (\"table\": " +
+            clashes[0].table.id + ") with " + (clashes[0].primary || "its primary field") + " as its first text field.");
+        }
+        insteadOf = { name: target.base.name, id: target.base.id, why: clashes.map(function (clash) { return clashText(clash, target.base.name); }).join("; ") };
+        renames = {};
+        target = ownBase(app, catalog, target, readColumns, rowCount, renames);
+      }
+      var schema = buildSchema(app, catalog, target, columnsByEntity, renames);
       result.baserow = { base: { id: target.base.id, name: target.base.name, created: false }, tables: [] };
       var applied = null;
       if (schema) {
@@ -1389,6 +1519,11 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
           result.baserow.base.created = target.newBase === true;
         }
       }
+      if (insteadOf) {
+        result.baserow.base.insteadOf = insteadOf.name;
+        result.baserow.note = "The application has a base of its own, " + target.base.name + ": " + insteadOf.why + ". Base " + insteadOf.name +
+          " and the application using it are unchanged.";
+      }
       var model = {};
       var placeholderId = -1;
       var createdTables = {};
@@ -1405,6 +1540,8 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
           table = result.baserow.base.id != null ? baseTable(catalog, result.baserow.base.id, entity.tableName) : null;
           if (table) {
             columns = readColumns(table.id);
+            // a plan has not renamed nor created yet: the columns as the apply would leave them
+            if (!apply) { columns = plannedColumns(entity, columns, renames[entity.key]); }
           } else if (!apply) {
             // A plan has no table yet: the columns are the ones it would create.
             var primaryName = entity.fields.filter(function (item) { return item.type === "text"; })[0].name;
@@ -1418,7 +1555,13 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
         var created = entity.tableId == null && createdTables[trimmed(entity.tableName).toLowerCase()] === true;
         model[entity.key] = entityModel(app, entity, table, columns, catalog, readColumns);
         var tableSummary = { id: table.id > 0 ? table.id : null, name: table.name, created: created, columns: model[entity.key].columns.map(function (column) { return column.name; }) };
+        // the rows a table already holds: none in a new table (this tool writes no row), those of a table reused as it is
+        if (table.id > 0) {
+          var held = created ? 0 : rowCount(table.id);
+          if (held != null) { tableSummary.rows = held; }
+        }
         if (model[entity.key].skipped.length) { tableSummary.notEntered = model[entity.key].skipped; }
+        if (renames[entity.key]) { tableSummary.renamed = renames[entity.key].from + " -> " + renames[entity.key].to; }
         result.baserow.tables.push(tableSummary);
       });
       var formOptions = { project: opts.project, token: opts.token };
