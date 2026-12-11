@@ -99,7 +99,8 @@ const DRAWER_BUDGET = 12000;
 // Then the first read of a form larger than one answer: its outline (workflow-existing.md) (11/12).
 // Then update_flow, which completes a flow the form has (readable-interface.md) (11/12).
 // Then removed, what a write took out of the application, in what a script returns (SKILL.md) (11/12).
-const SKILL_TEXT_SHA256 = 'fabd7079a2376fdf72c91ade6ff52e6079025c6c50cee4873f05ad3e4f2e98ec';
+// Then how a click in a description is wired, and its warnings (readable-interface.md) (11/12).
+const SKILL_TEXT_SHA256 = '484bf086bddcc7c287452771635470e6670379d7d497504db3ee0cc6c9497d54';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

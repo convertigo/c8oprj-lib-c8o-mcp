@@ -325,3 +325,74 @@ test('the tools and the skill say that a write answers what it removed', () => {
   // a script that returns a part of the answer returns removed
   assert.match(read('resources/convertigo-nocode/SKILL.md'), /return `\{ status, saved, id, rev, removed, changed, validation, next \}`/);
 });
+
+// ---- 3. a click in a description that nothing raises -----------------------------------------------------------------
+
+// Descriptions with a mark of a click written in their HTML, one returned by a formula, none, one the viewer removes, and
+// the flows of their clicks (the marks honored: checked in the viewer of C8Oforms 52fea93c0 on a bench, 11/12).
+function clicks() {
+  return {
+    name: 'Clics', navigationMode: 'custom',
+    pages: [
+      { name: 'Accueil', fields: [
+        { type: 'description', name: 'statique', description: '<div data-c8o-click="fruits" data-c8o-action="ouvrir"><h3>Fruits</h3></div>' },
+        { type: 'description', name: 'formule', description: '<p>Rayons</p>{{ cartes }}' },
+        { type: 'description', name: 'sans', description: '<h3>Légumes</h3><p>Carottes</p>' },
+        { type: 'description', name: 'orpheline', description: '<p data-c8o-click="x">Orpheline</p>' },
+        { type: 'description', name: 'mauvaise', description: "<p data-c8o-click='x' data-c8o-action='1 mauvais'>Mauvaise</p>" },
+        { type: 'description', name: 'calculee', description: '{{ autre }}' }
+      ] },
+      { name: 'Suite', fields: [{ type: 'text', name: 'valeur', label: 'Valeur' }] }
+    ],
+    flows: [
+      { id: 'formulas', name: 'Formules', elements: [
+        { type: 'business_logic', name: 'cartes', expression: "`${['A', 'B'].map(n => `<div ${api.clickable(n, 'voir')}>${api.escape(n)}</div>`).join('')}`" },
+        { type: 'business_logic', name: 'autre', expression: 'actions.cartes.value' }
+      ] },
+      { id: 'c_statique', name: 'Clic statique', triggers: [{ on: 'content_click', field: 'statique', action: 'ouvrir' }], elements: [{ type: 'push_page', targetPage: 'Suite' }] },
+      { id: 'c_formule', name: 'Clic formule', triggers: [{ on: 'content_click', field: 'formule', action: 'voir' }], elements: [{ type: 'set_value', targetField: 'valeur', value: '{{ api.event.value }}' }] },
+      { id: 'c_calculee', name: 'Clic calculé', triggers: [{ on: 'content_click', field: 'calculee' }], elements: [{ type: 'push_page', targetPage: 'Suite' }] }
+    ]
+  };
+}
+const clickCodes = validation => validation.warnings.filter(w => /^content_click_/.test(w.code));
+
+test('content_click on a description that has no mark of a click warns content_click_unmarked; marks the viewer keeps do not', () => {
+  const h = harness();
+  const id = created(h, clicks());
+  const valid = clone(h.client.validate(h.state.forms[id], h.auth));
+  // marks written in the HTML, marks of a formula, a formula that reads another one: nothing told; only the marks no flow
+  // listens to
+  assert.deepEqual(clickCodes(valid.validation).map(w => w.code + ' ' + w.path), ['content_click_unheard /formulaire/3']);
+  // the user's flow, completed on a description without a mark: the edit warns, on the flow it changed
+  withUserFlow(h, id, 'sans');
+  const r = clone(h.client.edit(id, [{ action: 'update_flow', flowId: USER_FLOW, patch: { elements: [{ type: 'push_page', targetPage: 'Suite' }] } }], h.auth));
+  assert.equal(r.saved, true, JSON.stringify(r.error || r.validation));
+  const told = clickCodes(r.validation);
+  assert.deepEqual(told.map(w => [w.code, w.flow]), [['content_click_unmarked', 'Flux 4']], 'told on the flow the edit changed, the others counted apart');
+  assert.match(told[0].message, /^The flow "Flux 4" runs on a click in the description sans, but its HTML has no mark of a click \(data-c8o-click\), and no formula it shows marks one \(api\.clickable\): a click there does nothing\./);
+  assert.match(told[0].message, /Only an element marked data-c8o-click="<value>"/);
+  // a mark added to its HTML: nothing to tell
+  const marked = clone(h.client.edit(id, [{ action: 'update_field', fieldName: 'sans', patch: { htmlEdit: [{ find: '<h3>', replace: '<h3 data-c8o-click="legumes">' }] } }], h.auth));
+  assert.equal(marked.saved, true, JSON.stringify(marked.error || marked.validation));
+  assert.deepEqual(clickCodes(marked.validation), []);
+});
+
+test('the action a trigger listens to, marks the viewer removes and marks no flow listens to are told', () => {
+  const h = harness();
+  const app = clicks();
+  app.flows[2].triggers[0].action = 'autre';
+  app.flows.push({ id: 'c_mauvaise', name: 'Clic mauvais', triggers: [{ on: 'content_click', field: 'mauvaise' }], elements: [{ type: 'push_page', targetPage: 'Suite' }] });
+  const id = created(h, app);
+  const told = clone(h.client.validate(h.state.forms[id], h.auth)).validation.warnings.filter(w => /^content_click_/.test(w.code));
+  const messages = told.map(w => w.code + ': ' + w.message.split(': a click there does nothing.')[0]);
+  assert.deepEqual(messages, [
+    'content_click_unmarked: The flow "Clic formule" runs on a click in the description formule, but the trigger listens to the action "autre" and its marks name "voir"',
+    'content_click_unmarked: The flow "Clic mauvais" runs on a click in the description mauvaise, but its marks of a click are removed by the viewer (a data-c8o-click value of more than 256 characters, or a data-c8o-action that is no name: a letter, then letters, digits, _ or -)',
+    'content_click_unheard: The description formule has elements to click (data-c8o-click, action voir), but no flow listens to these marks',
+    'content_click_unheard: The description orpheline has elements to click (data-c8o-click), but no flow listens to a click in it'
+  ]);
+  assert.ok(told.every(w => w.message.length < 700), told.map(w => w.message.length).join(','));
+  // the skill says how a click in a description is wired
+  assert.match(read('resources/convertigo-nocode/readable-interface.md'), /`<div data-c8o-click="fruits"><h3>Fruits<\/h3><\/div>` and the trigger `\{on:"content_click", field:"carte_fruits"\}`/);
+});

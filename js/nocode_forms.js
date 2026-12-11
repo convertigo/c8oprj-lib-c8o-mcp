@@ -617,6 +617,116 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   function namesSample(names) {
     return names.length > 4 ? names.slice(0, 3).join(", ") + " … " + names[names.length - 1] : names.join(", ");
   }
+  // ---- a click in a description (usage feedback 11/12) ------------------------------------------------------------------
+  // A flow with the trigger content_click runs when the respondent clicks an element of the HTML of that description
+  // marked data-c8o-click="<value>" (optionally data-c8o-action="<name>"), written in its HTML or returned by a formula it
+  // shows (api.clickable(value, "action")): the viewer of C8Oforms makes those marks buttons, and nothing else (checked on
+  // a bench, C8Oforms 52fea93c0: a click on a description without a mark does nothing). The validation of C8Oforms checks
+  // that the trigger names a description, not that the description can be clicked; its health check reports the reverse
+  // (CONTENT_CLICK_NO_FLOW), which the tools do not answer. Both are told here, read as the health check of C8Oforms
+  // reads them: content_click_unmarked when nothing in the description can raise the trigger (no mark, or only marks the
+  // viewer removes, or no mark of the action the trigger listens to), content_click_unheard when its marks run no flow.
+  // A description that shows a formula whose marks cannot be read (it calls other formulas, or names its action in a
+  // variable) is not told.
+  var CLICK_ACTION_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
+  var CLICK_RECIPE = "Only an element marked data-c8o-click=\"<value>\" (data-c8o-action=\"<action>\" for a trigger with that action) in its HTML, or in the HTML of a formula it shows " +
+    "(api.clickable(value, \"<action>\")), raises { on: \"content_click\", field: \"<description>\" } (clickableDrawing of nocode-form-contract-get)";
+  function htmlAttributes(html, name) {
+    var out = [];
+    var pattern = new RegExp("\\s" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", "gi");
+    var match;
+    while ((match = pattern.exec(html)) !== null) { out.push(match[1] != null ? match[1] : match[2] != null ? match[2] : match[3]); }
+    return out;
+  }
+  // { honored, removed, actions, unknown } of the marks of a description: the marks the viewer keeps, those it removes
+  // (a value of more than 256 characters, an action that is no name), their actions, unknown when a formula it shows
+  // cannot be read
+  function clickMarks(item, formulas) {
+    var config = item && isPlainObjectValue(item.config) ? item.config : {};
+    var html = typeof config.html === "string" ? config.html : "";
+    var found = { honored: 0, removed: 0, actions: [], bare: false, unknown: false };
+    function action(name) { if (name && found.actions.indexOf(name) < 0) { found.actions.push(name); } }
+    var tags = html.match(/<[a-zA-Z][^<>]*\sdata-c8o-click\s*=[^<>]*>/g) || [];
+    tags.forEach(function (tag) {
+      var value = htmlAttributes(tag, "data-c8o-click")[0];
+      var named = htmlAttributes(tag, "data-c8o-action")[0];
+      if (value == null || value.length > 256 || (named != null && !CLICK_ACTION_NAME.test(named))) { found.removed++; return; }
+      found.honored++;
+      if (named == null || named === "") { found.bare = true; } else { action(named); }
+    });
+    // the formulas the description shows: {{ name }} or {{ name(...) }}, and the $$START<id>...END<id>$$ of No Code Studio
+    var shown = [];
+    html.replace(/\{\{\s*([A-Za-z_$][\w$]*)/g, function (all, name) { if (formulas.byName[name]) { shown.push(formulas.byName[name]); } return all; });
+    html.replace(/\$\$START(\d+)/g, function (all, id) { if (formulas.byId[id]) { shown.push(formulas.byId[id]); } return all; });
+    shown.forEach(function (formula) {
+      var script = JSON.stringify(formula.sources || formula.expression || "");
+      var calls = script.match(/api\.clickable\s*\(/g) || [];
+      var literal = [];
+      script.replace(/api\.clickable\s*\(\s*[^,()]*,\s*\\?["'`]([A-Za-z][A-Za-z0-9_-]{0,39})\\?["'`]\s*\)/g, function (all, name) { literal.push(name); return all; });
+      var single = (script.match(/api\.clickable\s*\(\s*[^,()]*\)/g) || []).length;
+      if (/\bactions\.[A-Za-z_$]/.test(script) || literal.length + single < calls.length || /data-c8o-click/.test(script)) { found.unknown = true; }
+      if (calls.length) { found.honored += calls.length; }
+      if (single) { found.bare = true; }
+      literal.forEach(action);
+    });
+    return found;
+  }
+  function clickWarnings(form, byId, indexOf) {
+    var warnings = [];
+    var formulas = { byName: {}, byId: {} };
+    ensureArray(form.flows).forEach(function (flow) {
+      flowSteps(flow && flow.elements, [], 0).forEach(function (step) {
+        if (step.type !== "business_logic") { return; }
+        if (step.name != null) { formulas.byName[String(step.name)] = step; }
+        formulas.byId[String(step.id)] = step;
+      });
+    });
+    var heard = {};
+    ensureArray(form.flows).forEach(function (flow, flowIndex) {
+      ensureArray(flow && flow.triggers).forEach(function (trigger, triggerIndex) {
+        if (!isPlainObjectValue(trigger) || trigger.type !== "content_click" || trigger.element == null) { return; }
+        var item = byId[String(trigger.element)];
+        if (!item || item.type !== "description") { return; }
+        var listen = heard[String(item.id)] = heard[String(item.id)] || { any: false, actions: [] };
+        var asked = trimmed(trigger.action);
+        if (asked.length) { if (listen.actions.indexOf(asked) < 0) { listen.actions.push(asked); } } else { listen.any = true; }
+        var marks = clickMarks(item, formulas);
+        if (marks.unknown) { return; }
+        var flowName = trimmed(flow.name) || String(flow.id);
+        var problem = !marks.honored
+          ? (marks.removed ? "its marks of a click are removed by the viewer (a data-c8o-click value of more than 256 characters, or a data-c8o-action that is no name: a letter, then letters, digits, _ or -)" :
+            "its HTML has no mark of a click (data-c8o-click), and no formula it shows marks one (api.clickable)")
+          : asked.length && marks.actions.indexOf(asked) < 0
+            ? "the trigger listens to the action " + JSON.stringify(asked) + " and its marks name " + (marks.actions.length ? marks.actions.map(function (name) { return JSON.stringify(name); }).join(", ") +
+              (marks.bare ? " or no action" : "") : "no action")
+            : null;
+        if (!problem) { return; }
+        warnings.push({
+          code: "content_click_unmarked",
+          message: "The flow " + JSON.stringify(flowName) + " runs on a click in the description " + item.name + ", but " + problem + ": a click there does nothing. " + CLICK_RECIPE + ".",
+          path: "/flows/" + flowIndex + "/triggers/" + triggerIndex
+        });
+      });
+    });
+    ensureArray(form.formulaire).forEach(function (item) {
+      if (!item || item.type !== "description" || item.id == null) { return; }
+      var marks = clickMarks(item, formulas);
+      if (!marks.honored || marks.unknown) { return; }
+      var listen = heard[String(item.id)];
+      if (listen && listen.any) { return; }
+      var unheard = !listen ? marks.actions : marks.actions.filter(function (name) { return listen.actions.indexOf(name) < 0; });
+      if (listen && !unheard.length && !marks.bare) { return; }
+      warnings.push({
+        code: "content_click_unheard",
+        message: "The description " + item.name + " has elements to click (data-c8o-click" + (unheard.length ? ", action " + unheard.join(", ") : "") + (listen && marks.bare ? ", marks without action" : "") + "), but no flow listens to " +
+          (listen ? "these marks" : "a click in it") + ": a click there does nothing. " + CLICK_RECIPE + ".",
+        path: "/formulaire/" + indexOf[String(item.id)]
+      });
+    });
+    return warnings;
+  }
+  C8O.nocodeForms.clickWarnings = clickWarnings;
+
   function structureWarnings(form) {
     var warnings = [];
     if (!form || typeof form !== "object") { return warnings; }
@@ -709,6 +819,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
         count: count
       });
     });
+    clickWarnings(form, byId, indexOf).forEach(function (warning) { warnings.push(warning); });
     return warnings;
   }
   C8O.nocodeForms.structureWarnings = structureWarnings;
