@@ -362,15 +362,73 @@ function gateHost({ passes = passStore(), declaredFor = ['user:ines', 'conversat
 const gate = (host, args = {}, options = {}) =>
   plain(api.publishGate(Object.assign({ id: 'f1', rev: '7-abc', confirm: 'true' }, args), Object.assign({ conversationId: 'agent-1', now: NOW }, options), host));
 
-test('go lock: in the project mode, a publication without the pass of the go is refused go_required with what to do', () => {
+test('go lock: in the project mode, a publication without the pass of the go is refused go_required with a new go card', () => {
   const host = gateHost();
   const answer = gate(host);
   assert.equal(answer.applies, true);
-  assert.equal(answer.refusal.status, 'refused');
-  assert.equal(answer.refusal.published, false);
-  assert.equal(answer.refusal.error.code, 'go_required');
-  assert.match(answer.refusal.error.message, /Ask the go with nocode-publish-ask, end your turn, and publish only after the user clicks Publish; never publish without it\./);
+  const refusal = answer.refusal;
+  assert.deepEqual(Object.keys(refusal), ['status', 'published', 'error', 'card'], 'the card after error: the panel reads a cut answer up to it');
+  assert.equal(refusal.status, 'refused');
+  assert.equal(refusal.published, false);
+  assert.deepEqual(Object.keys(refusal.error), ['code', 'message', 'reason']);
+  assert.equal(refusal.error.code, 'go_required');
+  assert.equal(refusal.error.reason, 'no_pass');
+  assert.equal(refusal.error.message, 'No go of the user was found for this application. The panel shows the new go card of this answer: write one sentence and end your turn; publish only after the user clicks it.');
+  assert.equal(refusal.card.status, 'ok');
+  assert.match(refusal.card.id, /^p[0-9a-z]{5}$/);
+  assert.deepEqual(Object.keys(refusal.card), ['status', 'id', 'rev', 'access', 'version', 'current', 'validation', 'next'], 'the answer of nocode-publish-ask, no checks or note');
+  assert.equal(refusal.card.rev, '7-abc');
   assert.deepEqual(host.passes.forbidden, []);
+  // the gate alone says what to do without a card
+  assert.match(plain(api.goGate({ pm: true, user: 'ines', formId: 'f1', rev: '7-abc', now: NOW }, passStore())).refusal.error.message,
+    /Ask the go with nocode-publish-ask, end your turn, and publish only after the user clicks Publish; never publish without it\./);
+});
+
+test('go lock: each refusal names its reason; another revision keeps the pass and gets no card; no card when none can be posed', () => {
+  const expired = gate(gateHost({ passes: passStore({ 'ines|f1': passOf({ at: NOW - 11 * 60 * 1000 }) }) })).refusal;
+  assert.equal(expired.error.reason, 'expired');
+  assert.ok(expired.card);
+  const changed = gate(gateHost({ passes: passStore({ 'ines|f1': passOf() }), rev: '8-new' }), { rev: '8-new' }).refusal;
+  assert.equal(changed.error.reason, 'draft_changed');
+  assert.deepEqual(Object.keys(changed), ['status', 'published', 'error', 'rev', 'card']);
+  assert.equal(changed.card.rev, '8-new');
+  const other = gate(gateHost({ passes: passStore({ 'ines|f1': passOf() }) }), { rev: '6-old' }).refusal;
+  assert.deepEqual(other, { status: 'refused', published: false, error: { code: 'go_required', message: other.error.message, reason: 'other_revision' }, rev: '7-abc' });
+  assert.match(other.error.message, /^The go of the user is for revision 7-abc: publish that revision\./);
+  // the version online is this revision: nothing to publish, so no card
+  const host = gateHost();
+  host.readDocument = id => (id === 'published_f1' ? { _id: 'published_f1', version: '2', parentRev: '7-abc' } : null);
+  const nothing = gate(host).refusal;
+  assert.equal(nothing.card, undefined);
+  assert.equal(nothing.error.message, 'No go of the user was found for this application. No new go card could be posed: The version online is this revision of the application: there is nothing new to publish.');
+});
+
+test('go lock: access_moved in the project mode carries the new go card instead of its own access', () => {
+  const moved = { status: 'refused', published: false, error: { code: 'access_moved', message: 'Who this publication reaches changed since the user\'s go: nothing was published. Ask the go again (nocode-publish-ask) with the new access.' }, id: 'f1', rev: '7-abc', access: { status: 'computed', key: 'k2' } };
+  const host = gateHost();
+  const options = { conversationId: 'agent-1', now: NOW };
+  const withCard = plain(api.publishRefusalCard(JSON.parse(JSON.stringify(moved)), { id: 'f1' }, options, host));
+  assert.deepEqual(Object.keys(withCard), ['status', 'published', 'error', 'id', 'rev', 'card']);
+  assert.deepEqual(Object.keys(withCard.error), ['code', 'message']);
+  assert.match(withCard.error.message, /nothing was published\. .* The panel shows the new go card of this answer/);
+  assert.equal(withCard.card.status, 'ok');
+  assert.deepEqual(plain(api.publishRefusalCard(JSON.parse(JSON.stringify(moved)), { id: 'f1' }, { conversationId: '', now: NOW }, host)), moved, 'outside the project mode: as before');
+  assert.deepEqual(plain(api.publishRefusalCard(JSON.parse(JSON.stringify(moved)), { id: 'f1' }, options, gateHost({ declaredFor: [] }))), moved, 'an older panel: as before');
+  const ok = { status: 'ok', published: true };
+  assert.deepEqual(plain(api.publishRefusalCard(ok, { id: 'f1' }, options, host)), ok);
+});
+
+test('go lock: a refusal with its card stays under 1,800 characters, the access lists at their bounds', () => {
+  const account = (who, roles) => ({ who, kind: 'user', roles });
+  const many = n => Array.from({ length: 9 }, (_, i) => account('C8Oreserved_' + 'x'.repeat(70) + n + i + '@example.org', ['edit', 'responses', 'shared']));
+  const host = gateHost({ passes: passStore({ 'ines|f1': passOf() }), rev: '8-' + 'f'.repeat(32) });
+  host.accessPreview = () => ({ ok: true, sharing: { accounts: many('a'), gaining: many('g'), losing: many('l'), changed: [], firstPublication: false } });
+  const refusal = gate(host, { rev: '8-' + 'f'.repeat(32) }).refusal;
+  assert.equal(refusal.error.reason, 'draft_changed');
+  assert.equal(refusal.card.access.losing.length, 5);
+  assert.ok(JSON.stringify(refusal).length < 1800, String(JSON.stringify(refusal).length));
+  const moved = plain(api.publishRefusalCard({ status: 'refused', published: false, error: { code: 'access_moved', message: 'Who this publication reaches changed since the user\'s go: nothing was published. Ask the go again (nocode-publish-ask) with the new access.' }, id: 'f1', rev: '7-abc', access: { status: 'computed', losing: many('l') } }, { id: 'f1' }, { conversationId: 'agent-1', now: NOW }, host));
+  assert.ok(JSON.stringify(moved).length < 1800, String(JSON.stringify(moved).length));
 });
 
 test('go lock: the pass of the click publishes once, with the access key the card showed', () => {
@@ -526,12 +584,14 @@ test('go lock: nocode-form-publish runs the gate before any publication, in the 
   };
   const refused = runWith(gateHost());
   assert.equal(refused.result.error.code, 'go_required');
+  assert.equal(refused.result.card.status, 'ok', 'with its new go card');
   assert.equal(refused.jobs.length, 0, 'nothing started');
   const passes = passStore({ 'ines|f1': passOf() });
   const published = runWith(gateHost({ passes }));
   assert.equal(published.result.status, 'ok');
   assert.equal(published.jobs[0].input.accessKey, 'k1', 'the key of the pass, not the one of the agent');
   assert.equal(passes.map.size, 0);
+  assert.match(yaml, /if \(result && result\.status === "refused"\) \{\n\s+result = C8O\.nocodePmTools\.publishRefusalCard\(result, /, 'a refusal of the publication gets its card');
   const elsewhere = runWith(gateHost(), { conversationId: new String('') });
   assert.equal(elsewhere.jobs[0].input.accessKey, 'agent-key', 'outside the project mode the call is as before');
 });
@@ -650,7 +710,8 @@ test('the No Code skill says when to use the cards, and what to do without them;
     /never name a tool, a session, a brief or a contract to them/, /To decide and to validate are never set by you/,
     /One decision at a time, never two in a turn/, /Never add Other or Later: the panel adds them/, /A change nobody sees .* needs no validation/,
     /call `nocode-form-publish` with `id`, that `rev`, `confirm: true` and that `accessKey`/, /`access_moved`: who the publication reaches changed since the go/,
-    /`go_required`: the user has not clicked the go for this revision, or that go was used, is older than 10 minutes or came before a newer card\. Nothing was published: ask the go with a new card and end your turn/,
+    /`go_required`: the user has not clicked the go for this revision, or that go was used, is older than 10 minutes or came before a newer card\. Nothing was published\./,
+    /an answer with `card` means the panel already shows that new go: write one sentence and end your turn\. Without `card`, ask the go with a new card\. Never call `nocode-form-publish` again before the click; with reason `other_revision`, publish the `rev` it gives\./,
     /Never tell the user who gains or loses the access unless a card or a publication computed it/,
     /Never speak of a card or a button, never say you noted a request or a decision/, /Never tell one author what another asked/]) {
     assert.match(drawer, rule);

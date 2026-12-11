@@ -672,13 +672,15 @@ C8O.nocodePmTools = C8O.nocodePmTools || {};
   api.GO_PASS_TTL_MS = 10 * 60 * 1000;
   api.GO_PASS_SKEW_MS = 60 * 1000;
   api.GO_REQUIRED = "Ask the go with nocode-publish-ask, end your turn, and publish only after the user clicks Publish; never publish without it.";
+  api.GO_CARD_SHOWN = "The panel shows the new go card of this answer: write one sentence and end your turn; publish only after the user clicks it.";
 
   api.passKey = function (user, formId) {
     return text(user).trim() + "|" + text(formId).trim();
   };
 
-  function goRequired(why, extra) {
-    var out = { status: "refused", published: false, error: { code: "go_required", message: why + " " + api.GO_REQUIRED } };
+  // reason: no_pass (no go, or already taken), expired, draft_changed, other_revision (the pass stays for the clicked one)
+  function goRequired(reason, why, extra) {
+    var out = { status: "refused", published: false, error: { code: "go_required", message: why + " " + api.GO_REQUIRED, reason: reason, why: why } };
     Object.keys(extra || {}).forEach(function (key) { out[key] = extra[key]; });
     return out;
   }
@@ -695,7 +697,7 @@ C8O.nocodePmTools = C8O.nocodePmTools || {};
     var key = api.passKey(user, formId);
     var none = "No go of the user was found for this application.";
     if (!user.length || !formId.length || !passes) {
-      return { applies: true, refusal: goRequired(none) };
+      return { applies: true, refusal: goRequired("no_pass", none) };
     }
     var drop = function () {
       try { passes.drop(key); } catch (_noDrop) {}
@@ -707,7 +709,7 @@ C8O.nocodePmTools = C8O.nocodePmTools || {};
       raw = null;
     }
     if (raw == null || !String(raw).length) {
-      return { applies: true, refusal: goRequired(none) };
+      return { applies: true, refusal: goRequired("no_pass", none) };
     }
     raw = String(raw);
     var pass = null;
@@ -718,22 +720,22 @@ C8O.nocodePmTools = C8O.nocodePmTools || {};
     }
     if (!isObject(pass) || text(pass.user).trim() !== user || text(pass.formId).trim() !== formId) {
       drop();
-      return { applies: true, refusal: goRequired(none) };
+      return { applies: true, refusal: goRequired("no_pass", none) };
     }
     var now = Number(input.now) > 0 ? Number(input.now) : new Date().getTime();
     var at = Number(pass.at);
     if (!(at > 0) || now - at > api.GO_PASS_TTL_MS || at - now > api.GO_PASS_SKEW_MS) {
       drop();
-      return { applies: true, refusal: goRequired("The go of the user is older than 10 minutes.") };
+      return { applies: true, refusal: goRequired("expired", "The go of the user is older than 10 minutes.") };
     }
     var passRev = text(pass.rev).trim();
     var draftRev = text(input.draftRev).trim();
     if (draftRev.length && passRev !== draftRev) {
       drop();
-      return { applies: true, refusal: goRequired("The application changed since the go of the user: that go is lost.", { rev: draftRev }) };
+      return { applies: true, refusal: goRequired("draft_changed", "The application changed since the go of the user: that go is lost.", { rev: draftRev }) };
     }
     if (text(input.rev).trim() !== passRev) {
-      return { applies: true, refusal: goRequired("The go of the user is for revision " + passRev + ": publish that revision.", { rev: passRev }) };
+      return { applies: true, refusal: goRequired("other_revision", "The go of the user is for revision " + passRev + ": publish that revision.", { rev: passRev }) };
     }
     var taken = false;
     try {
@@ -743,9 +745,75 @@ C8O.nocodePmTools = C8O.nocodePmTools || {};
       taken = false;
     }
     if (!taken) {
-      return { applies: true, refusal: goRequired("The go of the user was already used.") };
+      return { applies: true, refusal: goRequired("no_pass", "The go of the user was already used.") };
     }
     return { applies: true, accessKey: text(pass.accessKey).trim(), goId: text(pass.goId).trim() };
+  };
+
+  // A refusal of the project mode carries the new go card for the draft as it is (the answer of nocode-publish-ask, without
+  // checks or note, after error), so the panel always shows a go to click again: go_required (except other_revision,
+  // whose pass stays valid) and access_moved. Without a card (nothing new, a blocking issue, an unreadable application),
+  // the message says why none could be posed. The answer stays under 1,800 characters: the card carries the access.
+  api.withGoCard = function (refusal, formId, ctx, host) {
+    if (!isObject(refusal) || !isObject(refusal.error)) {
+      return refusal;
+    }
+    var card = null;
+    try {
+      card = api.publishAsk({ id: formId }, ctx, host);
+    } catch (_noCard) {
+      card = null;
+    }
+    var why = text(refusal.error.why || refusal.error.message).trim();
+    var error = { code: refusal.error.code, message: "", reason: refusal.error.reason };
+    if (error.reason == null) {
+      delete error.reason;
+    }
+    var out = { status: refusal.status, published: false, error: error };
+    Object.keys(refusal).forEach(function (key) {
+      if (["status", "published", "error", "card"].indexOf(key) === -1 && !(key === "access" && card && card.status === "ok")) {
+        out[key] = refusal[key];
+      }
+    });
+    if (card && card.status === "ok") {
+      card.next = "Go card shown by the panel.";
+      error.message = why + " " + api.GO_CARD_SHOWN;
+      out.card = card;
+    } else {
+      var cardWhy = card && card.error ? text(card.error.message).trim() : "The application could not be read.";
+      error.message = why + " No new go card could be posed: " + cardWhy;
+    }
+    return out;
+  };
+
+  // The project mode of a call: a Tigo conversation whose panel declared it ({pm, user}).
+  function projectModeOf(options, host) {
+    var conversation = conversationOf(options.conversationId);
+    if (!conversation.length) {
+      return { pm: false, user: "" };
+    }
+    var user = text(host.user()).trim();
+    return { pm: api.declared(host.store, user, conversation, options.now), user: user };
+  }
+
+  // A refusal of nocode-form-publish in the project mode (access_moved, from the publication itself) gets its new go card.
+  api.publishRefusalCard = function (result, args, options, host) {
+    if (!isObject(result) || result.status !== "refused" || !isObject(result.error) || result.card ||
+        (result.error.code !== "access_moved" && result.error.code !== "go_required") || result.error.reason === "other_revision") {
+      return result;
+    }
+    args = isObject(args) ? args : {};
+    options = options || {};
+    var id = text(args.id).trim();
+    if (!id.length || id.indexOf("published_") === 0 || !conversationOf(options.conversationId).length) {
+      return result;
+    }
+    host = host || api.javaHost(options);
+    var mode = projectModeOf(options, host);
+    if (!mode.pm) {
+      return result;
+    }
+    return api.withGoCard(result, id, { declared: true, pm: true, user: mode.user, random: options.random }, host);
   };
 
   // The gate as nocode-form-publish runs it, before a publication starts. The project mode is a Tigo conversation (the
@@ -760,15 +828,15 @@ C8O.nocodePmTools = C8O.nocodePmTools || {};
         id.indexOf("published_") === 0 || !text(args.rev).trim().length) {
       return { applies: false };
     }
-    var conversation = conversationOf(options.conversationId);
-    if (!conversation.length) {
+    if (!conversationOf(options.conversationId).length) {
       return { applies: false };
     }
     host = host || api.javaHost(options);
-    var user = text(host.user()).trim();
-    if (!api.declared(host.store, user, conversation, options.now)) {
+    var mode = projectModeOf(options, host);
+    if (!mode.pm) {
       return { applies: false };
     }
+    var user = mode.user;
     var draftRev = "";
     try {
       var draft = host.getForm(id);
@@ -776,7 +844,13 @@ C8O.nocodePmTools = C8O.nocodePmTools || {};
     } catch (_unread) {
       draftRev = "";
     }
-    return api.goGate({ pm: true, user: user, formId: id, rev: args.rev, draftRev: draftRev, now: options.now }, host.passes);
+    var gate = api.goGate({ pm: true, user: user, formId: id, rev: args.rev, draftRev: draftRev, now: options.now }, host.passes);
+    if (gate.refusal && gate.refusal.error.reason !== "other_revision") {
+      gate.refusal = api.withGoCard(gate.refusal, id, { declared: true, pm: true, user: user, random: options.random }, host);
+    } else if (gate.refusal) {
+      delete gate.refusal.error.why;
+    }
+    return gate;
   };
 
   // ---- the engine -----------------------------------------------------------------------------------------------------

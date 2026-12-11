@@ -34,6 +34,10 @@ responseTimeout: 300
         C8O.detachedRequest = writeHost.detachedRequest;
         result = writeJob.run({ kind: "publish", id: id, input: publishInput, jobId: askedPublishId, owner: writeOwner, options: writeOptions }, writeHost);
       }
+      // in the project mode a refusal (access_moved) carries the new go card, so the panel always shows a go to click again
+      if (result && result.status === "refused") {
+        result = C8O.nocodePmTools.publishRefusalCard(result, { id: id == null ? "" : String(id) }, { project: project, token: writeOptions.token, conversationId: typeof conversationId === "undefined" || conversationId == null ? "" : String(conversationId) });
+      }
     } catch (e) {
       result = { status: "error", published: false, error: { code: "publish_failed", message: "Unable to publish the form through the No Code API: " + (e && e.message ? e.message : e) } };
     }'
