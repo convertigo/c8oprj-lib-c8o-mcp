@@ -103,7 +103,9 @@ const DRAWER_BUDGET = 12000;
 // announced and removed (SKILL.md Speaking to the user) (11/12).
 // Then that rule moved to flow-values.md with the measured truth of a condition, refresh_grid waitRows, the saveTo { formula }
 // and { step } shapes and one complete example; the bootstrap paragraph said in fewer words (the core stays at its size) (11/12).
-const SKILL_TEXT_SHA256 = '23d7c68134150d053c65afe52dc8fe004a23f9095c18b2c8cd3242ae1008ff9f';
+// Then actions.<step>.value saved as the reference No Code Studio writes, the entry alone never used, and a flow run from
+// the key, not from a change of the list (test-nocode, 11/12) (flow-values.md).
+const SKILL_TEXT_SHA256 = 'e8e72b6d704cacc51da740f2dc9b67c9f27e08079b7930a02403bee4dfc5c005';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

@@ -19,7 +19,9 @@ test('the recipes of flow values are a drawer the agent reads before writing a f
   assert.match(drawer.when, /read it before a step, a condition or a text reads a step or a formula/);
   const text = readSkillFile('flow-values.md');
   // (b) a step read in a formula and in a condition
-  assert.match(text, /`actions\.<step>` is the entry of the step, `\{ name, type, value \}`: read `actions\.<step>\.value`/);
+  assert.match(text, /read `actions\.<step>\.value`\. A `submit` holds the answer of its last action/);
+  assert.match(text, /The tools save it as the reference No Code Studio writes, so that opening the step there changes nothing\. Never use `actions\.<step>` alone/);
+  assert.match(text, /Run such a flow from a button or a change of the key, never a change of the list/);
   assert.match(text, /In a `\{\{ \}\}` text, `actions\.<step>` is already the value: `\{\{ actions\.lookup\.document\.object\.title \}\}`/);
   assert.match(text, /Each run of a flow first empties the values of its own steps, and a step is computed once, when the flow reaches it/);
   assert.match(text, /An `if_else` `\{ expression \}` takes « then » only when it gives `true` \(or 1\): a text, an object or `"true"` takes « else »/);
@@ -29,7 +31,7 @@ test('the recipes of flow values are a drawer the agent reads before writing a f
   assert.match(text, /Put `\{ type: "refresh_grid", targetGrid: "<list>", waitRows: true \}` before the step that reads it/);
   // (a) an image whose address comes from an action
   assert.match(text, /A `\{\{ \}\}` inside an HTML tag \(`src`, `href`, `style`\) is not read/);
-  assert.match(text, /api\.escape\(actions\.lookup\.value\.document\.object\.image\)/);
+  assert.match(text, /expression: "actions\.lookup\.value \? '<img alt=\\"\\" src=\\"' \+ api\.escape\(actions\.lookup\.value\.document\.object\.image\)/);
   // a computed value saved without hidden fields
   assert.match(text, /A `\{\{ \}\}` in `\{ value \}` is saved as written, braces included/);
   assert.match(text, /`saveTo\.values` saves a formula or a step: `\{ formula: "total" \}`, `\{ formula: "item", path: "title" \}`, `\{ step: "lookup", path: "document\.object\.title" \}`/);
