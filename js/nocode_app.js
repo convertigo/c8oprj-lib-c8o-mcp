@@ -47,9 +47,19 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
   var PAGE_ICONS = { home: "home", list: "list", form: "add", detail: "document-text", dashboard: "stats-chart" };
   var LIST_COLUMN_LIMIT = 5;
   // A choice list fed by the options of a column (formssource_GetFieldValues) submits the id of the option: the
-  // viewer sent "12779" for Haute on test-nocode, which contains never matches. The viewer drops a condition whose
-  // value is empty, so an empty choice or search keeps every row.
+  // viewer sent "12779" for Haute on test-nocode, which contains never matches. An empty search keeps every row (a
+  // contains condition is dropped while its value is empty). An equality is not: since C8Oforms contract v107 an equality
+  // on a field written without ifEmpty reads no row while the field is empty (a list created with two choice filters
+  // opened empty on a table holding rows, usage feedback 10/12). A filter of the search bar is optional: it is written
+  // ifEmpty "ignore" (optionalFilter) when the contract served knows ifEmpty, and as before for an older contract, which
+  // drops every empty condition.
   var CHOICE_FILTER_OPERATOR = "single_select_equal";
+  var OPTIONAL_FILTER_IF_EMPTY = "ignore";
+  // A condition of a list on a field of its search bar, that the user may leave empty: every row while it is empty.
+  function optionalFilter(condition, features) {
+    if (features && features.filterIfEmpty === true) { condition.ifEmpty = OPTIONAL_FILTER_IF_EMPTY; }
+    return condition;
+  }
   var SEARCH_OPERATOR = "contains";
   var KPI_OPERATORS = ["count", "sum", "avg", "min", "max"];
   var KPI_LIMIT = 4;
@@ -763,10 +773,10 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
         var conditions = [];
         var searchName = k + "_search";
         filterColumns.forEach(function (column) {
-          conditions.push({ column: column, operator: CHOICE_FILTER_OPERATOR, value: { field: k + "_filter_" + slug(column) } });
+          conditions.push(optionalFilter({ column: column, operator: CHOICE_FILTER_OPERATOR, value: { field: k + "_filter_" + slug(column) } }, features));
         });
         if (searchColumns.length) {
-          var search = searchColumns.map(function (column) { return { column: column, operator: SEARCH_OPERATOR, value: { field: searchName } }; });
+          var search = searchColumns.map(function (column) { return optionalFilter({ column: column, operator: SEARCH_OPERATOR, value: { field: searchName } }, features); });
           conditions.push(search.length > 1 ? { any: search } : search[0]);
         }
         if (searchColumns.length || filterColumns.length) {

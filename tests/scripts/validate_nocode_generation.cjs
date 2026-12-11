@@ -1820,10 +1820,13 @@ function planApp(spec, tables = [TICKETS], options = {}) {
   });
   // the output of a C8Oforms without the theme model (contract before v95), whatever the export: the themed output has its
   // own tests (validate_nocode_app_theme.cjs)
-  C8O.nocodeForms.servedFeatures = () => options.features || { columnFormats: true };
+  // filterIfEmpty: the contract of the export knows ifEmpty (v107), as its compiler does
+  C8O.nocodeForms.servedFeatures = () => options.features || { columnFormats: true, filterIfEmpty: true };
   let compiled = null;
+  let written = null;
   const compile = C8O.nocodeForms.compile;
   C8O.nocodeForms.compile = (reduced, o) => {
+    written = clone(reduced);
     compiled = compile(reduced, o);
     // The styles written by hand a C8Oforms with the theme model warns (contract v99): such a server gets the themed
     // output (validate_nocode_app_theme.cjs), never the output of before these tests pin.
@@ -1834,7 +1837,7 @@ function planApp(spec, tables = [TICKETS], options = {}) {
     return compiled;
   };
   const result = C8O.nocodeApp.create({ mode: 'plan', ...spec }, { token: 't' });
-  return { result: clone(result), form: compiled && clone(compiled.form), validation: compiled && clone(compiled.validation), calls };
+  return { result: clone(result), form: compiled && clone(compiled.form), validation: compiled && clone(compiled.validation), calls, reduced: written };
 }
 const THEMED_SERVER_WARNINGS = ['inline_style', 'hex_equals_theme', 'repeated_box_style'];
 const byName = (form, name) => form.formulaire.find(item => item.name === name);
@@ -1869,6 +1872,60 @@ function buttonsReach(form) {
     assert.ok(leaving.has(page.pageTechName), page.name + ' has a way back');
   });
 }
+// A list created with choice filters opened empty on a table holding rows (usage feedback 10/12): since C8Oforms contract
+// v107 an equality on a field written without ifEmpty reads no row while the field is empty.
+const listFilterConditions = filter => (filter.all || [filter]).flatMap(item => item.any || [item]);
+const nativeConditions = filter => filter.conds.concat(filter.groups.flatMap(nativeConditions));
+const listFilter = form => byName(form, 'ticket_list').sources['lib_BaseRow.formssource_GetTableData'].vars.forms_tableFilter;
+test('nocode-app-create: the filters of the search bar are optional, written ifEmpty "ignore" when the contract served knows it', () => {
+  // the contract of the export says ifEmpty in baserowShorthand.filter: read from the contract, never from its version
+  const served = api().servedFeatures({});
+  assert.equal(served.filterIfEmpty, true, JSON.stringify(served));
+  const { result, form, reduced } = planApp(ticketsSpec());
+  assert.equal(result.status, 'ok', JSON.stringify(result));
+  const list = reduced.pages.flatMap(page => page.fields).find(field => field.name === 'ticket_list');
+  const conditions = listFilterConditions(list.source.filter);
+  assert.deepEqual(conditions.map(c => [c.column, c.operator, c.value.field, c.ifEmpty]), [
+    ['Priorité', 'single_select_equal', 'ticket_filter_priorite', 'ignore'],
+    ['Titre', 'contains', 'ticket_search', 'ignore'],
+    ['Description', 'contains', 'ticket_search', 'ignore']
+  ]);
+  // compiled: no condition reads no row while its field is empty ("ignore" is stored as the absence of ifEmpty)
+  assert.deepEqual(nativeConditions(listFilter(form)).map(c => [c.val1.name, c.ifEmpty]), [['Priorité', undefined], ['Titre', undefined], ['Description', undefined]]);
+  // a contract that does not know ifEmpty (before v107) drops every empty condition: nothing is written for it
+  const before = planApp(ticketsSpec(), [TICKETS], { features: { columnFormats: true } });
+  const older = listFilterConditions(before.reduced.pages.flatMap(page => page.fields).find(field => field.name === 'ticket_list').source.filter);
+  assert.equal(older.length, 3);
+  assert.ok(older.every(c => !('ifEmpty' in c)), JSON.stringify(older));
+});
+test('validate tells a data view whose filter reads no row while an optional input of its page is empty', () => {
+  const code = 'filter_none_on_optional_input';
+  const found = form => clone(api().validate(clone(form)).validation.warnings.filter(w => w.code === code));
+  // the filters as they were written before: no ifEmpty, compiled "none" for the equality by a contract v107 or later
+  const { form } = planApp(ticketsSpec(), [TICKETS], { features: { columnFormats: true } });
+  assert.deepEqual(nativeConditions(listFilter(form)).map(c => [c.val1.name, c.ifEmpty]), [['Priorité', 'none'], ['Titre', undefined], ['Description', undefined]]);
+  const warnings = found(form);
+  assert.equal(warnings.length, 1, JSON.stringify(warnings));
+  assert.deepEqual([warnings[0].fields, warnings[0].columns], [['ticket_filter_priorite'], ['Priorité']]);
+  assert.equal(warnings[0].path, '/formulaire/' + form.formulaire.indexOf(byName(form, 'ticket_list')));
+  assert.match(warnings[0].message, /^ticket_list \(grid, page Tickets\) reads no row while ticket_filter_priorite is empty/);
+  assert.match(warnings[0].message, /ifEmpty: "ignore"/);
+  // the list the tool writes now says nothing
+  assert.deepEqual(found(planApp(ticketsSpec()).form), []);
+  // a key is not an optional filter: a required input, a disabled one, an input of another page, a column of a selected row
+  const changed = change => { const copy = clone(form); change(copy); return found(copy); };
+  assert.deepEqual(changed(copy => { byName(copy, 'ticket_filter_priorite').config.required = true; }), []);
+  assert.deepEqual(changed(copy => { byName(copy, 'ticket_filter_priorite').config.disabled = true; }), []);
+  assert.deepEqual(changed(copy => {
+    const choice = byName(copy, 'ticket_filter_priorite');
+    delete choice.parentRef;
+    choice.config.page = copy.pages[1].pageTechName;
+  }), []);
+  assert.deepEqual(changed(copy => {
+    const condition = listFilter(copy).conds[0];
+    condition.val2.str = condition.val2.str.replace('"c8opath":"ticket_filter_priorite"', '"c8opath":"ticket_filter_priorite.id.value"');
+  }), []);
+});
 test('nocode-app-create: a ticket list with search OR, a choice filter, a detail and an entry form (S11)', () => {
   const { result, form, validation } = planApp(ticketsSpec());
   assert.equal(result.status, 'ok', JSON.stringify(result));
