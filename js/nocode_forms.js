@@ -734,6 +734,11 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   // The agent guidance of the contract, the same whatever the C8Oforms: how to write an application with the tools,
   // creation and editing lifecycles, design rules, the tool of the edits. forms: the contract of the C8Oforms of the
   // server (NoCode_Contract), for the constants the guidance quotes and the edit operations it lists.
+  // What the step « Call an HTTP API » leaves in actions.<step>.value (lib_HttpAction 1.0, read on a server and in the
+  // code of C8Oforms: APIV2_Execute_Sequences answers the document of the sequence, the viewer keeps it as it is).
+  // Seen on an 8.5 engine with lib_HttpAction 1.0.0 against a local API (11/12): a JSON object, a JSON array, a text, a 404
+  // with a JSON body, a 500 with a text, a closed port.
+  var HTTP_CALL_RESULT = "actions.<step name>.value.document holds the answer: a JSON object under object (a JSON array under array), read as value.document.object.<key>; an answer that is not JSON as its text under HttpInfo.puredata, without object; the status under HttpInfo.status.attr.code, a text (\"200\", \"404\"). An HTTP error status (404, 500) does not stop the flow, and its JSON body comes under object like any other: test HttpInfo.status.attr.code before using the answer. A server that cannot be reached stops the flow with a message of the viewer.";
   function guidanceSections(forms) {
     // what the served contract of C8Oforms offers: the text styles of the theme and the warnings of the styles written by
     // hand (contract v99, C8Oforms 2.4), the styles of the product (v95), the header a page draws (v94)
@@ -859,7 +864,20 @@ C8O.nocodeForms = C8O.nocodeForms || {};
           connected: "Deliver an operational application. For Baserow, discover the authorized workspace/base, plan and create the dedicated schema required by the application (field names in the user's language: they are the grid column headers), then bind save actions and result views to those tables. Ask for an unresolved destination or access; do not fall back to a local demonstration. Do not seed invented records unless explicitly requested.",
           unsupported: "Do not put rows/sampleRows/data directly on a reduced grid: Forms does not initialize local grid rows from those properties. Do not use a self source as a pretend grid backend.",
           tracking: "A tracking page must contain a real source-backed grid/cards view, not explanatory HTML or a local demonstration. Show an empty state until real records exist. Filter private data server-side; a UI filter is not access control.",
-          derivedState: "State in Baserow, not localStorage (browser_storage_state); no count, maximum or 'already exists' over a grid's rows in a formula: it gets the selection and one page (grid_rows_in_formula); no debug_* field (debug_component)."
+          derivedState: "State in Baserow, not localStorage (browser_storage_state); no count, maximum or 'already exists' over a grid's rows in a formula: it gets the selection and one page (grid_rows_in_formula); no debug_* field (debug_component).",
+          serverCalls: {
+            rule: "A flow calls a server through a submit step, never a step type of its own (http_call, api_call, fetch are not steps); a fetch in a formula runs in the browser of the respondent, where most other sites refuse it (CORS) and nothing stays secret: { type: \"submit\", name, actions: { \"<project>.forms_<sequence>\": { vars: { <variable>: <a text, or an object or an array written as its JSON text> } } } } (the tools store each as { str, html: false }). Its actions are the saves of the no-code database (saveTo, deleteFrom), the e-mail (backendActions) and the forms_* sequences of the libraries installed on the server, the ones No Code Studio lists under the actions of the step. A value read from a component is a reference in the text (dynamicReferences): $$START<component name>{\"c8otype\":\"path\",\"c8opath\":\"\"}END<component name>$$, written with its id by the tools. A step No Code Studio wrote is read with nocode-form-get flow and changed with update_flow_element.",
+            result: "The next steps of the flow read the answer of the step in their expressions (business_logic, set_value expression): actions.<step name>.value is { document: <the answer of the sequence> } for the last action of the step. An action that fails (an error of its sequence, a server that does not answer) stops the flow with a message of the viewer: the next steps do not run, so a toast after the step needs no test.",
+            httpCall: {
+              action: "lib_HttpAction.forms_HttpCall",
+              displayName: "Call an HTTP API (« Appeler une API HTTP » in No Code Studio), when the library lib_HttpAction is installed on the server",
+              vars: { forms_http_url: "required: the URL with its query string", forms_http_verb: "GET (default), POST, PUT, PATCH or DELETE", forms_http_headers: "optional: [{ name: \"Accept\", value: \"application/json\" }]", forms_http_body: "optional, the JSON body (POST, PUT, PATCH)" },
+              result: HTTP_CALL_RESULT,
+              limits: "The server makes the call (no CORS limit), without the session of the user, and what the step holds is stored in the application: never write a secret key yourself, the user types it in No Code Studio. One call per run of the step; a list of calls is a for_loop.",
+              example: { type: "submit", name: "lookup", actions: { "lib_HttpAction.forms_HttpCall": { vars: { forms_http_verb: "GET", forms_http_url: "https://api.example.com/books?isbn=$$STARTisbn{\"c8otype\":\"path\",\"c8opath\":\"\"}ENDisbn$$", forms_http_headers: [{ name: "Accept", value: "application/json" }] } } } },
+              read: { type: "set_value", targetField: "title", expression: "(function (d) { return d && d.object && d.object.title != null ? String(d.object.title) : ''; })(actions.lookup && actions.lookup.value && actions.lookup.value.document)" }
+            }
+          }
         },
         incrementalCreation: {
           rule: "Tool arguments are generated token by token by the model; a reduced JSON above roughly 4 KB is likely to arrive with a structural typo and be refused. Build large applications in steps, each with a short argument, and pass reduced as a JSON object, not as a string.",
@@ -2000,13 +2018,36 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   // the page (the modal closes only as a side effect, without its closing flow) and does nothing without a previous page.
   // C8Oforms words the refusal, with its reason when it gives one (quoted as it is, never reworded); the MCP adds what
   // it does not say: ask the user to add the step in No Code Studio, where, and never replace it.
+  // The steps the C8Oforms of the server writes (flowAuthoring.elementTypes of its contract); null when it does not say.
+  function writtenStepTypes(options) {
+    try {
+      var forms = formsRun("contract", {}, options || {});
+      var flow = forms && forms.sections && forms.sections.flowAuthoring;
+      var types = ensureArray(flow && flow.elementTypes).map(function (type) { return String(type); });
+      return types.length ? types : null;
+    } catch (_noContract) {
+      return null;
+    }
+  }
+  var SERVER_CALL_WAY = "A call to a server (a row of the no-code database, an e-mail, an HTTP API, a sequence of a library) is a submit step with actions, " +
+    "never a step type of its own: generationQuality.data.serverCalls.";
   function explainEditorOnlySteps(refused, options) {
     if (!refused.length) { return; }
     var editorTypes = editorStepTypes(options);
     refused.forEach(function (entry) {
       var element = entry.element;
       var type = String(element.type);
-      if (editorTypes && !editorTypes[type]) { return; }
+      if (editorTypes && !editorTypes[type]) {
+        // a name No Code Studio does not have either: the steps there are, and how a flow calls a server (11/12: an agent
+        // asked for a call to an HTTP API tried fifteen names, http_call, api_call, fetch..., one refusal each)
+        var known = writtenStepTypes(options);
+        if (known) {
+          entry.issue.message = "Unsupported flow element: " + type + ". " + type + " is not a step of a flow: the steps are " + known.join(", ") +
+            " (flowAuthoring of nocode-form-contract-get). " + SERVER_CALL_WAY;
+          entry.issue.knownSteps = known;
+        }
+        return;
+      }
       var flow = entry.flow;
       var flowLabel = flow.name ? "«" + flow.name + "» (" + flow.id + ")" : String(flow.id);
       var previous = entry.elementIndex > 0 ? ensureArray(flow.elements)[entry.elementIndex - 1] : null;

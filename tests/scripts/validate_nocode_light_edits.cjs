@@ -408,3 +408,76 @@ test('the guidance shows an input and its button on one line, and the capture ru
   assert.match(checks, /may have been refused: read `saved` and `validation\.issues`/);
   assert.match(read('resources/convertigo-nocode/native-design.md'), /`boxStyle\.verticalAlign:"end"` on the layout itself/);
 });
+
+// ---- 5. a flow that calls a server: the steps there are, and the HTTP call --------------------------------------------
+
+function callPage(elements) {
+  return { name: 'Recherche de livre', navigationMode: 'custom', pages: [{ name: 'Accueil', fields: [
+    { type: 'text', name: 'isbn', label: 'ISBN' }, { type: 'text', name: 'title', label: 'Titre' },
+    { type: 'button', name: 'chercher', label: 'Chercher', flow: 'recherche' }
+  ] }], flows: [{ id: 'recherche', name: 'Recherche', elements }] };
+}
+
+test('a step name that does not exist is refused with the steps there are and the way to call a server', () => {
+  const h = harness();
+  const refused = clone(h.client.create(callPage([{ type: 'http_call', url: 'https://api.example.com' }]), h.auth));
+  assert.equal(refused.saved, false);
+  const issue = refused.validation.issues.find(item => item.code === 'unsupported_flow_element');
+  assert.match(issue.message, /^Unsupported flow element: http_call\. http_call is not a step of a flow: the steps are business_logic, toast, .*submit \(flowAuthoring/);
+  assert.match(issue.message, /is a submit step with actions, never a step type of its own: generationQuality\.data\.serverCalls\.$/);
+  assert.ok(issue.knownSteps.includes('submit') && issue.knownSteps.includes('if_else'));
+  assert.equal(issue.addInNoCodeStudio, undefined, 'nothing to ask the user: the step does not exist');
+
+  // in an edit too; a step only No Code Studio writes keeps its own refusal (ask the user, where)
+  const id = h.client.create(callPage([{ type: 'toast', message: 'Cherché', color: 'success' }]), h.auth).id;
+  const edited = clone(h.client.edit(id, [{ action: 'add_flow_element', flowId: 'recherche', element: { type: 'api_call', url: 'https://api.example.com' } },
+    { action: 'add_flow_element', flowId: 'recherche', element: { type: 'set_properties' } }], h.auth));
+  assert.equal(edited.saved, false);
+  const made = edited.validation.issues.find(item => /api_call/.test(item.message));
+  assert.ok(made.knownSteps.includes('submit'));
+  assert.equal(made.flow, 'Recherche');
+  const editorOnly = edited.validation.issues.find(item => /set_properties/.test(item.message));
+  assert.equal(editorOnly.knownSteps, undefined);
+  assert.match(editorOnly.message, /Ask the user to add it/);
+});
+
+test('the call of an HTTP API is a submit step the tools write and read back, described with what it answers', () => {
+  const h = harness();
+  const answer = clone(h.client.contract({ sections: 'generationQuality.data' }));
+  assert.ok(JSON.stringify(answer, null, 2).length <= 12500, 'the part still fits one answer: ' + JSON.stringify(answer, null, 2).length);
+  const calls = answer.sections['generationQuality.data'].data.serverCalls;
+  assert.match(calls.rule, /through a submit step, never a step type of its own/);
+  assert.match(calls.result, /actions\.<step name>\.value is \{ document: <the answer of the sequence> \}/);
+  assert.equal(calls.httpCall.action, 'lib_HttpAction.forms_HttpCall');
+  // what a run on an engine showed (11/12): where the status and a text answer are, and that an error status goes on
+  assert.match(calls.httpCall.result, /value\.document\.object\.<key>.*HttpInfo\.puredata.*HttpInfo\.status\.attr\.code, a text.*does not stop the flow.*cannot be reached stops the flow/);
+  assert.deepEqual(Object.keys(calls.httpCall.vars), ['forms_http_url', 'forms_http_verb', 'forms_http_headers', 'forms_http_body']);
+  assert.match(calls.httpCall.result, /value\.document\.object\.<key>/);
+  assert.match(calls.httpCall.limits, /never write a secret key yourself/);
+
+  // its example is saved as written, the reference to a component by its name written with its id
+  const created = clone(h.client.create(callPage([calls.httpCall.example, calls.httpCall.read]), h.auth));
+  assert.equal(created.saved, true, JSON.stringify(created.validation || created.error));
+  const saved = h.state.forms[created.id];
+  const step = saved.flows.find(flow => flow.id === 'recherche').elements[0];
+  assert.equal(step.type, 'submit');
+  assert.equal(step.name, 'lookup');
+  const action = step.actions['lib_HttpAction.forms_HttpCall'];
+  assert.equal(action.enabled, true);
+  assert.equal(action.vars.forms_http_verb.str, 'GET');
+  const isbn = saved.formulaire.find(f => f.name === 'isbn');
+  assert.ok(action.vars.forms_http_url.str.startsWith('https://api.example.com/books?isbn=$$START' + isbn.id + '{'), action.vars.forms_http_url.str);
+  assert.ok(action.vars.forms_http_url.str.endsWith('END' + isbn.id + '$$'));
+  assert.equal(action.vars.forms_http_headers.str, '[{"name":"Accept","value":"application/json"}]', 'a list is stored as its JSON text');
+  assert.equal(action.vars.forms_http_headers.html, false);
+  // read back by its flow, with the variables of the action as saved
+  const read = clone(h.client.read(created.id, { flow: 'recherche' }, h.auth));
+  assert.match(JSON.stringify(read), /lib_HttpAction\.forms_HttpCall/);
+  assert.match(JSON.stringify(read), /forms_http_url/);
+  // and changed in place
+  const changed = clone(h.client.edit(created.id, [{ action: 'update_flow_element', flowId: 'recherche', elementId: String(step.id),
+    patch: { actions: { 'lib_HttpAction.forms_HttpCall': { enabled: true, vars: Object.assign({}, action.vars, { forms_http_verb: { str: 'POST', html: false }, forms_http_body: { str: '{"isbn":"1"}', html: false } }) } } } }], h.auth));
+  assert.equal(changed.saved, true, JSON.stringify(changed.validation || changed.error));
+  assert.equal(h.state.forms[created.id].flows.find(flow => flow.id === 'recherche').elements[0].actions['lib_HttpAction.forms_HttpCall'].vars.forms_http_verb.str, 'POST');
+  assert.deepEqual(changed.changed.flows.updated.map(flow => [flow.id, flow.stepsUpdated.map(s => s.type)]), [['recherche', ['submit']]]);
+});
