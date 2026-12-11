@@ -25,9 +25,9 @@ Bootstrap once per conversation and MCP endpoint, not per message: reuse the ski
 
 No-code form reads, create, edit/update, and Baserow catalog operations require the authenticated No Code Studio user.
 
-- In the integrated C8Oforms assistant, authentication is provided automatically by the host application and the MCP bearer session. Do not ask the user to copy or paste a token.
+- In the integrated C8Oforms assistant, the host application and the MCP bearer session authenticate the user. Do not ask the user to copy or paste a token.
 - Never print, summarize, request, store in generated form content, or expose the bearer token.
-- If a compatibility schema still exposes a `token` argument, pass an empty string. The actual credential is supplied out-of-band by MCP bearer authentication.
+- A `token` argument still in a compatibility schema gets an empty string: MCP bearer authentication supplies the credential out-of-band.
 - If a protected no-code tool still returns `missing_token`, `invalid_token`, or `expired_token`, report that the No Code assistant authentication is not ready and ask the user to retry or reconnect. Do not switch to low-code tools as a workaround.
 
 ## Convertigo MCP entry
@@ -36,7 +36,7 @@ No-code form reads, create, edit/update, and Baserow catalog operations require 
 
 ## Optional UI reveal mode
 
-- If the integrated assistant or host context says Convertigo reveal mode is enabled, pass `reveal:true` only on supported no-code mutation tools that should visibly move No Code Studio while you work: `nocode-form-create`, `nocode-form-edit`, and `nocode-form-update`.
+- When the host context says Convertigo reveal mode is enabled, pass `reveal:true` only on the mutation tools that move No Code Studio while you work: `nocode-form-create`, `nocode-form-edit`, and `nocode-form-update`.
 - A `result.reveal.status` of `skipped`, `unsupported` or `intent` is a UI hint, not a failed mutation.
 
 ## Hard Tool Boundary
