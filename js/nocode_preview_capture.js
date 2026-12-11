@@ -97,6 +97,8 @@ C8O.nocodePreviewCapture = C8O.nocodePreviewCapture || {};
   var REASONS = {
     sharing_off: "The user did not allow Tigo to see the preview in time (the card \"Autoriser l'aperçu\" in the Tigo panel shares the tab for the session).",
     declined: "The user declined to share the preview.",
+    // the user allowed it and the browser refused by itself (test-nocode 11/12: said as a refusal of the user)
+    sharing_unavailable: "The user allowed the preview, but their browser could not share its tab (an embedded browser without a tab picker, or tab sharing blocked there): no image was taken, and the user refused nothing. A browser that shares tabs (Chrome or Edge on a computer) can show it.",
     no_page: "No No Code Studio page with this Tigo conversation took the request: the preview can only be captured while the user has No Code Studio open with Tigo.",
     unsupported: "This version of No Code Studio cannot capture a preview yet.",
     unsupported_browser: "This browser cannot share a tab (Safari): the preview can be captured in Chrome or Edge.",

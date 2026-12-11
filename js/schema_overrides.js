@@ -1033,7 +1033,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
       properties: {
         project: nocodeFormsProjectProperty(),
         id: { type: "string", description: "Draft form document id of the published application (nocode-form-list), without the published_ prefix." },
-        name: { type: "string", maxLength: 45, description: "Name of the installed application." },
+        name: { type: "string", maxLength: 45, description: "Name of the installed application. Given without shortName, a short name that was the same as the name takes the new name too (30 characters at most); one set apart stays, and the answer says so (notes)." },
         shortName: { type: "string", maxLength: 30, description: "Short name, under the icon on a phone (about 12 characters show)." },
         themeColor: color("Theme color #RRGGBB: the status bar of the installed application. The main color of the application (its settings, Styles), when it has one, wins (warning theme_color_of_application)."),
         backgroundColor: color("Background color #RRGGBB of the splash screen of the installed application."),
@@ -1708,7 +1708,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     var size = openObjectSchema({ width: { type: "integer" }, height: { type: "integer" } });
     return openObjectSchema({
       status: { type: "string", description: "captured, pending, unavailable or error (error {code, message})." },
-      reason: { type: "string", description: "unavailable: why (no_conversation, sharing_off, declined, no_page, unsupported, unsupported_browser, render_timeout, capture_failed, unknown_page, timeout)." },
+      reason: { type: "string", description: "unavailable: why (no_conversation, sharing_off, declined, sharing_unavailable, no_page, unsupported, unsupported_browser, render_timeout, capture_failed, unknown_page, timeout)." },
       captureId: { type: "string" },
       message: { type: "string" },
       formId: { type: "string" },
