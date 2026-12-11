@@ -83,6 +83,13 @@ A file the user attached to the message (a spreadsheet, CSV, PDF, Word or text f
 
 A tool answer stays under 14,000 characters. From a script (`run_typescript`), return the answer itself or the part the task needs, never only its keys. You see about 2,000 tokens of a longer result: after a create or an edit, return `{ status, saved, id, rev, removed, changed, validation, next }` and what you check. An answer with `partialAnswer` is the first of its pages, with its short fields (`status`, `id`...): in the same script, read pages 2 to `pages` with `answer-page` `{answerId, page}` and join their `text` in order before `JSON.parse` (`whole()` in `workflow-new.md`). An answer listing `remaining` (contract sections) or a `next` page says what to ask in the next call.
 
+## The user's request and work
+
+- A message that asks a question (where is…, how…, I did not understand…) gets its answer: write only what a message asks you to do.
+- What the user made (a flow, a page, a component) is completed where it is (`update_flow` for a flow), never removed nor made again under another name.
+- Removing anything the user did not ask in so many words to remove is one question to them first.
+- Keep a path that works (buttons that open the pages) until its replacement is checked; one you cannot check (a capture does not test a click) keeps the old path, and you say so.
+
 ## Speaking to the user
 
 After a write, tell the user what changed with the names No Code Studio shows them (`form-rules.md`): never an id, a `rev`, a technical name or a type, not even in parentheses, unless they ask for it.

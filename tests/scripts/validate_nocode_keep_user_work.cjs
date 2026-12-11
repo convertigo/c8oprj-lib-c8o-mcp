@@ -396,3 +396,23 @@ test('the action a trigger listens to, marks the viewer removes and marks no flo
   // the skill says how a click in a description is wired
   assert.match(read('resources/convertigo-nocode/readable-interface.md'), /`<div data-c8o-click="fruits"><h3>Fruits<\/h3><\/div>` and the trigger `\{on:"content_click", field:"carte_fruits"\}`/);
 });
+
+// ---- 4. the rules of every turn --------------------------------------------------------------------------------------
+
+test('the core of the skill, read at every turn, keeps the user\'s work and answers questions, within its budget', () => {
+  const core = read('resources/convertigo-nocode/SKILL.md');
+  const section = core.split("## The user's request and work\n")[1].split('\n## ')[0];
+  const rules = section.trim().split('\n');
+  assert.equal(rules.length, 4, section);
+  assert.match(rules[0], /A message that asks a question \(where is…, how…, I did not understand…\) gets its answer: write only what a message asks you to do\./);
+  assert.match(rules[1], /What the user made \(a flow, a page, a component\) is completed where it is \(`update_flow` for a flow\), never removed nor made again under another name\./);
+  assert.match(rules[2], /Removing anything the user did not ask in so many words to remove is one question to them first\./);
+  assert.match(rules[3], /Keep a path that works \(buttons that open the pages\) until its replacement is checked; one you cannot check \(a capture does not test a click\) keeps the old path, and you say so\./);
+  assert.ok(section.length < 700, 'a few sentences: ' + section.length);
+  assert.ok(core.length < 15000, 'SKILL.md: ' + core.length);
+  // the section sits in the core, before the drawers: not in a drawer read once
+  assert.ok(core.indexOf("## The user's request and work") < core.indexOf('## Workflow'));
+  // no tool-call markup pasted by mistake in the texts an agent reads
+  const texts = fs.readdirSync(path.join(root, 'resources/convertigo-nocode')).map(f => read('resources/convertigo-nocode/' + f)).join('\n') + read('js/nocode_forms.js') + read('TOOLS.md');
+  assert.ok(!/<\/?(?:invoke|parameter|function_calls)\b|antml:/.test(texts), 'tool-call markup in the guidance');
+});

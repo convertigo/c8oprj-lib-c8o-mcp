@@ -100,7 +100,9 @@ const DRAWER_BUDGET = 12000;
 // Then update_flow, which completes a flow the form has (readable-interface.md) (11/12).
 // Then removed, what a write took out of the application, in what a script returns (SKILL.md) (11/12).
 // Then how a click in a description is wired, and its warnings (readable-interface.md) (11/12).
-const SKILL_TEXT_SHA256 = '484bf086bddcc7c287452771635470e6670379d7d497504db3ee0cc6c9497d54';
+// Then the user's request and work: answer a question, complete what the user made, ask before a removal, keep a path that
+// works until its replacement is checked (SKILL.md) (11/12).
+const SKILL_TEXT_SHA256 = 'fb70e75c7c99181014ee99948eda6d17896d469af98ef2b1fcb3a746057f9525';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);
