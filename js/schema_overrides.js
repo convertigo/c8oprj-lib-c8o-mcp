@@ -1383,7 +1383,8 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         create: {
           type: "object",
           properties: {
-            workspace: { type: "boolean", default: false, description: "Allow creating a new Baserow workspace. Default false." },
+            workspace: { type: "boolean", default: false, description: "Allow creating a new Baserow workspace. Default false: a workspaceName that matches none of the user's workspaces is answered workspace_not_found with closestWorkspaces." },
+            newWorkspaceConfirmed: { type: "boolean", default: false, description: "The user confirmed a new workspace although a workspace of a close name exists (workspace_name_close, closestWorkspaces). Never set it without their answer." },
             base: { type: "boolean", default: true, description: "Allow creating a new Baserow database/base in the workspace. Default true." },
             tables: { type: "boolean", default: true },
             fields: { type: "boolean", default: true },

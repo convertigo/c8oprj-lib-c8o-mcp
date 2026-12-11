@@ -1313,7 +1313,9 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
     if (!schema.workspaceName.length) {
       return null;
     }
-    var workspace = findByIdOrName(catalog.workspaces, null, schema.workspaceName);
+    var workspace = findByIdOrName(catalog.workspaces, null, schema.workspaceName) || ensureArray(catalog.workspaces).filter(function (item) {
+      return catalogNameKey(item && item.name) === catalogNameKey(schema.workspaceName);
+    })[0] || null;
     if (workspace) {
       pushAction(plan, "workspace_exists", "Workspace already exists.", { workspaceId: workspace.id, workspaceName: workspace.name });
       return workspace;
@@ -1338,6 +1340,10 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
 
   function basesOfWorkspace(catalog, workspace) {
     var workspaceId = numberOrNull(workspace && workspace.id);
+    if (workspaceId == null && workspace && trimmed(workspace.name).length) {
+      // a workspace the plan creates holds no base yet
+      return [];
+    }
     if (workspaceId == null) {
       return ensureArray(catalog.bases);
     }
@@ -1358,7 +1364,8 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
       pushAction(plan, "base_exists", "Base already exists.", { baseId: base.id, baseName: base.name, workspaceId: base.workspaceId });
       return base;
     }
-    if (!workspace || numberOrNull(workspace.id) == null) {
+    // the plan of a new workspace has no id yet: its base is planned as apply would create it
+    if (!workspace || (numberOrNull(workspace.id) == null && (apply || !trimmed(workspace.name).length))) {
       throw new Error("Cannot create base without an existing or newly created workspace id.");
     }
     if (!booleanDefault(create.base, true)) {
@@ -2810,6 +2817,38 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
         chosenWorkspace = choice.workspace;
         pushAction(plan, "workspace_chosen", "The schema names no workspace: the new base goes to " + choice.reason + ".",
           { workspaceId: chosenWorkspace.id, workspaceName: chosenWorkspace.name });
+      }
+      // A workspace named: the user's empty workspaces count too (the catalog lists workspaces through their bases, and
+      // a schema naming an empty workspace created a second one). Not found: the closest names are answered, and a new
+      // workspace is created only when no name is close or the user confirmed it (usage feedback 11/12).
+      if (!chosenWorkspace && schema.workspaceId == null && schema.workspaceName.length) {
+        withEmptyWorkspaces(catalog, readUserWorkspaces(bearer));
+        var namedKey = catalogNameKey(schema.workspaceName);
+        var exists = ensureArray(catalog.workspaces).some(function (item) { return catalogNameKey(item && item.name) === namedKey; });
+        if (!exists) {
+          var closest = closestByName(catalog.workspaces, schema.workspaceName, 5);
+          var closestText = closest.length ? "; the closest: " + closest.map(function (item) { return item.name + " (" + item.id + ")"; }).join(", ") : "";
+          if (!booleanDefault(create.workspace, false)) {
+            return failedPlan(plan, {
+              code: "workspace_not_found",
+              message: "Nothing was changed: no workspace of the user is named " + schema.workspaceName + " (case and accents ignored)" + closestText +
+                ". Ask the user which workspace they mean, then give its workspaceId; create.workspace: true makes a new one when the user asks for it.",
+              closestWorkspaces: closest
+            });
+          }
+          if (closest.length && !booleanValue(create.newWorkspaceConfirmed)) {
+            if (apply) {
+              return failedPlan(plan, {
+                code: "workspace_name_close",
+                message: "Nothing was changed: no workspace is named " + schema.workspaceName + closestText + ". Ask the user whether they meant one of " +
+                  "them (then give its workspaceId), or a new workspace of that name (then call again with create.newWorkspaceConfirmed: true).",
+                closestWorkspaces: closest
+              });
+            }
+            plan.warnings.push({ code: "workspace_name_close", message: "No workspace is named " + schema.workspaceName + closestText +
+              ": ask the user whether they meant one of them before applying.", closestWorkspaces: closest });
+          }
+        }
       }
       // The catalog is read again only after a creation: rows written into existing tables read it once.
       var createdBefore = plan.created.workspaces.length;

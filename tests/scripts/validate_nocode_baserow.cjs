@@ -1102,3 +1102,63 @@ test('the catalog tool passes workspaceName to the catalog, and nocode-app-creat
   const app = fs.readFileSync(path.join(root, 'js/nocode_app.js'), 'utf8');
   assert.equal(app.match(/catalogList\(\{ token: opts\.token, view: "compact", emptyWorkspaces: false \}\)/g).length, 2);
 });
+
+// Usage feedback 11/12: mode plan refused « Cannot create base without an existing or newly created workspace id » what
+// mode apply accepted (a new workspace, its base and a table); a workspace named by the user was created again.
+test('schema-apply plans what apply makes: a new workspace, its base and a table', () => {
+  const schema = { workspaceName: 'Nouvel espace', baseName: 'Ventes', tables: [{ name: 'Clients', fields: [{ name: 'Nom', type: 'text' }] }] };
+  const fake = fakeBaserow();
+  const C8O = load(fake.transport).C8O;
+  const plan = plain(C8O.nocodeBaserow.schemaApply({ token: 't', mode: 'plan', create: { workspace: true }, schema, view: 'compact' }));
+  assert.equal(plan.status, 'ok', JSON.stringify(plan.error));
+  assert.deepEqual(plan.actions.map(a => a.type).slice(0, 3), ['create_workspace', 'create_base', 'create_table']);
+  assert.equal(plan.actions[1].workspaceId, null);
+  assert.equal(fake.state.workspaces.length, 1, 'a plan writes nothing');
+  const applied = plain(C8O.nocodeBaserow.schemaApply({ token: 't', mode: 'apply', create: { workspace: true }, schema, view: 'compact' }));
+  assert.equal(applied.status, 'ok', JSON.stringify(applied.error));
+  assert.deepEqual(applied.actions.map(a => a.type).slice(0, 3), ['create_workspace', 'create_base', 'create_table']);
+  assert.deepEqual(fake.state.workspaces.map(w => w.name), ['Team', 'Nouvel espace']);
+  // a base named like one of another workspace is still a new base of the new workspace
+  const other = plain(C8O.nocodeBaserow.schemaApply({ token: 't', mode: 'plan', create: { workspace: true }, view: 'compact',
+    schema: { workspaceName: 'Troisième', baseName: 'Sales', tables: [{ name: 'Deals', fields: [] }] } }));
+  assert.equal(other.status, 'ok', JSON.stringify(other.error));
+  assert.deepEqual(other.actions.map(a => a.type).slice(0, 3), ['create_workspace', 'create_base', 'create_table']);
+});
+
+test('schema-apply finds an empty workspace by its name, case and accents ignored, instead of creating a second one', () => {
+  const fake = fakeBaserow();
+  fake.state.workspaces.push({ id: 11, name: 'Équipe Été' });
+  const C8O = load(fake.transport).C8O;
+  const applied = plain(C8O.nocodeBaserow.schemaApply({ token: 't', mode: 'apply', create: { workspace: true }, view: 'compact',
+    schema: { workspaceName: 'equipe ete', baseName: 'Suivi', tables: [{ name: 'Lignes', fields: [] }] } }));
+  assert.equal(applied.status, 'ok', JSON.stringify(applied.error));
+  assert.deepEqual(applied.actions[0], { type: 'workspace_exists', message: 'Workspace already exists.', workspaceId: 11, workspaceName: 'Équipe Été' });
+  assert.equal(fake.state.workspaces.length, 2, 'no second workspace');
+  assert.equal(fake.state.bases.find(b => b.name === 'Suivi').workspaceId, 11);
+});
+
+test('a workspace name that matches none is answered with the closest names: asked of the user, never created twice', () => {
+  const fake = fakeBaserow();
+  fake.state.workspaces.push({ id: 11, name: 'Atelier Robotique' });
+  const C8O = load(fake.transport).C8O;
+  const schema = { workspaceName: 'Atelier robotiques', baseName: 'Pièces', tables: [{ name: 'Stock', fields: [] }] };
+  const missing = plain(C8O.nocodeBaserow.schemaApply({ token: 't', mode: 'plan', schema, view: 'compact' }));
+  assert.equal(missing.status, 'error');
+  assert.equal(missing.error.code, 'workspace_not_found');
+  assert.deepEqual(missing.error.closestWorkspaces, [{ id: 11, name: 'Atelier Robotique' }]);
+  assert.match(missing.error.message, /^Nothing was changed: no workspace of the user is named Atelier robotiques \(case and accents ignored\); the closest: Atelier Robotique \(11\)\. Ask the user which workspace they mean, then give its workspaceId/);
+  const planned = plain(C8O.nocodeBaserow.schemaApply({ token: 't', mode: 'plan', create: { workspace: true }, schema, view: 'compact' }));
+  assert.equal(planned.status, 'ok');
+  assert.deepEqual(planned.warnings.map(w => w.code), ['workspace_name_close']);
+  const refused = plain(C8O.nocodeBaserow.schemaApply({ token: 't', mode: 'apply', create: { workspace: true }, schema, view: 'compact' }));
+  assert.equal(refused.error.code, 'workspace_name_close');
+  assert.match(refused.error.message, /call again with create\.newWorkspaceConfirmed: true/);
+  assert.equal(fake.state.workspaces.length, 2, 'nothing created');
+  const confirmed = plain(C8O.nocodeBaserow.schemaApply({ token: 't', mode: 'apply', create: { workspace: true, newWorkspaceConfirmed: true }, schema, view: 'compact' }));
+  assert.equal(confirmed.status, 'ok', JSON.stringify(confirmed.error));
+  assert.deepEqual(fake.state.workspaces.map(w => w.name), ['Team', 'Atelier Robotique', 'Atelier robotiques']);
+  // no close name: created as before
+  const fresh = plain(C8O.nocodeBaserow.schemaApply({ token: 't', mode: 'apply', create: { workspace: true }, view: 'compact',
+    schema: { workspaceName: 'Zoologie', baseName: 'Animaux', tables: [{ name: 'Espèces', fields: [] }] } }));
+  assert.equal(fresh.status, 'ok', JSON.stringify(fresh.error));
+});
