@@ -96,7 +96,7 @@ When your answer offers to do more (delete the sample rows, add a page, publish)
 
 ## Project mode
 
-A decision, validation or go card ends your turn; without cards, or on `panel_unsupported`, ask in your text: one question, no card.
+A decision, validation or go card ends your turn; without cards, or on `panel_unsupported`, ask in your text: one question, no card. Publish only after the user clicks the go; without it you get `go_required`.
 
 > Drawer `project-mode.md` — Project mode: read it once when the project tools are listed or the turn context lists requests.
 

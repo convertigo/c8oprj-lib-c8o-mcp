@@ -635,6 +635,12 @@ C8O.nocodePmTools = C8O.nocodePmTools || {};
     var note = line(first(args, ["note", "summary"]), api.BOUNDS.publishNote);
     if (note.length) { answer.note = note; }
     answer.next = "The panel shows this go with Publish and Not now. Write one sentence, then end your turn: never publish before the user's go.";
+    // a new go card: the pass of an earlier click for this application is lost (contract 3.7)
+    if (ctx.pm === true && host.passes) {
+      try {
+        host.passes.drop(api.passKey(ctx.user, read.formId));
+      } catch (_noPasses) {}
+    }
     return answer;
   };
 
@@ -653,6 +659,124 @@ C8O.nocodePmTools = C8O.nocodePmTools || {};
     return failed("access_moved", access.status === "computed"
       ? "Who this publication reaches changed since the user's go: nothing was published. Ask the go again (nocode-publish-ask) with the new access."
       : "Who this publication reaches could not be read again: nothing was published. Ask the go again (nocode-publish-ask).", { published: false, access: access });
+  };
+
+  // ---- the lock of the go (contract 3.7) --------------------------------------------------------------------------------
+
+  // In the project mode, nocode-form-publish publishes only with the pass that the click of the user on « Publier la vN »
+  // wrote. lib_ConvertigoAssistant writes it (AgentProjectAction, action go) in the store the server shares, under
+  // PUBLISH_PASSES_KEY: a map of JSON texts keyed "<user>|<formId>", {user, formId, rev, goId, at, accessKey?}. The MCP
+  // only reads a pass and takes it off: used once (the remove of that very text), lost when the draft changed, after
+  // GO_PASS_TTL_MS, or when a new go card is asked for the application. No tool ever puts, replaces or extends a pass.
+  api.PUBLISH_PASSES_KEY = "lib_ConvertigoMCP.publishPasses";
+  api.GO_PASS_TTL_MS = 10 * 60 * 1000;
+  api.GO_PASS_SKEW_MS = 60 * 1000;
+  api.GO_REQUIRED = "Ask the go with nocode-publish-ask, end your turn, and publish only after the user clicks Publish; never publish without it.";
+
+  api.passKey = function (user, formId) {
+    return text(user).trim() + "|" + text(formId).trim();
+  };
+
+  function goRequired(why, extra) {
+    var out = { status: "refused", published: false, error: { code: "go_required", message: why + " " + api.GO_REQUIRED } };
+    Object.keys(extra || {}).forEach(function (key) { out[key] = extra[key]; });
+    return out;
+  }
+
+  // input {pm, user, formId, rev, draftRev, now}; passes {get(key), remove(key, value), drop(key)}. Answers {applies:
+  // false} outside the project mode, {applies: true, accessKey, goId} for a pass taken, {applies: true, refusal} else.
+  api.goGate = function (input, passes) {
+    input = input || {};
+    if (input.pm !== true) {
+      return { applies: false };
+    }
+    var user = text(input.user).trim();
+    var formId = text(input.formId).trim();
+    var key = api.passKey(user, formId);
+    var none = "No go of the user was found for this application.";
+    if (!user.length || !formId.length || !passes) {
+      return { applies: true, refusal: goRequired(none) };
+    }
+    var drop = function () {
+      try { passes.drop(key); } catch (_noDrop) {}
+    };
+    var raw = null;
+    try {
+      raw = javaText(passes.get(key));
+    } catch (_noRead) {
+      raw = null;
+    }
+    if (raw == null || !String(raw).length) {
+      return { applies: true, refusal: goRequired(none) };
+    }
+    raw = String(raw);
+    var pass = null;
+    try {
+      pass = JSON.parse(raw);
+    } catch (_badPass) {
+      pass = null;
+    }
+    if (!isObject(pass) || text(pass.user).trim() !== user || text(pass.formId).trim() !== formId) {
+      drop();
+      return { applies: true, refusal: goRequired(none) };
+    }
+    var now = Number(input.now) > 0 ? Number(input.now) : new Date().getTime();
+    var at = Number(pass.at);
+    if (!(at > 0) || now - at > api.GO_PASS_TTL_MS || at - now > api.GO_PASS_SKEW_MS) {
+      drop();
+      return { applies: true, refusal: goRequired("The go of the user is older than 10 minutes.") };
+    }
+    var passRev = text(pass.rev).trim();
+    var draftRev = text(input.draftRev).trim();
+    if (draftRev.length && passRev !== draftRev) {
+      drop();
+      return { applies: true, refusal: goRequired("The application changed since the go of the user: that go is lost.", { rev: draftRev }) };
+    }
+    if (text(input.rev).trim() !== passRev) {
+      return { applies: true, refusal: goRequired("The go of the user is for revision " + passRev + ": publish that revision.", { rev: passRev }) };
+    }
+    var taken = false;
+    try {
+      var removed = passes.remove(key, raw);
+      taken = removed === true || String(removed) === "true";
+    } catch (_noRemove) {
+      taken = false;
+    }
+    if (!taken) {
+      return { applies: true, refusal: goRequired("The go of the user was already used.") };
+    }
+    return { applies: true, accessKey: text(pass.accessKey).trim(), goId: text(pass.goId).trim() };
+  };
+
+  // The gate as nocode-form-publish runs it, before a publication starts. The project mode is a Tigo conversation (the
+  // router sets its id) whose panel declared it; elsewhere (No Code Studio, an older panel, a client without a
+  // conversation) nothing changes. A call that publishes nothing by itself (no confirm, no id or rev, a publishId that
+  // waits for a running publication) takes no pass.
+  api.publishGate = function (args, options, host) {
+    args = isObject(args) ? args : {};
+    options = options || {};
+    var id = text(args.id).trim();
+    if (text(args.publishId).trim().length || text(args.confirm).trim().toLowerCase() !== "true" || !id.length ||
+        id.indexOf("published_") === 0 || !text(args.rev).trim().length) {
+      return { applies: false };
+    }
+    var conversation = conversationOf(options.conversationId);
+    if (!conversation.length) {
+      return { applies: false };
+    }
+    host = host || api.javaHost(options);
+    var user = text(host.user()).trim();
+    if (!api.declared(host.store, user, conversation, options.now)) {
+      return { applies: false };
+    }
+    var draftRev = "";
+    try {
+      var draft = host.getForm(id);
+      draftRev = draft && draft.fetched !== false ? text(draft._rev).trim() : "";
+    } catch (_unread) {
+      draftRev = "";
+    }
+    return api.goGate({ pm: true, user: user, formId: id, rev: args.rev, draftRev: draftRev, now: options.now }, host.passes);
   };
 
   // ---- the engine -----------------------------------------------------------------------------------------------------
@@ -709,6 +833,24 @@ C8O.nocodePmTools = C8O.nocodePmTools || {};
         } catch (_previewFailed) {
           return { error: "preview_failed" };
         }
+      },
+      // the passes of the go: read and taken off, never written (lib_ConvertigoAssistant writes them)
+      passes: {
+        get: function (key) {
+          var map = context.server.get(api.PUBLISH_PASSES_KEY);
+          var value = map == null ? null : map.get(key);
+          return value == null ? null : String(value);
+        },
+        remove: function (key, value) {
+          var map = context.server.get(api.PUBLISH_PASSES_KEY);
+          return map != null && map.remove(key, value) === true;
+        },
+        drop: function (key) {
+          var map = context.server.get(api.PUBLISH_PASSES_KEY);
+          if (map != null) {
+            map.remove(key);
+          }
+        }
       }
     };
   };
@@ -717,11 +859,14 @@ C8O.nocodePmTools = C8O.nocodePmTools || {};
   api.run = function (sequence, args, options, host) {
     options = options || {};
     host = host || api.javaHost(options);
+    var user = host.user();
     var ctx = {
-      declared: api.declared(host.store, host.user(), options.conversationId),
+      declared: api.declared(host.store, user, options.conversationId),
+      user: text(user).trim(),
       project: options.project,
       random: options.random
     };
+    ctx.pm = ctx.declared === true && conversationOf(options.conversationId).length > 0;
     if (sequence === "tools_nocode_requests_update") {
       return api.requestsUpdate(args, ctx);
     }

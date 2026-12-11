@@ -1181,8 +1181,10 @@ if (methodName === "initialize") {
         callVariables.conversationId = managedConversationId;
       }
       // the project mode checks the declaration of the panel of the conversation of the call (js/nocode_pm_tools.js)
+      // and nocode-form-publish takes the pass of the go of the user there (the lock of the go, contract 3.7)
       if (targetSequence === "tools_nocode_requests_update" || targetSequence === "tools_nocode_decision_ask" ||
-          targetSequence === "tools_nocode_validation_ask" || targetSequence === "tools_nocode_publish_ask") {
+          targetSequence === "tools_nocode_validation_ask" || targetSequence === "tools_nocode_publish_ask" ||
+          targetSequence === "tools_nocode_form_publish") {
         callVariables.conversationId = managedConversationId;
       }
       // A form read whole again at the same revision in the same conversation answers its outline (js/nocode_forms.js).

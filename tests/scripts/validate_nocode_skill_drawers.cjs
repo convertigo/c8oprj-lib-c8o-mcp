@@ -95,7 +95,9 @@ const DRAWER_BUDGET = 12000;
 // tools) and its drawer project-mode.md.
 // Its Project mode section then left the rules of the mode to the drawer, keeping in SKILL.md only that a card ends the
 // turn and what to do without the cards (the installed SKILL.md back to 14,299 characters).
-const SKILL_TEXT_SHA256 = 'ab9dcd45ec5c750ffecda53a2291b9bc960fc81dacf9ef6d2be2bddf19dc04a4';
+// Then the lock of the go (12/12, the user's decision): one sentence of Project mode says to publish only after the
+// user's go click, and project-mode.md what go_required means (installed SKILL.md 14,376 characters).
+const SKILL_TEXT_SHA256 = '02ee6599de7b25ed9961aeaac95e1c423abaae6a14b76018ffcc8164a985a1fd';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

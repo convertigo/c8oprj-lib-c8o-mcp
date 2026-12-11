@@ -324,6 +324,218 @@ test('nocode-form-publish with the accessKey of the go: publishes only when the 
   assert.match(sequence, /↓accessKey \[variables\.RequestableVariable-\d+\]: \n/);
 });
 
+// ---- the lock of the go (contract 3.7) -------------------------------------------------------------------------------
+// The user decided (12/12) that a publication waits for their click on the go card. lib_ConvertigoAssistant writes the
+// pass at the click; nocode-form-publish only reads it and takes it off.
+
+const NOW = 1797000000000;
+const passOf = (extra = {}) => JSON.stringify(Object.assign({ user: 'ines', formId: 'f1', rev: '7-abc', goId: 'pab12c', at: NOW - 60000, accessKey: 'k1' }, extra));
+
+// a store of passes that records every operation; any other method than get, remove and drop is a write and recorded
+function passStore(initial = {}) {
+  const map = new Map(Object.entries(initial));
+  const ops = [];
+  const forbidden = [];
+  const target = {
+    map, ops, forbidden,
+    get: key => { ops.push(['get', key]); return map.has(key) ? map.get(key) : null; },
+    remove: (key, value) => { ops.push(['remove', key]); if (map.get(key) === value) { map.delete(key); return true; } return false; },
+    drop: key => { ops.push(['drop', key]); map.delete(key); }
+  };
+  return new Proxy(target, {
+    get(obj, prop) {
+      if (prop in obj || typeof prop === 'symbol') return obj[prop];
+      forbidden.push(String(prop));
+      return () => { throw new Error('a write on the passes: ' + String(prop)); };
+    }
+  });
+}
+
+function gateHost({ passes = passStore(), declaredFor = ['user:ines', 'conversation:agent-1'], user = 'ines', rev = '7-abc' } = {}) {
+  return Object.assign(fakeHost(), {
+    user: () => user,
+    store: name => (declaredFor.includes(name) ? JSON.stringify({ features: ['pm'], at: NOW }) : null),
+    getForm: id => (id === 'f1' ? Object.assign({}, FORM, { _rev: rev }) : { status: 'unavailable', fetched: false }),
+    passes
+  });
+}
+const gate = (host, args = {}, options = {}) =>
+  plain(api.publishGate(Object.assign({ id: 'f1', rev: '7-abc', confirm: 'true' }, args), Object.assign({ conversationId: 'agent-1', now: NOW }, options), host));
+
+test('go lock: in the project mode, a publication without the pass of the go is refused go_required with what to do', () => {
+  const host = gateHost();
+  const answer = gate(host);
+  assert.equal(answer.applies, true);
+  assert.equal(answer.refusal.status, 'refused');
+  assert.equal(answer.refusal.published, false);
+  assert.equal(answer.refusal.error.code, 'go_required');
+  assert.match(answer.refusal.error.message, /Ask the go with nocode-publish-ask, end your turn, and publish only after the user clicks Publish; never publish without it\./);
+  assert.deepEqual(host.passes.forbidden, []);
+});
+
+test('go lock: the pass of the click publishes once, with the access key the card showed', () => {
+  const passes = passStore({ 'ines|f1': passOf() });
+  const host = gateHost({ passes });
+  const taken = gate(host, { accessKey: 'other' });
+  assert.deepEqual(taken, { applies: true, accessKey: 'k1', goId: 'pab12c' });
+  assert.equal(passes.map.size, 0, 'taken off: used once');
+  const again = gate(host);
+  assert.equal(again.refusal.error.code, 'go_required', 'a second call is refused');
+  // a pass written while the card showed no computed access carries no key: the publication checks none
+  const noKey = passStore({ 'ines|f1': passOf({ accessKey: undefined }) });
+  assert.deepEqual(gate(gateHost({ passes: noKey })), { applies: true, accessKey: '', goId: 'pab12c' });
+  // two calls at once: only the one that removes that very text gets it
+  const race = passStore({ 'ines|f1': passOf() });
+  const raceHost = gateHost({ passes: race });
+  const originalRemove = race.remove;
+  let first = true;
+  raceHost.passes = new Proxy(race, { get(obj, prop) { if (prop === 'remove') return (key, value) => { if (first) { first = false; race.map.set(key, passOf({ at: NOW - 1000 })); } return originalRemove(key, value); }; return obj[prop]; } });
+  assert.equal(gate(raceHost).refusal.error.code, 'go_required', 'the text changed under it: not taken');
+});
+
+test('go lock: a draft changed since the go loses the pass; the agent publishing another revision keeps it', () => {
+  const passes = passStore({ 'ines|f1': passOf() });
+  const changed = gate(gateHost({ passes, rev: '8-new' }), { rev: '8-new' });
+  assert.equal(changed.refusal.error.code, 'go_required');
+  assert.match(changed.refusal.error.message, /The application changed since the go of the user: that go is lost\./);
+  assert.equal(changed.refusal.rev, '8-new');
+  assert.equal(passes.map.size, 0, 'lost');
+  const kept = passStore({ 'ines|f1': passOf() });
+  const other = gate(gateHost({ passes: kept }), { rev: '6-old' });
+  assert.match(other.refusal.error.message, /The go of the user is for revision 7-abc: publish that revision\./);
+  assert.equal(kept.map.size, 1, 'the pass stays for the revision the user saw');
+  assert.equal(gate(gateHost({ passes: kept })).accessKey, 'k1');
+});
+
+test('go lock: a pass older than 10 minutes, or dated ahead, is lost', () => {
+  for (const at of [NOW - 10 * 60 * 1000 - 1, NOW + 5 * 60 * 1000, 0]) {
+    const passes = passStore({ 'ines|f1': passOf({ at }) });
+    const answer = gate(gateHost({ passes }));
+    assert.equal(answer.refusal.error.code, 'go_required', String(at));
+    assert.equal(passes.map.size, 0, 'dropped: ' + at);
+  }
+  assert.equal(gate(gateHost({ passes: passStore({ 'ines|f1': passOf({ at: NOW - 10 * 60 * 1000 }) }) })).accessKey, 'k1', 'exactly 10 minutes still counts');
+});
+
+test('go lock: a new go card for the application drops the pass of an earlier click', () => {
+  const passes = passStore({ 'ines|f1': passOf(), 'ines|f2': passOf({ formId: 'f2' }) });
+  const host = gateHost({ passes });
+  const asked = api.publishAsk({ id: 'f1' }, Object.assign(fresh(), { pm: true, user: 'ines' }), host);
+  assert.equal(asked.status, 'ok');
+  assert.equal(passes.map.has('ines|f1'), false);
+  assert.equal(passes.map.has('ines|f2'), true, 'another application keeps its pass');
+  assert.equal(gate(host).refusal.error.code, 'go_required');
+  // outside the project mode a go card drops nothing
+  const kept = passStore({ 'ines|f1': passOf() });
+  api.publishAsk({ id: 'f1' }, Object.assign(fresh(), { pm: false, user: 'ines' }), gateHost({ passes: kept }));
+  assert.equal(kept.map.size, 1);
+  // run sets the project mode from a conversation whose panel declared it
+  const viaRun = passStore({ 'ines|f1': passOf() });
+  assert.equal(api.run('tools_nocode_publish_ask', { id: 'f1' }, { conversationId: 'agent-1', random: draws(0.5) }, gateHost({ passes: viaRun })).status, 'ok');
+  assert.equal(viaRun.map.size, 0);
+});
+
+test('go lock: the pass of another user, or a pass that names someone else, publishes nothing', () => {
+  const passes = passStore({ 'ines|f1': passOf() });
+  const bob = gateHost({ passes, user: 'bob', declaredFor: ['user:bob', 'conversation:agent-1'] });
+  assert.equal(gate(bob).refusal.error.code, 'go_required');
+  assert.equal(passes.map.size, 1, 'the pass of ines stays hers');
+  const forged = passStore({ 'bob|f1': passOf() });
+  assert.equal(gate(gateHost({ passes: forged, user: 'bob', declaredFor: ['user:bob'] })).refusal.error.code, 'go_required');
+  assert.equal(forged.map.size, 0, 'a pass under the key of bob that names ines is dropped');
+  for (const bad of ['{not json', JSON.stringify({ user: 'ines', formId: 'f9', rev: '7-abc', at: NOW })]) {
+    const store = passStore({ 'ines|f1': bad });
+    assert.equal(gate(gateHost({ passes: store })).refusal.error.code, 'go_required', bad);
+  }
+});
+
+test('go lock: outside the project mode nothing changes', () => {
+  const passes = passStore({ 'ines|f1': passOf() });
+  const cases = [
+    [gateHost({ passes }), {}, { conversationId: '' }, 'no conversation: No Code Studio, a client of its own'],
+    [gateHost({ passes, declaredFor: [] }), {}, {}, 'an older panel that never declared the mode'],
+    [gateHost({ passes }), { confirm: 'false' }, {}, 'no confirm: the publication refuses by itself'],
+    [gateHost({ passes }), { publishId: 'job1' }, {}, 'waiting for a running publication'],
+    [gateHost({ passes }), { rev: '' }, {}, 'no revision: the publication refuses by itself'],
+    [gateHost({ passes }), { id: 'published_f1' }, {}, 'a published id: the publication refuses by itself']
+  ];
+  for (const [host, args, options, why] of cases) {
+    assert.deepEqual(gate(host, args, options), { applies: false }, why);
+  }
+  assert.equal(passes.map.size, 1, 'no pass used');
+  assert.deepEqual(plain(api.goGate({ pm: false }, passes)), { applies: false });
+});
+
+test('go lock: no tool call can create or extend a pass', () => {
+  const before = passOf({ at: NOW - 5 * 60 * 1000 });
+  const passes = passStore({ 'ines|f1': before });
+  const host = gateHost({ passes });
+  const declared = { conversationId: 'agent-1', random: draws(0.1, 0.2, 0.3) };
+  const smuggled = { pass: passOf({ at: NOW }), at: NOW, user: 'ines', goId: 'pzzzzz', accessKey: 'k1' };
+  api.run('tools_nocode_requests_update', Object.assign({ requests: [{ title: 'Publier' }] }, smuggled), declared, host);
+  api.run('tools_nocode_decision_ask', Object.assign({}, DECISION, smuggled), declared, host);
+  api.run('tools_nocode_validation_ask', Object.assign({ id: 'f1', requestId: 'r2b8c0', page: 'Demande' }, smuggled), declared, host);
+  // the gate with calls that publish nothing, or another revision: the pass stays as it was written, never dated again
+  for (const args of [Object.assign({ confirm: 'false' }, smuggled), Object.assign({ rev: '6-old' }, smuggled), { publishId: 'job1' }]) {
+    gate(host, args);
+  }
+  assert.equal(passes.map.get('ines|f1'), before, 'not extended');
+  assert.deepEqual(passes.forbidden, [], 'no write method was ever called');
+  // with no pass, nothing makes one
+  const empty = passStore();
+  const emptyHost = gateHost({ passes: empty });
+  api.run('tools_nocode_publish_ask', Object.assign({ id: 'f1' }, smuggled), declared, emptyHost);
+  gate(emptyHost, smuggled);
+  assert.equal(empty.map.size, 0);
+  assert.deepEqual(empty.forbidden, []);
+  assert.ok(empty.ops.every(([op]) => ['get', 'remove', 'drop'].includes(op)));
+  // the engine host and the code: the store is only read and taken off, and only this module names it
+  const source = read('js/nocode_pm_tools.js');
+  const block = /\/\/ the passes of the go: read and taken off, never written[\s\S]*?\n {6}\}\n {4}\};/.exec(source)[0];
+  assert.doesNotMatch(block, /\.put|putIfAbsent|\.replace\(|\.compute|\.merge\(/);
+  for (const file of fs.readdirSync(path.join(root, 'js')).filter(f => f.endsWith('.js') && f !== 'nocode_pm_tools.js')) {
+    assert.doesNotMatch(read('js/' + file), /publishPasses|PUBLISH_PASSES_KEY/, file);
+  }
+});
+
+test('go lock: nocode-form-publish runs the gate before any publication, in the conversation the router sets', () => {
+  const yaml = read('_c8oProject/sequences/tools_nocode_form_publish.yaml');
+  assert.match(yaml, /↓conversationId \[variables\.RequestableVariable-\d+\]: \n/);
+  assert.ok(read('js/mcp_endpoint_router.js').includes('targetSequence === "tools_nocode_form_publish") {\n        callVariables.conversationId = managedConversationId;'));
+  const expression = runExpression(yaml);
+  assert.equal(expression.includes("'"), false, 'no apostrophe inside the quoted expression');
+  const runWith = (host, variables) => {
+    const jobs = [];
+    const direct = [];
+    const sandbox = Object.assign({ project: new String('C8Oforms'), id: new String('f1'), rev: new String('7-abc'), confirm: new String('true'), access: null, token: new String('t'), publishId: null, accessKey: new String('agent-key'), conversationId: new String('agent-1') }, variables);
+    sandbox.include = file => {
+      if (file === 'js/nocode_pm_tools.js') {
+        vm.runInContext(read(file), sandbox, { filename: file });
+        sandbox.C8O.nocodePmTools.javaHost = () => host;
+        const gateOf = sandbox.C8O.nocodePmTools.publishGate;
+        sandbox.C8O.nocodePmTools.publishGate = (args, options, h) => gateOf(args, Object.assign({ now: NOW }, options), h);
+      }
+    };
+    sandbox.context = {};
+    vm.createContext(sandbox);
+    vm.runInContext('var C8O = { nocodeForms: { callerToken: function (o) { return String(o.token); } }, nocodePublish: { linkRoot: function () { return ""; }, publish: function (id, o) { direct.push(o); return { status: "ok", published: true }; } }, nocodeFormWriteJob: { jobIdOf: function (v) { return v == null ? "" : String(v); }, owner: function (t) { return t ? "owner" : ""; }, javaHost: function () { return {}; }, run: function (job) { jobs.push(job); return { status: "ok", published: true }; } } };', sandbox);
+    sandbox.direct = direct;
+    sandbox.jobs = jobs;
+    vm.runInContext(expression, sandbox);
+    return { result: plain(sandbox.result), jobs: plain(jobs) };
+  };
+  const refused = runWith(gateHost());
+  assert.equal(refused.result.error.code, 'go_required');
+  assert.equal(refused.jobs.length, 0, 'nothing started');
+  const passes = passStore({ 'ines|f1': passOf() });
+  const published = runWith(gateHost({ passes }));
+  assert.equal(published.result.status, 'ok');
+  assert.equal(published.jobs[0].input.accessKey, 'k1', 'the key of the pass, not the one of the agent');
+  assert.equal(passes.map.size, 0);
+  const elsewhere = runWith(gateHost(), { conversationId: new String('') });
+  assert.equal(elsewhere.jobs[0].input.accessKey, 'agent-key', 'outside the project mode the call is as before');
+});
+
 // ---- the sequences, as the engine runs them --------------------------------------------------------------------------
 
 const SEQUENCES = ['tools_nocode_requests_update', 'tools_nocode_decision_ask', 'tools_nocode_validation_ask', 'tools_nocode_publish_ask'];
@@ -431,13 +643,14 @@ test('the No Code skill says when to use the cards, and what to do without them;
   const { skillText, readSkillFile } = require('../helpers/nocode_skill.cjs');
   const summary = readSkillFile('SKILL.md');
   assert.match(summary, /^- `nocode-requests-update`, `nocode-\*-ask`, when listed \(see Project mode\)$/m);
-  assert.match(summary, /^## Project mode\n\nA decision, validation or go card ends your turn; without cards, or on `panel_unsupported`, ask in your text: one question, no card\.$/m);
+  assert.match(summary, /^## Project mode\n\nA decision, validation or go card ends your turn; without cards, or on `panel_unsupported`, ask in your text: one question, no card\. Publish only after the user clicks the go; without it you get `go_required`\.$/m);
   assert.match(summary, /^> Drawer `project-mode\.md` — Project mode: read it once when the project tools are listed or the turn context lists requests\.$/m);
   const drawer = readSkillFile('project-mode.md');
   for (const rule of [/note each thing they ask as a request, ask a decision only when the answer changes what you build, one at a time, have each visible change validated, and publish only on their go/,
     /never name a tool, a session, a brief or a contract to them/, /To decide and to validate are never set by you/,
     /One decision at a time, never two in a turn/, /Never add Other or Later: the panel adds them/, /A change nobody sees .* needs no validation/,
     /call `nocode-form-publish` with `id`, that `rev`, `confirm: true` and that `accessKey`/, /`access_moved`: who the publication reaches changed since the go/,
+    /`go_required`: the user has not clicked the go for this revision, or that go was used, is older than 10 minutes or came before a newer card\. Nothing was published: ask the go with a new card and end your turn/,
     /Never tell the user who gains or loses the access unless a card or a publication computed it/,
     /Never speak of a card or a button, never say you noted a request or a decision/, /Never tell one author what another asked/]) {
     assert.match(drawer, rule);
