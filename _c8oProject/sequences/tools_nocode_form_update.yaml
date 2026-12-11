@@ -1,7 +1,7 @@
 accessibility: Private
 comment: |
   Update a No Code form through C8Oforms APIs
-  Fetches the form through C8Oforms.APIV2_getDocument, applies a JSON merge patch, validates it, then persists only through C8Oforms.APIV2_updateFormulaireDocument. It answers what it changed (changed: the components, pages and flows added, moved, updated and removed, with ids, names and places), the new rev and the validation, not the form (whole:true adds the saved form).
+  Fetches the form through C8Oforms.APIV2_getDocument, applies a JSON merge patch, validates it, then persists only through C8Oforms.APIV2_updateFormulaireDocument. It answers what it changed (changed: the components, pages and flows added, moved, updated and removed, with ids, names and places), apart what it took out of the application (removed: the components, flows and pages by the names the user sees, to tell them), the new rev and the validation, not the form (whole:true adds the saved form).
 responseTimeout: 300
 ↓Run [steps.SimpleStep-1780100000401]: 
   expression: |

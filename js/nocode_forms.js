@@ -946,7 +946,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     if (typeof out.edit === "string" && !/\bupdate_flow\b(?!_)/.test(out.edit) && /\badd_flow,/.test(out.edit)) {
       out.edit = out.edit.replace(/\badd_flow,/, "add_flow, update_flow (completes a flow the form has),");
     }
-    out.answers = "From run_typescript a tool resolves to its answer itself: r.status, r.id, r.rev (no r.result), r.form after a create, r.changed after an edit (what it added, moved, updated and removed, with ids); a refused call has saved:false with validation.issues or error. A saved form: form.formulaire (components: type, name, config.label, config.page; choice options in children), form.pages, form.flows.";
+    out.answers = "From run_typescript a tool resolves to its answer itself: r.status, r.id, r.rev (no r.result), r.form after a create, r.changed after an edit (what it added, moved, updated and removed, with ids) and r.removed when it took something out of the application (the names to tell the user); a refused call has saved:false with validation.issues or error. A saved form: form.formulaire (components: type, name, config.label, config.page; choice options in children), form.pages, form.flows.";
     out.lifecycle = "Create once. saved=true with bindingFinalization.status=ready ends a creation; status partial means the form exists: follow bindingFinalization.recovery, never create again. A refused call saves nothing: fix what it names and call again. Fix every design warning with nocode-form-edit before delivery; validation does not run the business flow nor test Baserow permissions.";
     return out;
   }
@@ -2816,6 +2816,105 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   }
   C8O.nocodeForms.changeSummary = changeSummary;
 
+  // ---- what a write removed, apart (usage feedback 11/12) --------------------------------------------------------------
+  // An edit removed the flow a user had made and five buttons; changed listed them among what it added and updated, by
+  // technical name, and the agent's answer to the user buried them. removed lists what left the application, by the names
+  // No Code Studio shows (the label of a component, the title of a page, the name of a flow), with the revision that
+  // still holds them, and says what to tell the user. A container counts once, with what it held; the components of a
+  // removed page come with their page; a step removed from a flow that stays is named with its flow.
+  var REMOVED_LIST_MAX = 12;
+  var REMOVED_INSIDE_MAX = 6;
+  var REMOVED_SAY = "This write took these out of the application. Name each one to the user, by these names, at the start of your answer, apart from the other changes. " +
+    "One the user did not ask in so many words to remove: say so and offer to put it back";
+  function shownLabel(item) {
+    var config = item && isPlainObjectValue(item.config) ? item.config : {};
+    var label = trimmed(typeof config.label === "string" ? config.label : "").replace(/\s+/g, " ");
+    if (!label.length) { return partName(item); }
+    return label.length > 60 ? label.substring(0, 59) + "…" : label;
+  }
+  function shortList(list, max, what) {
+    if (list.length <= max) { return list; }
+    var kept = list.slice(0, max);
+    kept.push({ more: list.length - max, note: what + " removed too: changed lists them" });
+    return kept;
+  }
+  function removalSummary(before, after) {
+    if (!before || !after) { return null; }
+    var oldById = componentsById(before);
+    var newById = componentsById(after);
+    var oldPages = {};
+    var newPages = {};
+    ensureArray(before.pages).forEach(function (page) { if (page && page.pageTechName != null) { oldPages[String(page.pageTechName)] = page; } });
+    ensureArray(after.pages).forEach(function (page) { if (page && page.pageTechName != null) { newPages[String(page.pageTechName)] = page; } });
+    function gone(id) { return id != null && !!oldById[String(id)] && !newById[String(id)]; }
+    function pageOf(item) { var tech = rootPageOf(oldById, item); return tech == null ? null : String(tech); }
+    function heldBy(item, out, depth) {
+      if (depth > 12) { return out; }
+      ensureArray(item.childrenRefs).forEach(function (ref) {
+        var child = oldById[String(ref)];
+        if (!child || !gone(child.id)) { return; }
+        // a layout without a label of its own is named by what it holds
+        if (isPlainObjectValue(child.config) && trimmed(child.config.label).length) { out.push(shownLabel(child)); }
+        heldBy(child, out, depth + 1);
+      });
+      return out;
+    }
+    var removed = {};
+    var pages = [];
+    Object.keys(oldPages).forEach(function (tech) {
+      if (newPages[tech]) { return; }
+      var count = ensureArray(before.formulaire).filter(function (item) { return item && gone(item.id) && pageOf(item) === tech; }).length;
+      var view = { name: trimmed(oldPages[tech].name) || tech };
+      if (count) { view.components = count; }
+      pages.push(view);
+    });
+    var components = [];
+    ensureArray(before.formulaire).forEach(function (item) {
+      if (!item || !gone(item.id)) { return; }
+      // with its container or its page: named there
+      if (item.parentRef != null && gone(item.parentRef)) { return; }
+      var tech = pageOf(item);
+      if (tech != null && oldPages[tech] && !newPages[tech]) { return; }
+      var view = { label: shownLabel(item), type: item.type };
+      if (tech != null && oldPages[tech]) { view.page = trimmed(oldPages[tech].name) || tech; }
+      var inside = heldBy(item, [], 0);
+      if (inside.length) { view.held = inside.length > REMOVED_INSIDE_MAX ? inside.slice(0, REMOVED_INSIDE_MAX).concat(["… " + (inside.length - REMOVED_INSIDE_MAX) + " more"]) : inside; }
+      components.push(view);
+    });
+    var flows = [];
+    var steps = [];
+    var newFlows = {};
+    ensureArray(after.flows).forEach(function (flow) { if (flow && flow.id != null) { newFlows[String(flow.id)] = flow; } });
+    ensureArray(before.flows).forEach(function (flow) {
+      if (!flow || flow.id == null) { return; }
+      var had = flowSteps(flow.elements, [], 0);
+      var kept = newFlows[String(flow.id)];
+      if (!kept) {
+        var view = { name: trimmed(flow.name) || String(flow.id), steps: had.length };
+        var triggers = flowTriggerWords(flow);
+        if (triggers.length) { view.triggers = triggers; }
+        flows.push(view);
+        return;
+      }
+      var has = {};
+      flowSteps(kept.elements, [], 0).forEach(function (step) { has[String(step.id)] = true; });
+      had.forEach(function (step) {
+        if (has[String(step.id)]) { return; }
+        var named = stepView(step);
+        steps.push({ flow: trimmed(kept.name) || String(kept.id), step: named.name ? named.name + " (" + named.type + ")" : named.type });
+      });
+    });
+    if (components.length) { removed.components = shortList(components, REMOVED_LIST_MAX, "components"); }
+    if (flows.length) { removed.flows = shortList(flows, REMOVED_LIST_MAX, "flows"); }
+    if (pages.length) { removed.pages = shortList(pages, REMOVED_LIST_MAX, "pages"); }
+    if (steps.length) { removed.steps = shortList(steps, REMOVED_LIST_MAX, "steps"); }
+    if (!Object.keys(removed).length) { return null; }
+    var previous = trimmed(before._rev);
+    removed.say = REMOVED_SAY + (previous.length ? " (nocode-form-get with rev \"" + previous + "\" still reads it, by component, page or flow)." : ".");
+    return removed;
+  }
+  C8O.nocodeForms.removalSummary = removalSummary;
+
   // The component, flow or page of each issue and warning, by name: its path (/formulaire/12/...) is a place in a form
   // the answer no longer carries.
   function nameValidationOwners(validation, form) {
@@ -2926,6 +3025,13 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   // The answer of an edit or an update: what it changed, and the saved form whole only when asked (options.whole).
   function describeWrite(saved, before, options) {
     if (!saved || typeof saved !== "object") { return saved; }
+    // what left the application is answered with the form whole too
+    if (saved.saved === true && saved.form && before) {
+      try {
+        var removed = removalSummary(before, saved.form);
+        if (removed) { saved.removed = removed; }
+      } catch (_noRemovals) {}
+    }
     if (flag(options && options.whole)) { return saved; }
     saved.__lightAnswer = true;
     if (saved.operations) { saved.operations = shortOperations(saved.operations); }
@@ -3248,6 +3354,9 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     var savedRev = (result.response && result.response.rev) || (result.form && result.form._rev);
     if (savedId != null) { out.id = String(savedId); }
     if (savedRev != null) { out.rev = String(savedRev); }
+    // then what the write took out of the application (describeWrite), before the rest: an agent that reads the start of
+    // a long answer reads it
+    ["status", "saved", "removed"].forEach(function (key) { if (hasOwn(result, key)) { out[key] = result[key]; } });
     Object.keys(result).forEach(function (key) { if (!hasOwn(out, key)) { out[key] = result[key]; } });
     if (out.validation && typeof out.validation === "object") { groupWarnings(out.validation, result.form); }
     // an edit or an update answers what it changed, not the form (describeWrite): its id, revision and name, as a form

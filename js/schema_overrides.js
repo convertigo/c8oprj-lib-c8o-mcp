@@ -1510,7 +1510,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         whole: {
           type: "boolean",
           default: false,
-          description: "Optional. The answer says what the write changed (changed: added, moved, updated, removed, with ids and names), not the form. true also answers the saved form whole: many answer pages on an application, rarely needed (read a part with nocode-form-get instead)."
+          description: "Optional. The answer says what the write changed (changed: added, moved, updated, removed, with ids and names) and, apart, what it took out of the application (removed), not the form. true also answers the saved form whole: many answer pages on an application, rarely needed (read a part with nocode-form-get instead)."
         },
         token: nocodeFormsTokenProperty(),
         reveal: {
@@ -2133,7 +2133,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         whole: {
           type: "boolean",
           default: false,
-          description: "Optional. The answer says what the write changed (changed: added, moved, updated, removed, with ids and names), not the form. true also answers the saved form whole: many answer pages on an application, rarely needed (read a part with nocode-form-get instead)."
+          description: "Optional. The answer says what the write changed (changed: added, moved, updated, removed, with ids and names) and, apart, what it took out of the application (removed), not the form. true also answers the saved form whole: many answer pages on an application, rarely needed (read a part with nocode-form-get instead)."
         },
         token: nocodeFormsTokenProperty(),
         reveal: {

@@ -235,3 +235,93 @@ test('a C8Oforms that lists update_flow itself is not completed', () => {
   assert.equal(client.guidanceSections(forms).editTool.commonOperations.filter(o => o.action === 'update_flow').length, 1);
   assert.equal(client.guidanceSections({ sections: {} }).editTool.commonOperations.filter(o => o.action === 'update_flow').length, 1, 'a C8Oforms that lists no operation');
 });
+
+// ---- 2. what a write took out of the application, apart --------------------------------------------------------------
+
+test('an edit that removes a button and flows answers them apart and first, by the names the user sees', () => {
+  const h = harness();
+  const id = created(h, catalogue());
+  withUserFlow(h, id, 'carte_legumes');
+  const previous = h.state.forms[id]._rev;
+  const r = clone(h.client.edit(id, [
+    { action: 'remove_field', fieldName: 'voir_legumes' },
+    { action: 'remove_flow', flowId: 'voir_legumes' },
+    { action: 'remove_flow', flowId: USER_FLOW },
+    { action: 'add_flow', flowData: { id: 'clic_legumes', name: 'Clic légumes', triggers: [{ on: 'content_click', field: 'carte_legumes' }], elements: [{ type: 'push_page', targetPage: 'Légumes' }] } },
+    { action: 'update_field', fieldName: 'voir_fruits', patch: { config: { label: 'Fruits' } } }
+  ], h.auth));
+  assert.equal(r.saved, true, JSON.stringify(r.error || r.validation));
+  assert.deepEqual(Object.keys(r).slice(0, 5), ['id', 'rev', 'status', 'saved', 'removed'], 'what left the application comes before the rest of the answer');
+  assert.deepEqual(r.removed.components, [{ label: 'Voir les légumes', type: 'button', page: 'Accueil' }]);
+  assert.deepEqual(r.removed.flows, [{ name: 'Voir les légumes', steps: 1 }, { name: 'Flux 4', steps: 0, triggers: ['content_click'] }]);
+  assert.equal(r.removed.pages, undefined);
+  assert.equal(r.removed.steps, undefined);
+  assert.match(r.removed.say, /Name each one to the user, by these names, at the start of your answer, apart from the other changes/);
+  assert.match(r.removed.say, /One the user did not ask in so many words to remove: say so and offer to put it back/);
+  assert.ok(r.removed.say.includes('nocode-form-get with rev "' + previous + '" still reads it'), r.removed.say);
+  assert.ok(!/voir_legumes|flow_1797|\d{10}/.test(JSON.stringify(r.removed.components) + JSON.stringify(r.removed.flows)), 'no id nor technical name: ' + JSON.stringify(r.removed));
+  // changed still gives the ids
+  assert.deepEqual(r.changed.components.removed.map(c => c.name), ['voir_legumes']);
+  assert.deepEqual(r.changed.flows.removed.map(f => f.id), ['voir_legumes', USER_FLOW]);
+  assert.ok(JSON.stringify(r.removed).length < 900, 'short: ' + JSON.stringify(r.removed).length);
+});
+
+test('a removed page comes with its components, a container with what it held, a step with its flow', () => {
+  const h = harness();
+  const app = catalogue();
+  app.pages[0].fields.push({ type: 'section', name: 'bloc_contact', title: 'Nous écrire', fields: [{ type: 'text', name: 'courriel', label: 'Courriel' }, { type: 'text', name: 'message', label: 'Message' }] });
+  app.flows[2].elements.push({ type: 'toast', message: 'Retour à l’accueil', color: 'success' });
+  const id = created(h, app);
+  const toast = flowOf(h, id, 'retour').elements.find(e => e.type === 'toast');
+  const r = clone(h.client.edit(id, [
+    { action: 'remove_field', fieldName: 'voir_fruits' },
+    { action: 'remove_flow', flowId: 'voir_fruits' },
+    { action: 'remove_page', pageName: 'Fruits' },
+    { action: 'remove_field', fieldName: 'bloc_contact' },
+    { action: 'remove_flow_element', flowId: 'retour', elementId: String(toast.id) }
+  ], h.auth));
+  assert.equal(r.saved, true, JSON.stringify(r.error || r.validation));
+  assert.deepEqual(r.removed.pages, [{ name: 'Fruits', components: 2 }]);
+  assert.deepEqual(r.removed.components, [
+    { label: 'Voir les fruits', type: 'button', page: 'Accueil' },
+    { label: 'bloc_contact', type: 'layout', page: 'Accueil', held: ['Nous écrire', 'Courriel', 'Message'] }
+  ], 'the inputs of the removed page are not listed again, the content of the section is named with it');
+  assert.deepEqual(r.removed.flows, [{ name: 'Voir les fruits', steps: 1 }]);
+  assert.deepEqual(r.removed.steps, [{ flow: 'Retour', step: 'toast' }]);
+});
+
+test('a write that removes nothing answers no removed; a merge patch and whole:true answer it too', () => {
+  const h = harness();
+  const id = created(h, catalogue());
+  const kept = clone(h.client.edit(id, [{ action: 'update_field', fieldName: 'voir_fruits', patch: { config: { label: 'Fruits' } } }, { action: 'move_field', fieldName: 'voir_fruits', pageName: 'Accueil', index: 0 }], h.auth));
+  assert.equal(kept.saved, true, JSON.stringify(kept.error || kept.validation));
+  assert.equal(kept.removed, undefined);
+  assert.deepEqual(Object.keys(kept).slice(0, 4), ['id', 'rev', 'status', 'saved']);
+  // many removals stay short: the first ones and a count
+  const many = { name: 'Longue', pages: [{ name: 'Une', fields: [] }] };
+  for (let i = 0; i < 20; i++) many.pages[0].fields.push({ type: 'text', name: 'champ_' + i, label: 'Champ ' + i });
+  const long = created(h, many);
+  const emptied = clone(h.client.edit(long, many.pages[0].fields.slice(1).map(f => ({ action: 'remove_field', fieldName: f.name })), Object.assign({ whole: true }, h.auth)));
+  assert.equal(emptied.saved, true, JSON.stringify(emptied.error || emptied.validation));
+  assert.ok(Array.isArray(emptied.form.formulaire), 'whole:true answers the form');
+  assert.equal(emptied.removed.components.length, 13);
+  assert.deepEqual(emptied.removed.components[12], { more: 7, note: 'components removed too: changed lists them' });
+  assert.equal(emptied.removed.components[0].label, 'Champ 1');
+  // nocode-form-update: flows replaced by a merge patch
+  const flows = clone(h.state.forms[id].flows).filter(f => f.id !== 'retour');
+  const form = h.state.forms[id];
+  form.formulaire = form.formulaire.filter(f => f.name !== 'retour_fruits' && f.name !== 'retour_legumes');
+  const patched = clone(h.client.update(id, { flows }, h.auth));
+  assert.equal(patched.saved, true, JSON.stringify(patched.error || patched.validation));
+  assert.deepEqual(patched.removed.flows, [{ name: 'Retour', steps: 1 }]);
+});
+
+test('the tools and the skill say that a write answers what it removed', () => {
+  const answers = clone(harness().client.contract({})).quickReference.answers;
+  assert.match(answers, /r\.removed when it took something out of the application \(the names to tell the user\)/);
+  for (const file of ['_c8oProject/sequences/tools_nocode_form_edit.yaml', '_c8oProject/sequences/tools_nocode_form_update.yaml', 'TOOLS.md']) {
+    assert.match(read(file), /apart what it took out of the application \(removed: the components, flows and pages by the names the user sees, to tell them\)/, file);
+  }
+  // a script that returns a part of the answer returns removed
+  assert.match(read('resources/convertigo-nocode/SKILL.md'), /return `\{ status, saved, id, rev, removed, changed, validation, next \}`/);
+});

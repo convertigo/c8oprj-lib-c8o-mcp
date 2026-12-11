@@ -98,7 +98,8 @@ const DRAWER_BUDGET = 12000;
 // Then how a flow calls a server (generation-quality.md) (11/12).
 // Then the first read of a form larger than one answer: its outline (workflow-existing.md) (11/12).
 // Then update_flow, which completes a flow the form has (readable-interface.md) (11/12).
-const SKILL_TEXT_SHA256 = '7bbc54190b65368b75c85c266358d1524cdc175de3d843423f111f24fdc772ef';
+// Then removed, what a write took out of the application, in what a script returns (SKILL.md) (11/12).
+const SKILL_TEXT_SHA256 = 'fabd7079a2376fdf72c91ade6ff52e6079025c6c50cee4873f05ad3e4f2e98ec';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);
@@ -173,7 +174,7 @@ test('a write is told with the names No Code Studio shows, never an id, a rev, a
   assert.match(readSkillFile('workflow-new.md'), /tell the user what it made with the names they will see \(`form-rules\.md`\), keep the id for your calls/);
   // a script returns next with the fields it reads, so the words of the answer reach the agent (bench run 04/12: an edit
   // told « page_test » and « reset_fields » while its script returned { status, saved, id, rev, validation })
-  assert.match(summary, /return `\{ status, saved, id, rev, changed, validation, next \}` and what you check/);
+  assert.match(summary, /return `\{ status, saved, id, rev, removed, changed, validation, next \}` and what you check/);
   assert.match(readSkillFile('workflow-new.md'), /Then read `status`, `saved`, `id`, `rev`, `validation` and `next` after a create or an edit/);
   assert.doesNotMatch(readSkillFile('workflow-new.md'), /bindings\): report it,/);
   const app = fs.readFileSync(path.join(root, 'js/nocode_app.js'), 'utf8');
