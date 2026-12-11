@@ -93,7 +93,9 @@ const DRAWER_BUDGET = 12000;
 // Then what an edit answers (11/12): `changed`, what it added, moved, updated and removed, instead of the saved form
 // (SKILL.md tool order and Long answers, workflow-new.md step 1, workflow-existing.md step 4, whose two bullets on the
 // answer of an edit are merged to stay within budget).
-const SKILL_TEXT_SHA256 = 'ba1609de6b9d5d7d6bd964284f3dfa30cb3583c20629de54a6f1c1c205f9c18d';
+// Then the row that puts an input and its button on one line (native-design.md) and what a capture lets an agent
+// report (checks.md) (11/12).
+const SKILL_TEXT_SHA256 = 'de1a126d567243ca364113371a20f00217df06fea1ea2e7bcd94a1b405ed1472';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

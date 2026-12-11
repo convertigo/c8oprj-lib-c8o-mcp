@@ -821,7 +821,11 @@ C8O.nocodeForms = C8O.nocodeForms || {};
           variants: "button.variant: primary (solid primary), secondary (outline: transparent background, primary text and border), danger (solid red), ghost (text only). Explicit fill/backgroundColor/color override the variant. Do not set fill outline/clear with a solid backgroundColor: the viewer paints it solid.",
           order: "Primary action first in reading order, on the left of the group (it stacks on top on phones). Navigation buttons (Home, Contacts...) are a separate group from task actions: make the current page's entry primary or omit it, the others ghost or secondary.",
           example: { type: "layout", name: "contact_actions", cols: [{ size: 6 }, { size: 6 }, { size: 0 }, { size: 0 }, { size: 0 }, { size: 0 }], phoneP: [{ size: 12 }, { size: 0 }, { size: 0 }, { size: 0 }, { size: 0 }, { size: 0 }], phoneL: [{ size: 12 }, { size: 0 }, { size: 0 }, { size: 0 }, { size: 0 }, { size: 0 }], boxStyle: { margin: "16px 0 24px 0", padding: "0", border: "0", backgroundColor: "transparent" }, layoutChildrenStyle: { default: { margin: "0", padding: "4px", border: "0", backgroundColor: "transparent" } }, children: [{ type: "button", name: "save_contact", label: "Enregistrer", icon: "save", variant: "primary", flow: "save_contact" }, { type: "button", name: "cancel_contact", label: "Annuler", icon: "close", variant: "secondary", flow: "cancel_contact" }] },
-          width: "A button keeps the width of its label, centered in its column (justify). expand block or full makes it fill the width of its column in recent viewers (older ones keep the width of the label): use it so the buttons of a group have equal widths, and keep their labels of similar length for older viewers."
+          width: "A button keeps the width of its label, centered in its column (justify). expand block or full makes it fill the width of its column in recent viewers (older ones keep the width of the label): use it so the buttons of a group have equal widths, and keep their labels of similar length for older viewers.",
+          inlineField: {
+            rule: "An input and its button on one line (a search and Search, a code and Scan): one layout holding both, with boxStyle.verticalAlign \"end\" on the layout itself. Its children then align on their bottom edges, so the button sits on the line of the input, below the height of its label. verticalAlign is start, center, end or stretch (never top, middle, bottom). Keep the same margin below both and no description under the input, or their bottoms differ; an existing input and button move into the layout with move_field.",
+            example: { type: "layout", name: "search_row", cols: [{ size: 9 }, { size: 3 }, { size: 0 }, { size: 0 }, { size: 0 }, { size: 0 }], boxStyle: { verticalAlign: "end" }, children: [{ type: "text", name: "search_text", label: "Recherche" }, { type: "button", name: "search_go", label: "Chercher", variant: "primary", flow: "search_go" }] }
+          }
         },
         listDetail: {
           rule: "A list page shows a source-backed grid of a few short columns (name, status, date, amount) and the actions that apply to the selected row; a detail page shows the selected record in fields grouped in sections (type section), with save/cancel in its action bar.",
@@ -1878,7 +1882,10 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   function compileReduced(reduced, options) {
     var opts = options || {};
     // a compilation writes a new form: nothing saved (stored null)
+    var styleRepairs = [];
+    repairStyleWords(reduced, styleRepairs, "reduced");
     var compiled = withRepairs(formsRun("compile", { reduced: reduced, options: formsOptions(hasOwn(opts, "stored") ? opts : withOption(opts, "stored", null)) }, opts), reduced);
+    if (styleRepairs.length && compiled && typeof compiled === "object") { compiled.repairs = ensureArray(compiled.repairs).concat(styleRepairs); }
     // a step only No Code Studio writes, in a creation or a compilation: the refusal says where the user adds it
     if (compiled && compiled.validation && compiled.form) { keepEditorFlowElements(compiled.validation, compiled.form, null, opts); }
     return compiled;
@@ -1911,6 +1918,46 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     var out = {};
     Object.keys(value).forEach(function (name) { if (name !== key) { out[name] = value[name]; } });
     return out;
+  }
+
+  // ---- CSS words in a box style (usage feedback 11/12) ---------------------------------------------------------------
+  // verticalAlign takes start, center, end or stretch. An agent asked to put a button on the line of the field beside it
+  // wrote the CSS word "bottom" on their row, was refused in an answer it did not read to the end, concluded that the
+  // property did nothing and removed labels instead. The CSS words that mean one of the four values are written as that
+  // value, in a box style only (boxStyle, its parts, layoutChildrenStyle, their screens and states), and the answer
+  // says so (repairs); any other value is still refused, with the way to align the components of a row.
+  var VERTICAL_ALIGN_WORDS = { top: "start", "flex-start": "start", bottom: "end", "flex-end": "end", middle: "center" };
+  var BOX_STYLE_HOLDERS = { boxStyle: true, questionBoxStyle: true, componentBoxStyle: true, titleBoxStyle: true, layoutChildrenStyle: true };
+  function repairStyleWords(value, repairs, at, inStyle, depth) {
+    if (!value || typeof value !== "object" || (depth || 0) > 60) { return value; }
+    if (Array.isArray(value)) {
+      value.forEach(function (item, index) { repairStyleWords(item, repairs, at + "[" + index + "]", inStyle, (depth || 0) + 1); });
+      return value;
+    }
+    Object.keys(value).forEach(function (key) {
+      var item = value[key];
+      if (inStyle && key === "verticalAlign" && typeof item === "string") {
+        var word = VERTICAL_ALIGN_WORDS[trimmed(item).toLowerCase()];
+        if (word) {
+          value[key] = word;
+          repairs.push({ code: "style_word_replaced", at: at + "." + key, message: "verticalAlign " + JSON.stringify(item) + " was written " + JSON.stringify(word) + ": it takes start, center, end or stretch, not the CSS words" });
+        }
+        return;
+      }
+      repairStyleWords(item, repairs, at + "." + key, inStyle || BOX_STYLE_HOLDERS[key] === true, (depth || 0) + 1);
+    });
+    return value;
+  }
+  C8O.nocodeForms.repairStyleWords = repairStyleWords;
+  // The refusal of a vertical alignment says where the alignment of a row is written.
+  var ROW_ALIGNMENT_WAY = "To put the components of a row on one line (a button beside an input), set boxStyle.verticalAlign on their layout, not on each of them: " +
+    "\"end\" aligns their bottom edges, \"center\" their middles (generationQuality.actionBar.inlineField of nocode-form-contract-get).";
+  function explainStyleIssues(validation) {
+    ensureArray(validation && validation.issues).forEach(function (issue) {
+      if (!issue || issue.code !== "invalid_style_value" || !/\/verticalAlign$/.test(String(issue.path || "")) || issue.way != null) { return; }
+      issue.way = ROW_ALIGNMENT_WAY;
+    });
+    return validation;
   }
 
   // ---- flow steps written in No Code Studio (usage feedback 18/11 and 24/11) -----------------------------------------
@@ -2067,6 +2114,8 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   }
   function keepEditorFlowElements(validation, form, current, options) {
     if (!validation || !Array.isArray(validation.issues) || !validation.issues.length) { return validation; }
+    // every validation a tool answers passes here: the refusal of a style value gets its way too
+    explainStyleIssues(validation);
     var before = current ? flowElementsById(current) : {};
     var kept = [];
     var refused = [];
@@ -2688,12 +2737,15 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       return current;
     }
     var currentForm = current && current.res ? current.res : current;
+    var styleRepairs = [];
+    repairStyleWords(patch, styleRepairs, "patch");
     var merged = formsRun("update", { form: currentForm, patch: patch }, options);
     var patched = merged.form;
     var referencesResolved = merged.referencesResolved;
     var saved = saveEditedForm(currentForm, patched, options);
     if (referencesResolved.length) { saved.referencesResolved = referencesResolved; }
     withRepairs(saved, patch, merged);
+    if (styleRepairs.length) { saved.repairs = ensureArray(saved.repairs).concat(styleRepairs); }
     focusWarnings(saved, currentForm, options);
     return describeWrite(saved, currentForm, options);
   };
@@ -2894,6 +2946,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       var currentForm = current && current.res ? current.res : current;
       resolveAttachmentImages(requestedOperations, options);
       var keyRepairs = [];
+      repairStyleWords(requestedOperations, keyRepairs, "operations");
       var checkedOperations = checkEditOperations(expandExpressionEdits(requestedOperations, currentForm), keyRepairs);
       var applied = formsRun("edit", { form: currentForm, operations: checkedOperations, options: formsOptions(options) }, options);
       var unread = unreadRootKeys(currentForm, applied.form, options);

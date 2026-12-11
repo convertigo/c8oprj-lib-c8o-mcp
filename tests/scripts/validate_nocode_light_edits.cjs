@@ -317,3 +317,94 @@ test('the tools take whole, and the sequences give it to the write', () => {
   // the quick reference of the contract says what each write answers
   assert.match(JSON.stringify(harness().client.contract({})), /r\.form after a create, r\.changed after an edit/);
 });
+
+// ---- 4. two components side by side, at the first try ---------------------------------------------------------------
+
+// A search input above its button, as an agent finds them before being asked to put them on one line.
+function searchPage() {
+  return { name: 'Recherche', navigationMode: 'custom', pages: [{ name: 'Accueil', fields: [
+    { type: 'text', name: 'recherche', label: 'Recherche' },
+    { type: 'button', name: 'scanner', label: 'Scanner', flow: 'scan' }
+  ] }], flows: [{ id: 'scan', name: 'Scan', elements: [{ type: 'toast', message: 'Scan', color: 'success' }] }] };
+}
+const SIX = sizes => sizes.concat([0, 0, 0, 0, 0, 0]).slice(0, 6).map(size => ({ size }));
+
+test('an input and its button go on one line at the first try: the CSS word of verticalAlign is written as its value', () => {
+  const h = harness();
+  const id = h.client.create(searchPage(), h.auth).id;
+  const r = clone(h.client.edit(id, [
+    { action: 'add_field', pageName: 'Accueil', field: { type: 'layout', name: 'ligne_recherche', cols: SIX([9, 3]), boxStyle: { verticalAlign: 'bottom' } } },
+    { action: 'move_field', fieldName: 'recherche', parentFieldId: 'ligne_recherche', index: 0 },
+    { action: 'move_field', fieldName: 'scanner', parentFieldId: 'ligne_recherche', index: 1 }
+  ], h.auth));
+  assert.equal(r.status, 'ok', JSON.stringify(r.validation || r.error));
+  assert.equal(r.saved, true);
+  const row = h.state.forms[id].formulaire.find(f => f.name === 'ligne_recherche');
+  assert.equal(row.config.boxStyle.verticalAlign, 'end', 'the row aligns the bottom edges of its children');
+  assert.deepEqual(r.repairs.map(repair => [repair.code, repair.at]), [['style_word_replaced', 'operations[0].field.boxStyle.verticalAlign']]);
+  assert.match(r.repairs[0].message, /"bottom" was written "end".*start, center, end or stretch/);
+  assert.deepEqual(r.changed.components.added.map(c => c.name), ['ligne_recherche']);
+  assert.deepEqual(r.changed.components.moved.map(c => [c.name, c.container]).sort(), [['recherche', 'ligne_recherche'], ['scanner', 'ligne_recherche']]);
+  assert.equal(pagesApi()('tools_nocode_form_edit', r).pages, 1, 'the answer is one page');
+
+  // an update and a creation too, in every box style and its variants; a value that is none of the four stays refused
+  const updated = clone(h.client.update(id, { formulaire: h.state.forms[id].formulaire.map(f => f.name === 'ligne_recherche' ?
+    Object.assign(clone(f), { config: Object.assign(clone(f.config), { boxStyle: { verticalAlign: 'Middle' } }) }) : clone(f)) }, h.auth));
+  assert.equal(updated.saved, true, JSON.stringify(updated.validation || updated.error));
+  assert.equal(h.state.forms[id].formulaire.find(f => f.name === 'ligne_recherche').config.boxStyle.verticalAlign, 'center');
+  assert.ok(updated.repairs.some(repair => repair.code === 'style_word_replaced' && /^patch\.formulaire\[\d+\]\.config\.boxStyle\.verticalAlign$/.test(repair.at)));
+  const reduced = searchPage();
+  reduced.pages[0].fields = [{ type: 'layout', name: 'ligne', cols: SIX([9, 3]), layoutChildrenStyle: { default: { verticalAlign: 'flex-end' } }, children: reduced.pages[0].fields }];
+  const compiled = clone(h.client.compile(reduced, h.auth));
+  assert.equal(compiled.validation.valid, true, JSON.stringify(compiled.validation.issues));
+  assert.ok(compiled.repairs.some(repair => repair.at === 'reduced.pages[0].fields[0].layoutChildrenStyle.default.verticalAlign'));
+});
+
+test('verticalAlign words are replaced in box styles only, and a refused value says where a row is aligned', () => {
+  const h = harness();
+  const repairs = [];
+  const value = { boxStyle: { verticalAlign: 'top', screens: { phone: { verticalAlign: 'bottom' } }, margin: 'bottom' }, questionBoxStyle: { verticalAlign: 'stretch' },
+    config: { legend: { verticalAlign: 'bottom' }, titleBoxStyle: { verticalAlign: 'middle' } }, verticalAlign: 'bottom', label: 'bottom' };
+  h.client.repairStyleWords(value, repairs, 'x');
+  assert.deepEqual(clone(value), { boxStyle: { verticalAlign: 'start', screens: { phone: { verticalAlign: 'end' } }, margin: 'bottom' }, questionBoxStyle: { verticalAlign: 'stretch' },
+    config: { legend: { verticalAlign: 'bottom' }, titleBoxStyle: { verticalAlign: 'center' } }, verticalAlign: 'bottom', label: 'bottom' });
+  assert.equal(repairs.length, 3);
+
+  const id = h.client.create(searchPage(), h.auth).id;
+  const saves = h.state.saves;
+  const refused = clone(h.client.edit(id, [{ action: 'update_field', fieldName: 'scanner', patch: { boxStyle: { verticalAlign: 'baseline' } } }], h.auth));
+  assert.equal(refused.saved, false);
+  assert.equal(h.state.saves, saves);
+  const issue = refused.validation.issues.find(item => item.code === 'invalid_style_value');
+  assert.ok(issue, JSON.stringify(refused.validation.issues));
+  assert.equal(issue.component, 'scanner');
+  assert.match(issue.way, /set boxStyle\.verticalAlign on their layout, not on each of them: "end" aligns their bottom edges/);
+  assert.match(issue.way, /generationQuality\.actionBar\.inlineField/);
+  // another refused style value does not get the way of a row
+  const other = clone(h.client.edit(id, [{ action: 'update_field', fieldName: 'scanner', patch: { boxStyle: { borderRadius: 'round' } } }], h.auth));
+  assert.equal(other.saved, false);
+  assert.ok(other.validation.issues.every(item => item.way == null), JSON.stringify(other.validation.issues));
+});
+
+test('the guidance shows an input and its button on one line, and the capture rule forbids reporting what the image denies', () => {
+  const h = harness();
+  const answer = clone(h.client.contract({ sections: 'generationQuality.pages' }));
+  assert.ok(JSON.stringify(answer, null, 2).length <= 12500, 'the part still fits one answer: ' + JSON.stringify(answer, null, 2).length);
+  const inline = answer.sections['generationQuality.pages'].actionBar.inlineField;
+  assert.match(inline.rule, /verticalAlign \\?"end\\?" on the layout itself/);
+  assert.match(inline.rule, /never top, middle, bottom/);
+  assert.equal(inline.example.boxStyle.verticalAlign, 'end');
+  // the example is a row the tools save as it is written
+  const reduced = searchPage();
+  reduced.flows[0].id = 'search_go';
+  reduced.pages[0].fields = [inline.example];
+  const created = clone(h.client.create(reduced, h.auth));
+  assert.equal(created.saved, true, JSON.stringify(created.validation || created.error));
+  assert.equal(created.repairs, undefined);
+  assert.equal(h.state.forms[created.id].formulaire.find(f => f.name === 'search_row').config.boxStyle.verticalAlign, 'end');
+
+  const checks = read('resources/convertigo-nocode/checks.md');
+  assert.match(checks, /Report what the last capture shows, not what your edit intended: never write that components are aligned/);
+  assert.match(checks, /may have been refused: read `saved` and `validation\.issues`/);
+  assert.match(read('resources/convertigo-nocode/native-design.md'), /`boxStyle\.verticalAlign:"end"` on the layout itself/);
+});
