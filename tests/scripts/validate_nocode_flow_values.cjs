@@ -45,3 +45,9 @@ test('an "already exists" check is no longer told to use is_empty on a grid, whi
   assert.doesNotMatch(quality, /its emptiness \(`disabledIf`\/`visibleIf` `is_empty` on that grid\)/);
   assert.match(quality, /empty when `api\.rows\('<grid>'\)\.length == 0` \(`is_empty` on a grid tests its selected row: `flow-values\.md`\)/);
 });
+
+test('the final answer tells a flow saved and valid from a flow run and seen working, and a trial in the application is announced and removed', () => {
+  const summary = readSkillFile('SKILL.md');
+  const speaking = summary.slice(summary.indexOf('## Speaking to the user\n'), summary.indexOf('## Next steps'));
+  assert.match(speaking, /^No tool runs a flow: a save and a clean validation prove a flow written, not working\. Call it tried only when you ran it and saw it work \(a capture, rows read back\); otherwise tell the user it is saved but untried, and what to do and see to try it\. A trial in their application \(a row, a step, a component\) is announced first and removed after\.$/m);
+});

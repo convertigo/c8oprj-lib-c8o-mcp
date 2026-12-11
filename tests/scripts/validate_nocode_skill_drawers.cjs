@@ -99,7 +99,9 @@ const DRAWER_BUDGET = 12000;
 // Then the first read of a form larger than one answer: its outline (workflow-existing.md) (11/12).
 // Then the values of flows and texts measured in the viewer (flow-values.md), and an "already exists" check that no longer
 // relies on is_empty on a grid, which tests its selected row (generation-quality.md) (11/12).
-const SKILL_TEXT_SHA256 = 'dd9ca46dc131457c5bab00359f472ab1887310c3736580dda96bb741ee8c0240';
+// Then a flow told saved and valid, never tried, unless it ran and was seen working, and a trial in the user's application
+// announced and removed (SKILL.md Speaking to the user) (11/12).
+const SKILL_TEXT_SHA256 = '58980795f2f8ff339ff88ad8c7ba8415458ffc426d73670962a41b03472f3909';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);
