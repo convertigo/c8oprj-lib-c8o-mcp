@@ -664,7 +664,8 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       var literal = [];
       script.replace(/api\.clickable\s*\(\s*[^,()]*,\s*\\?["'`]([A-Za-z][A-Za-z0-9_-]{0,39})\\?["'`]\s*\)/g, function (all, name) { literal.push(name); return all; });
       var single = (script.match(/api\.clickable\s*\(\s*[^,()]*\)/g) || []).length;
-      if (/\bactions\.[A-Za-z_$]/.test(script) || literal.length + single < calls.length || /data-c8o-click/.test(script)) { found.unknown = true; }
+      // a formula that reads a step: actions.<x> as written, or the reference No Code Studio (and the tools) save for it
+      if (/\bactions\.[A-Za-z_$]/.test(script) || /pathPrefix\\*"\s*:\s*\\*"actions\\*"/.test(script) || literal.length + single < calls.length || /data-c8o-click/.test(script)) { found.unknown = true; }
       if (calls.length) { found.honored += calls.length; }
       if (single) { found.bare = true; }
       literal.forEach(action);
