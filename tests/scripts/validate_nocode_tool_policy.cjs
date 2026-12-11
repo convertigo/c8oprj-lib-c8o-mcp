@@ -76,6 +76,17 @@ test('documented NoCode tools match the dispatch allowlist', () => {
   }
 });
 
+test('the No Code token check is an internal sequence: Private, reached only through the internal requester', () => {
+  const source = read('_c8oProject/sequences/nocode_validate_token.yaml');
+  assert.match(source, /^accessibility: Private$/m, 'never callable over HTTP');
+  for (const file of ['js/nocode_forms.js', 'js/nocode_baserow.js']) {
+    const code = read(file);
+    assert.match(code, /callC8oSequence\(currentMcpProjectName\(\), "nocode_validate_token", \{ token: [A-Za-z]+, __nolog: "true" \}\)/, file);
+    const caller = code.slice(code.indexOf('function callC8oSequence('), code.indexOf('function callC8oSequence(') + 1500);
+    assert.match(caller, /new InternalRequester\(params, request\)/, file + ': an internal call, which a Private sequence answers');
+  }
+});
+
 test('token audience validation retains both supported audiences and rejects unrelated ones', () => {
   const source = read('_c8oProject/sequences/nocode_validate_token.yaml');
   assert.doesNotMatch(source, /^(<<<<<<<|=======|>>>>>>>)/m);
