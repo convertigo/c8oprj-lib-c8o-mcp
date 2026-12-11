@@ -1742,7 +1742,9 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   // version number): columnFormats, the number format of a column of a grid or a card list (C8Oforms contract v91);
   // theme, the theme of the application (rootFields.theme, v93); pageHeader, the header a page draws itself
   // (pageFields.header, v94); productStyles, the ids of the ready-made styles of the product that follow the theme
-  // (styleRendering.productStyles, v95, with the text classes of the theme).
+  // (styleRendering.productStyles, v95, with the text classes of the theme); filterIfEmpty, what a filter condition does
+  // while the field it reads is empty (ifEmpty "none" | "ignore" of baserowShorthand.filter, v107: from that contract on an
+  // equality on a field written without it reads no row).
   C8O.nocodeForms.servedFeatures = function (options) {
     try {
       var forms = formsRun("contract", {}, options || {});
@@ -1756,7 +1758,8 @@ C8O.nocodeForms = C8O.nocodeForms || {};
         columnFormats: JSON.stringify(forms).indexOf("columnFormats") >= 0,
         theme: !!(theme && typeof theme === "object"),
         pageHeader: !!(header && typeof header === "object"),
-        productStyles: styles
+        productStyles: styles,
+        filterIfEmpty: /\bifEmpty\b/.test(String(part("baserowShorthand", "filter") || ""))
       };
     } catch (_noContract) {
       return {};
