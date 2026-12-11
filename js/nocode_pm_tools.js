@@ -46,7 +46,9 @@ C8O.nocodePmTools = C8O.nocodePmTools || {};
   api.BOUNDS = {
     title: 70, page: 40, note: 100, attachment: 60,
     question: 140, why: 140, topic: 40, label: 80, detail: 110, short: 30,
-    summary: 140, check: 60, publishNote: 90, who: 40
+    summary: 140, check: 60, publishNote: 90, who: 40,
+    // the page a validation looks at, as the agent names it (its name, pageTechName or number)
+    pageRef: 80
   };
   var ID_PATTERN = /^[rdvp][0-9a-z]{5}$/;
   var REQUEST_ID = /^r[0-9a-z]{5}$/;
@@ -671,8 +673,10 @@ C8O.nocodePmTools = C8O.nocodePmTools || {};
   api.PUBLISH_PASSES_KEY = "lib_ConvertigoMCP.publishPasses";
   api.GO_PASS_TTL_MS = 10 * 60 * 1000;
   api.GO_PASS_SKEW_MS = 60 * 1000;
-  api.GO_REQUIRED = "Ask the go with nocode-publish-ask, end your turn, and publish only after the user clicks Publish; never publish without it.";
-  api.GO_CARD_SHOWN = "The panel shows the new go card of this answer: write one sentence and end your turn; publish only after the user clicks it.";
+  // A message asking to publish (« publie ») while the go card is open is not the go: only the click is (the user's
+  // decision of 11/12; both models of the second real trial took it for the go).
+  api.GO_REQUIRED = "Ask the go with nocode-publish-ask, end your turn, and publish only after the user clicks Publish: a message asking to publish is not the go.";
+  api.GO_CARD_SHOWN = "The new go card is shown: say it waits for the user's click and end your turn. A message asking to publish is not the go.";
 
   api.passKey = function (user, formId) {
     return text(user).trim() + "|" + text(formId).trim();

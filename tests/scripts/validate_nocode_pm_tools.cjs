@@ -373,7 +373,7 @@ test('go lock: in the project mode, a publication without the pass of the go is 
   assert.deepEqual(Object.keys(refusal.error), ['code', 'message', 'reason']);
   assert.equal(refusal.error.code, 'go_required');
   assert.equal(refusal.error.reason, 'no_pass');
-  assert.equal(refusal.error.message, 'No go of the user was found for this application. The panel shows the new go card of this answer: write one sentence and end your turn; publish only after the user clicks it.');
+  assert.equal(refusal.error.message, 'No go of the user was found for this application. ' + api.GO_CARD_SHOWN);
   assert.equal(refusal.card.status, 'ok');
   assert.match(refusal.card.id, /^p[0-9a-z]{5}$/);
   assert.deepEqual(Object.keys(refusal.card), ['status', 'id', 'rev', 'access', 'version', 'current', 'validation', 'next'], 'the answer of nocode-publish-ask, no checks or note');
@@ -381,7 +381,7 @@ test('go lock: in the project mode, a publication without the pass of the go is 
   assert.deepEqual(host.passes.forbidden, []);
   // the gate alone says what to do without a card
   assert.match(plain(api.goGate({ pm: true, user: 'ines', formId: 'f1', rev: '7-abc', now: NOW }, passStore())).refusal.error.message,
-    /Ask the go with nocode-publish-ask, end your turn, and publish only after the user clicks Publish; never publish without it\./);
+    /Ask the go with nocode-publish-ask, end your turn, and publish only after the user clicks Publish: a message asking to publish is not the go\./);
 });
 
 test('go lock: each refusal names its reason; another revision keeps the pass and gets no card; no card when none can be posed', () => {
@@ -410,7 +410,7 @@ test('go lock: access_moved in the project mode carries the new go card instead 
   const withCard = plain(api.publishRefusalCard(JSON.parse(JSON.stringify(moved)), { id: 'f1' }, options, host));
   assert.deepEqual(Object.keys(withCard), ['status', 'published', 'error', 'id', 'rev', 'card']);
   assert.deepEqual(Object.keys(withCard.error), ['code', 'message']);
-  assert.match(withCard.error.message, /nothing was published\. .* The panel shows the new go card of this answer/);
+  assert.match(withCard.error.message, /nothing was published\. .* The new go card is shown: say it waits for the user's click/);
   assert.equal(withCard.card.status, 'ok');
   assert.deepEqual(plain(api.publishRefusalCard(JSON.parse(JSON.stringify(moved)), { id: 'f1' }, { conversationId: '', now: NOW }, host)), moved, 'outside the project mode: as before');
   assert.deepEqual(plain(api.publishRefusalCard(JSON.parse(JSON.stringify(moved)), { id: 'f1' }, options, gateHost({ declaredFor: [] }))), moved, 'an older panel: as before');
@@ -685,6 +685,58 @@ test('the input schemas are closed with the public names, the outputs open', () 
     assert.equal(plain(sandbox.C8O.schemaOverrides.applyOutput(seq, {}, null)).additionalProperties, true, seq);
   }
   assert.ok(input('tools_nocode_form_publish').properties.accessKey, 'nocode-form-publish takes the accessKey of the go');
+});
+
+// Second real trial (11/12): the models wrote card texts over their bounds four times (summary, checks, detail), refused by
+// the schema though no description said the bound. The schema takes each bound and count from js/nocode_pm_tools.js, which
+// cuts to the same bounds at run time, and each bounded text says its bound in its description.
+test('card inputs: every bound comes from the module and is written in its description', () => {
+  const sandbox = { C8O: {} };
+  sandbox.include = file => vm.runInContext(read(file), sandbox, { filename: file });
+  vm.createContext(sandbox);
+  vm.runInContext(read('js/schema_overrides.js'), sandbox);
+  const input = seq => plain(sandbox.C8O.schemaOverrides.applyInput(seq, {}, null));
+  const bounds = plain(api.BOUNDS);
+  const expected = {
+    tools_nocode_requests_update: { 'requests[].title': 'title', 'requests[].page': 'page', 'requests[].note': 'note', 'requests[].attachment': 'attachment' },
+    tools_nocode_decision_ask: { question: 'question', why: 'why', topic: 'topic', 'options[].label': 'label', 'options[].detail': 'detail', 'options[].short': 'short' },
+    tools_nocode_validation_ask: { page: 'pageRef', title: 'title', summary: 'summary' },
+    tools_nocode_publish_ask: { 'checks[]': 'check', note: 'publishNote' }
+  };
+  for (const [seq, fields] of Object.entries(expected)) {
+    const found = {};
+    const walk = (schema, path) => {
+      if (schema.type === 'string' && schema.maxLength !== undefined) found[path] = schema;
+      for (const [name, child] of Object.entries(schema.properties || {})) walk(child, path ? path + '.' + name : name);
+      if (schema.items) walk(schema.items, path + '[]');
+    };
+    walk(input(seq), '');
+    assert.deepEqual(Object.keys(found).sort(), Object.keys(fields).sort(), seq + ': every bounded text is checked');
+    for (const [path, key] of Object.entries(fields)) {
+      assert.equal(found[path].maxLength, bounds[key], seq + ' ' + path);
+      const said = path === 'checks[]' ? input(seq).properties.checks.description : found[path].description;
+      assert.match(said, new RegExp(bounds[key] + ' characters at most'), seq + ' ' + path + ': the bound is said');
+    }
+  }
+  const requests = input('tools_nocode_requests_update').properties.requests;
+  assert.equal(requests.maxItems, api.MAX_REQUESTS);
+  assert.match(requests.description, new RegExp('^1 to ' + api.MAX_REQUESTS + ' requests'));
+  const options = input('tools_nocode_decision_ask').properties.options;
+  assert.deepEqual([options.minItems, options.maxItems], [api.MIN_OPTIONS, api.MAX_OPTIONS]);
+  assert.match(options.description, new RegExp('^' + api.MIN_OPTIONS + ' to ' + api.MAX_OPTIONS + ' choices'));
+  const checks = input('tools_nocode_publish_ask').properties.checks;
+  assert.equal(checks.maxItems, api.MAX_CHECKS);
+  assert.match(checks.description, new RegExp('up to ' + api.MAX_CHECKS + ' lines'));
+});
+
+// The user's decision of 11/12: the publication waits for the click. In the second real trial both models took a typed
+// "publie" for the go while the go card was open. The drawer and both texts of the refusal say a message is not the go.
+test('go lock: a message asking to publish is not the go, in the drawer and in both texts of the refusal', () => {
+  assert.match(api.GO_REQUIRED, /a message asking to publish is not the go/i);
+  assert.match(api.GO_CARD_SHOWN, /A message asking to publish is not the go\./);
+  assert.match(api.GO_CARD_SHOWN, /say it waits for the user's click and end your turn/);
+  const { readSkillFile } = require('../helpers/nocode_skill.cjs');
+  assert.match(readSkillFile('project-mode.md'), /A message asking to publish while the go card is open is not the go: never call `nocode-form-publish` then; say in one line that the card waits for their click\./);
 });
 
 test('run dispatches each tool with the declaration read from the store of the server', () => {

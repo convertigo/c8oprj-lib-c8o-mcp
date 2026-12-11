@@ -2236,6 +2236,17 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
   // The project mode of No Code (js/nocode_pm_tools.js): the cards of the Tigo panel. Closed inputs with the public names
   // (the router passes requests, options and checks to variables of other names); open outputs, every field typed.
   function pmToolsInputSchema(seq) {
+    // The bounds and counts come from js/nocode_pm_tools.js, which cuts to the same bounds at run time, and each
+    // description says its bound: in the second real trial (11/12) the models wrote longer texts four times and were
+    // refused by the schema, which no description announced.
+    if (typeof C8O.nocodePmTools === "undefined" || !C8O.nocodePmTools.BOUNDS) {
+      include("js/nocode_pm_tools.js");
+    }
+    var pm = C8O.nocodePmTools;
+    var bounded = function (key, description) {
+      var max = pm.BOUNDS[key];
+      return { type: "string", maxLength: max, description: description + " " + max + " characters at most." };
+    };
     var token = nocodeFormsTokenProperty();
     var project = nocodeFormsProjectProperty();
     var requestIdProperty = { type: "string", pattern: "^r[0-9a-z]{5}$", description: "The id of a request, as the context of the turn lists it (r and five letters or digits)." };
@@ -2247,18 +2258,18 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
           requests: {
             type: "array",
             minItems: 1,
-            maxItems: 4,
-            description: "1 to 4 requests of the user for the open application; call again for more.",
+            maxItems: pm.MAX_REQUESTS,
+            description: "1 to " + pm.MAX_REQUESTS + " requests of the user for the open application; call again for more.",
             items: {
               type: "object",
               properties: {
                 id: { type: "string", pattern: "^r[0-9a-z]{5}$", description: "An existing request, as the context of the turn lists it; leave it out for a new one." },
-                title: { type: "string", maxLength: 70, description: "What the user asks, in their language (Ajouter le motif d'absence)." },
+                title: bounded("title", "What the user asks, in their language (Ajouter le motif d'absence)."),
                 status: { type: "string", enum: ["not_started", "in_progress", "done", "dropped"], description: "not_started (default for a new one), in_progress, done, or dropped when the user gives it up. To decide and to validate come from the cards." },
-                page: { type: "string", maxLength: 40, description: "Optional: the page it is about, as No Code Studio names it." },
-                note: { type: "string", maxLength: 100, description: "Optional: one line under the title." },
+                page: bounded("page", "Optional: the page it is about, as No Code Studio names it."),
+                note: bounded("note", "Optional: one line under the title."),
                 after: { type: "string", pattern: "^r[0-9a-z]{5}$", description: "Optional: the id of a request it waits for." },
-                attachment: { type: "string", maxLength: 60, description: "Optional: the name of the attached file it comes from (a pasted capture), never its content." }
+                attachment: bounded("attachment", "Optional: the name of the attached file it comes from (a pasted capture), never its content.")
               },
               additionalProperties: false
             }
@@ -2274,21 +2285,21 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
       return {
         type: "object",
         properties: {
-          question: { type: "string", maxLength: 140, description: "The question, in the user's language: asked only when the answer changes what you build." },
-          why: { type: "string", maxLength: 140, description: "Optional: what the answer changes." },
-          topic: { type: "string", maxLength: 40, description: "Optional: a few words naming the decision (Motif d'absence)." },
+          question: bounded("question", "The question, in the user's language: asked only when the answer changes what you build."),
+          why: bounded("why", "Optional: what the answer changes."),
+          topic: bounded("topic", "Optional: a few words naming the decision (Motif d'absence)."),
           requestId: requestIdProperty,
           options: {
             type: "array",
-            minItems: 2,
-            maxItems: 4,
-            description: "2 to 4 choices, the recommended one first. The panel adds Other answer and Decide later itself.",
+            minItems: pm.MIN_OPTIONS,
+            maxItems: pm.MAX_OPTIONS,
+            description: pm.MIN_OPTIONS + " to " + pm.MAX_OPTIONS + " choices, the recommended one first. The panel adds Other answer and Decide later itself.",
             items: {
               type: "object",
               properties: {
-                label: { type: "string", maxLength: 80, description: "The choice as the user reads it." },
-                detail: { type: "string", maxLength: 110, description: "Optional: what this choice gives or costs." },
-                short: { type: "string", maxLength: 30, description: "Optional: a few words for the line Decided." },
+                label: bounded("label", "The choice as the user reads it."),
+                detail: bounded("detail", "Optional: what this choice gives or costs."),
+                short: bounded("short", "Optional: a few words for the line Decided."),
                 recommended: { type: "boolean", description: "true on the one choice you recommend, at most one." }
               },
               required: ["label"],
@@ -2308,9 +2319,9 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         properties: {
           id: formIdProperty,
           requestId: requestIdProperty,
-          page: { type: "string", maxLength: 80, description: "The page to look at: the name it shows, its pageTechName or its number from 1." },
-          title: { type: "string", maxLength: 70, description: "Optional: the title of the card, else the one of the request." },
-          summary: { type: "string", maxLength: 140, description: "Optional: one line under the title." },
+          page: bounded("pageRef", "The page to look at: the name it shows, its pageTechName or its number from 1."),
+          title: bounded("title", "Optional: the title of the card, else the one of the request."),
+          summary: bounded("summary", "Optional: one line under the title."),
           project: project,
           token: token
         },
@@ -2322,8 +2333,8 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
       type: "object",
       properties: {
         id: formIdProperty,
-        checks: { type: "array", maxItems: 3, items: { type: "string", maxLength: 60 }, description: "Optional: up to 3 short lines saying what you checked." },
-        note: { type: "string", maxLength: 90, description: "Optional: a remark for the card." },
+        checks: { type: "array", maxItems: pm.MAX_CHECKS, items: { type: "string", maxLength: pm.BOUNDS.check }, description: "Optional: up to " + pm.MAX_CHECKS + " lines saying what you checked, " + pm.BOUNDS.check + " characters at most each." },
+        note: bounded("publishNote", "Optional: a remark for the card."),
         project: project,
         token: token
       },
