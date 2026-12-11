@@ -1708,7 +1708,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     var size = openObjectSchema({ width: { type: "integer" }, height: { type: "integer" } });
     return openObjectSchema({
       status: { type: "string", description: "captured, pending, unavailable or error (error {code, message})." },
-      reason: { type: "string", description: "unavailable: why (no_conversation, sharing_off, declined, no_page, unsupported, unsupported_browser, render_timeout, capture_failed, unknown_page, timeout)." },
+      reason: { type: "string", description: "unavailable: why (no_conversation, sharing_off, declined, sharing_unavailable, no_page, unsupported, unsupported_browser, render_timeout, capture_failed, unknown_page, timeout)." },
       captureId: { type: "string" },
       message: { type: "string" },
       formId: { type: "string" },

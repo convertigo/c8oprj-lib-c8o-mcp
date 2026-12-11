@@ -90,6 +90,24 @@ test('a refusal or a failure of the page comes back as unavailable with its reas
   }
 });
 
+// test-nocode 11/12: "Autoriser l'aperçu" clicked in a browser without a tab picker came back as "The user declined to
+// share the preview", and the agent told the user they had refused.
+test('a browser that could not share its tab is told apart from a refusal of the user', () => {
+  const failing = (reason) => {
+    const w = world({ play: (now, map) => { const r = requestIn(map); if (r.status === 'pending') set(map, { status: 'taken', takenAt: now }); else if (r.status === 'taken') set(map, { status: 'failed', error: { reason } }); } });
+    return api.run({ formId: 'f1' }, w.host);
+  };
+  const impossible = failing('sharing_unavailable');
+  assert.deepEqual([impossible.status, impossible.reason], ['unavailable', 'sharing_unavailable']);
+  assert.match(impossible.message, /^The user allowed the preview, but their browser could not share its tab .*the user refused nothing\..* Tell the user in one sentence, do not ask for a capture again in this turn, and rely on nocode-form-validate\.$/);
+  assert.doesNotMatch(impossible.message, /declined|within 60 s/);
+  const refused = failing('declined');
+  assert.match(refused.message, /^The user declined to share the preview\. /);
+  assert.notEqual(refused.message, impossible.message);
+  const schema = fs.readFileSync(path.join(__dirname, '..', '..', 'js', 'schema_overrides.js'), 'utf8');
+  assert.match(schema, /unavailable: why \(no_conversation, sharing_off, declined, sharing_unavailable, no_page, /);
+});
+
 test('while the user is asked to allow the preview, the agent waits, then hears sharing_off', () => {
   const w = world({ play: (now, map) => { const r = requestIn(map); if (r.status === 'pending') set(map, { status: 'taken', takenAt: now, note: 'sharing_off' }); } });
   const first = api.run({ formId: 'f1' }, w.host);
