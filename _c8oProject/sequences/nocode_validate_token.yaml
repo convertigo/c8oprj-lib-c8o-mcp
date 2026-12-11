@@ -1,4 +1,4 @@
-accessibility: Hidden
+accessibility: Private
 comment: |
   Validate a No Code Studio token and authenticate the current session.
   The token is a signed JWT-like bearer token. When valid, the sequence extracts the user id and sets the authenticated user on the current Convertigo session.
