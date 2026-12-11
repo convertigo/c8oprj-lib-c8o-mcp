@@ -125,7 +125,10 @@ const DRAWER_BUDGET = 12000;
 // and { step } shapes and one complete example; the bootstrap paragraph said in fewer words (the core stays at its size) (11/12).
 // Then actions.<step>.value saved as the reference No Code Studio writes, the entry alone never used, and a flow run from
 // the key, not from a change of the list (test-nocode, 11/12) (flow-values.md).
-const SKILL_TEXT_SHA256 = '2b7e11fe367f82897d9106064d465b66cb47b830fbc4e4ab53a4d06cec673dfe';
+// Then the call of a web service named where an agent looks: the drawer line of flow-values.md and the limitation line of
+// SKILL.md, the step and the library it needs in flow-values.md; the freshness and reveal lines in fewer words (an agent
+// told the user that no form can call a web service, test-nocode 11/12).
+const SKILL_TEXT_SHA256 = '05380ff0b4e4d298b47e24bc8ea934ecf031da4a50b2657590d2e438f7f6781c';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

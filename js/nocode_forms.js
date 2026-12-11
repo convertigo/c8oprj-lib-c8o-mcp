@@ -1189,6 +1189,42 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   // Seen on an 8.5 engine with lib_HttpAction 1.0.0 against a local API (11/12): a JSON object, a JSON array, a text, a 404
   // with a JSON body, a 500 with a text, a closed port.
   var HTTP_CALL_RESULT = "actions.<step name>.value.document holds the answer: a JSON object under object (a JSON array under array), read as value.document.object.<key>; an answer that is not JSON as its text under HttpInfo.puredata, without object; the status under HttpInfo.status.attr.code, a text (\"200\", \"404\"). An HTTP error status (404, 500) does not stop the flow, and its JSON body comes under object like any other: test HttpInfo.status.attr.code before using the answer. A server that cannot be reached stops the flow with a message of the viewer.";
+  // The call of a web service, named where an agent looks for it. The contract of C8Oforms (v124) does not name the step:
+  // its quick reference and flowAuthoring.steps send the actions of a submit to backendActions, whose catalog lists the
+  // e-mail and the no-code database only. Asked to call a web service, an agent read that catalog and told the user that no
+  // form can call one, and filed it as a missing capability (test-nocode, 11/12). The MCP names the step in the flows line
+  // of the quick reference, flowAuthoring.steps.webService, flowAuthoring.webServiceExample, the catalog of backendActions
+  // and the index of the sections, and says whether this server has the library, read at each call (webServiceStep).
+  var HTTP_LIBRARY = "lib_HttpAction";
+  var HTTP_CALL_SEQUENCE = "forms_HttpCall";
+  var HTTP_CALL_ACTION = HTTP_LIBRARY + "." + HTTP_CALL_SEQUENCE;
+  var WEB_SERVICE_FLOWS = "a web service (an HTTP API): submit with actions " + HTTP_CALL_ACTION + ", when that library is installed (flowAuthoring.steps.webService)";
+  var WEB_SERVICE_STEP = {
+    rule: "A flow calls a web service (an HTTP API, a URL that answers JSON or text) with a submit step whose action is " + HTTP_CALL_ACTION +
+      " (« Appeler une API HTTP » in No Code Studio), when the library " + HTTP_LIBRARY + " is installed on the server: the server makes the call and the next steps read its answer. " +
+      "Never tell the user that a form cannot call a web service: when the library is missing, say that it is missing on this server.",
+    step: { type: "submit", name: "lookup", actions: { "lib_HttpAction.forms_HttpCall": { vars: { forms_http_url: "https://api.example.com/items?key=$$STARTkey{\"c8otype\":\"path\",\"c8opath\":\"\"}ENDkey$$" } } } },
+    read: "actions.lookup.value.document.object.<key> in JavaScript, {{ actions.lookup.document.object.<key> }} in a text; the status under HttpInfo.status.attr.code (\"200\", \"404\").",
+    more: "generationQuality.data.serverCalls.httpCall: the variables, the answer, the limits. flowAuthoring.webService: a table read first, else the service called and its answer kept."
+  };
+  var WEB_SERVICE_EXAMPLE = {
+    about: "A button looks in a table first, else calls the service and keeps its answer as a row. known: a hidden list of the table filtered on the field key, read again after the save.",
+    flow: { id: "find", name: "Find", elements: [
+      { type: "refresh_grid", targetGrid: "known", waitRows: true },
+      { type: "if_else", condition: { expression: "api.rows('known').length == 0" }, then: [
+        { type: "submit", name: "lookup", actions: { "lib_HttpAction.forms_HttpCall": { vars: { forms_http_url: "https://api.example.com/items?key=$$STARTkey{\"c8otype\":\"path\",\"c8opath\":\"\"}ENDkey$$" } } } },
+        { type: "submit", name: "keep", saveTo: { table: 123, values: { Key: "key", Title: { step: "lookup", path: "document.object.title" } } } }] }] }
+  };
+  var WEB_SERVICE_CATALOG = { purpose: "Call a web service (an HTTP API) from the server.", displayName: "Call an HTTP API.", how: "flowAuthoring.steps.webService" };
+  var WEB_SERVICE_STATES = {
+    installed: HTTP_LIBRARY + " is installed on this server: the step runs here.",
+    missing: HTTP_LIBRARY + " is not installed on this server: the step cannot run here. Tell the user that an administrator installs it; the rest of the flow can be built.",
+    unknown: "Whether " + HTTP_LIBRARY + " is installed could not be read: No Code Studio lists « Appeler une API HTTP » among the actions of a submit step when it is."
+  };
+  // What the index of the sections adds to the purpose C8Oforms gives a section.
+  var WEB_SERVICE_PURPOSES = { flowAuthoring: ", a web service call in .steps", backendActions: ", an HTTP API call" };
+  // what the version of the guidance weighs of it (guidanceVersion): the texts, never whether this server has the library
+  var WEB_SERVICE_GUIDANCE = [WEB_SERVICE_STEP, WEB_SERVICE_EXAMPLE, WEB_SERVICE_CATALOG, WEB_SERVICE_STATES, WEB_SERVICE_PURPOSES];
   // update_flow completes or changes a flow that exists: the operation of every C8Oforms that has flows, which its
   // lists of operations (editOperations, the edit line of the quick reference) did not name until one of them does. An
   // agent that did not know it removed the flow a user had made and added its own (usage feedback 11/12).
@@ -1392,6 +1428,11 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     var out = {};
     out.use = "Write reduced JSON: nocode-form-create, -edit and -compile compile it to C8Oforms JSON, validate it and save it. This core covers usual forms and applications; sectionIndex names the section to ask for details.";
     Object.keys(described).forEach(function (key) { out[key] = described[key]; });
+    // the flows line names the call of a web service where it names the actions of a submit (WEB_SERVICE_FLOWS)
+    if (typeof out.flows === "string" && out.flows.indexOf(HTTP_CALL_ACTION) < 0) {
+      out.flows = out.flows.indexOf("or actions (backendActions)") >= 0 ? out.flows.replace("or actions (backendActions)", "or actions (backendActions; " + WEB_SERVICE_FLOWS + ")") :
+        out.flows + " A" + WEB_SERVICE_FLOWS.substring(1) + ".";
+    }
     // the edit line of a C8Oforms that names add_flow and not update_flow (UPDATE_FLOW_OPERATION)
     if (typeof out.edit === "string" && !/\bupdate_flow\b(?!_)/.test(out.edit) && /\badd_flow,/.test(out.edit)) {
       out.edit = out.edit.replace(/\badd_flow,/, "add_flow, update_flow (completes a flow the form has),");
@@ -2107,7 +2148,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     return "00000000".substring(hex.length) + hex;
   }
   function guidanceVersion(forms) {
-    var text = JSON.stringify([guidanceSections(forms), quickReferenceContract(forms), GUIDANCE_SECTION_PURPOSES, GUIDANCE_CONTRACT_PARTS]);
+    var text = JSON.stringify([guidanceSections(forms), quickReferenceContract(forms), GUIDANCE_SECTION_PURPOSES, GUIDANCE_CONTRACT_PARTS].concat(WEB_SERVICE_GUIDANCE));
     return GUIDANCE_LABEL + "." + fnv1a(text, 0x811c9dc5) + fnv1a(text, 0x9e3779b9);
   }
   C8O.nocodeForms.guidanceVersion = guidanceVersion;
@@ -2258,6 +2299,86 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     }
   };
 
+  // Whether a library is loaded on this server, read at each call (a library installed or removed counts at once): true,
+  // false, or null when this runtime cannot tell. With a sequence, the library must have it.
+  C8O.nocodeForms.projectLoaded = function (name, sequence) {
+    var manager;
+    try {
+      manager = Packages.com.twinsoft.convertigo.engine.Engine.theApp.databaseObjectsManager;
+      if (manager.existsProject(name) !== true) { return false; }
+    } catch (_unknown) {
+      return null;
+    }
+    try {
+      var project = manager.getOriginalProjectByName(name, false);
+      if (project == null) { return false; }
+      return sequence ? project.getSequenceByName(sequence) != null : true;
+    } catch (_notThere) {
+      // getSequenceByName throws for a sequence the project does not have
+      return false;
+    }
+  };
+  function webServiceState() {
+    var loaded = null;
+    try { loaded = C8O.nocodeForms.projectLoaded(HTTP_LIBRARY, HTTP_CALL_SEQUENCE); } catch (_unknown) { loaded = null; }
+    return loaded === true ? { installed: true, state: WEB_SERVICE_STATES.installed } :
+      loaded === false ? { installed: false, state: WEB_SERVICE_STATES.missing } : { installed: null, state: WEB_SERVICE_STATES.unknown };
+  }
+  // Copies an object with key put after the key after (at the end when after is not there).
+  function withKeyAfter(object, after, key, value) {
+    var out = {};
+    var placed = false;
+    Object.keys(object).forEach(function (name) {
+      if (name === key) { return; }
+      out[name] = object[name];
+      if (name === after) { out[key] = value; placed = true; }
+    });
+    if (!placed) { out[key] = value; }
+    return out;
+  }
+  // The call of a web service in the sections of the C8Oforms of the server that do not name it (WEB_SERVICE_STEP), in the
+  // parts an agent asks (flowAuthoring.steps, backendActions.catalog), with whether this server has the library.
+  function withWebServiceStep(forms) {
+    var sections = forms.sections || {};
+    var state = null;
+    var stateNow = function () { return state || (state = webServiceState()); };
+    var flow = sections.flowAuthoring;
+    if (flow && typeof flow === "object" && !Array.isArray(flow) && JSON.stringify(flow).indexOf(HTTP_CALL_ACTION) < 0) {
+      var step = clone(WEB_SERVICE_STEP, {});
+      var now = stateNow();
+      step.installed = now.installed;
+      step.state = now.state;
+      flow = withKeyAfter(flow, "backendActions", "webService", step);
+      flow.webServiceExample = clone(WEB_SERVICE_EXAMPLE, {});
+      sections.flowAuthoring = flow;
+      addContractPartKey("flowAuthoring", "steps", "webService", "backendActions");
+      // the example in a part of its own, named in the index (the examples part has no room left)
+      if (Array.isArray(CONTRACT_PARTS.flowAuthoring)) { CONTRACT_PARTS.flowAuthoring = CONTRACT_PARTS.flowAuthoring.concat([["webService", ["webServiceExample"]]]); }
+    }
+    var backend = sections.backendActions;
+    var known = backend && typeof backend === "object" ? backend.knownNoCodeBackendActions : null;
+    if (known && typeof known === "object" && !Array.isArray(known) && JSON.stringify(backend).indexOf(HTTP_CALL_ACTION) < 0) {
+      var entry = clone(WEB_SERVICE_CATALOG, {});
+      entry.installed = stateNow().installed;
+      known.libraries = known.libraries && typeof known.libraries === "object" ? known.libraries : {};
+      known.libraries[HTTP_CALL_ACTION] = entry;
+      addContractPartKey("backendActions", "catalog", "knownNoCodeBackendActions.libraries");
+    }
+    Object.keys(WEB_SERVICE_PURPOSES).forEach(function (key) {
+      if (CONTRACT_SECTION_PURPOSES[key] && !/HTTP|web service/i.test(CONTRACT_SECTION_PURPOSES[key])) { CONTRACT_SECTION_PURPOSES[key] += WEB_SERVICE_PURPOSES[key]; }
+    });
+  }
+  // Names a key in a part of a section (CONTRACT_PARTS), after the key after (else last), when the section has that part.
+  function addContractPartKey(section, partName, key, after) {
+    var plan = CONTRACT_PARTS[section];
+    var part = Array.isArray(plan) ? plan.filter(function (item) { return item[0] === partName; })[0] : null;
+    if (!part || !Array.isArray(part[1]) || part[1].indexOf(key) >= 0) { return; }
+    var keys = part[1].slice(0);
+    var at = after ? keys.indexOf(after) : -1;
+    keys.splice(at >= 0 ? at + 1 : keys.length, 0, key);
+    part[1] = keys;
+  }
+
   C8O.nocodeForms.contract = function (options) {
     var opts = options || {};
     var forms = formsRun("contract", {}, opts);
@@ -2265,6 +2386,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     forms.unwrittenComponents = unwrittenComponents(forms, opts);
     forms.unwrittenSettings = unwrittenSettings(forms);
     useFormsSections(forms);
+    withWebServiceStep(forms);
     var types = forms.types;
     var authoring = authoringContract(forms);
     var quickReference = quickReferenceContract(forms);

@@ -1,6 +1,6 @@
-# Flow values
+# Flow values and web services
 
-Read it before a step, a condition or a text reads a step or a formula. Summary: `SKILL.md`, in this folder.
+Read it before a step, a condition or a text reads a step or a formula, or a flow calls a web service (an HTTP API). Summary: `SKILL.md`, in this folder.
 
 ---
 
@@ -17,6 +17,8 @@ No tool runs a flow: these are the rules the viewer was seen to follow. `nocode-
 - A list filtered on a field reads again after the field changes, later: a step run right after reads the rows of the value before (a wrong branch, a row saved twice). Put `{ type: "refresh_grid", targetGrid: "<list>", waitRows: true }` before the step that reads it. Run such a flow from a button or a change of the key, never a change of the list: a list empty before and after does not change.
 - `saveTo.values` saves a formula or a step: `{ formula: "total" }`, `{ formula: "item", path: "title" }`, `{ step: "lookup", path: "document.object.title" }` (path under the value, as in a text). A `{{ }}` in `{ value }` is saved as written, braces included, and a number column then refuses the row. No hidden field, no `set_value` before the save.
 - A `{{ }}` inside an HTML tag (`src`, `href`, `style`) is not read: the braces stay in the address. A formula of the `formulas` flow returns the whole tag, the address escaped, shown with `{{ actions.<formula> }}` (or `{{ actions.<formula>.<key> }}` for an object), again each time the step answers; the viewer drops `id` and `on...=` from it: `{ type: "business_logic", name: "cover", expression: "actions.lookup.value ? '<img alt=\"\" src=\"' + api.escape(actions.lookup.value.document.object.image) + '\">' : ''" }`, then `<p>{{ actions.cover }}</p>`.
+
+A flow calls a web service (an HTTP API, a URL answering JSON or text) with a `submit` whose action is `lib_HttpAction.forms_HttpCall` (« Appeler une API HTTP » in No Code Studio): the server calls it, no CORS limit. It needs the library `lib_HttpAction` on the server: `nocode-form-contract-get` `flowAuthoring.steps` says in `webService.state` whether this server has it. Never tell the user a form cannot call a web service; when the library is missing, say so and that an administrator installs it.
 
 Look in a table first, else call the service and keep the row (the list may stay hidden; after the save it is read again in the same flow, so the text shows the row in both cases):
 ```

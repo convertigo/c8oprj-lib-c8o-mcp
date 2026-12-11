@@ -17,7 +17,7 @@ Tool order: a new application over business records (a list of records with its 
 
 - Skill guidance version: `{{GUIDANCE_VERSION}}`.
 - During bootstrap, compare this value with `MCP guidance version` in `convertigo://capabilities`. If the MCP value differs or is missing, call `skill-install` (or rerun `_setupCodex`) before using no-code mutation tools.
-- If the caller supports MCP request metadata, send `params._meta.convertigoGuidanceVersion` (this skill guidance version) on the first guarded Convertigo `tools/call`; raw HTTP clients may use the `X-Convertigo-Guidance-Version` header. An `_meta.convertigoGuidanceWarning` mismatch requires setup refresh before no-code mutation. A missing-version warning is advisory when this skill version matches `convertigo://capabilities`: continue and let the managed host refresh its transport configuration.
+- If the caller supports MCP request metadata, send `params._meta.convertigoGuidanceVersion` (this skill guidance version) on the first guarded Convertigo `tools/call` (raw HTTP: the `X-Convertigo-Guidance-Version` header). An `_meta.convertigoGuidanceWarning` mismatch requires a setup refresh before no-code mutation; a missing-version warning is advisory when this version matches `convertigo://capabilities`.
 
 Bootstrap once per conversation and MCP endpoint, not per message: reuse the skill, capabilities and guides already in the context, and reopen none unless the endpoint or the guidance version changed or that context is gone.
 
@@ -36,8 +36,7 @@ No-code form reads, create, edit/update, and Baserow catalog operations require 
 
 ## Optional UI reveal mode
 
-- When the host context says Convertigo reveal mode is enabled, pass `reveal:true` only on the mutation tools that move No Code Studio while you work: `nocode-form-create`, `nocode-form-edit`, and `nocode-form-update`.
-- A `result.reveal.status` of `skipped`, `unsupported` or `intent` is a UI hint, not a failed mutation.
+When the host context says Convertigo reveal mode is enabled, pass `reveal:true` on `nocode-form-create`, `nocode-form-edit` and `nocode-form-update` only; a `result.reveal.status` of `skipped`, `unsupported` or `intent` is a UI hint, not a failed mutation.
 
 ## Hard Tool Boundary
 
@@ -139,7 +138,7 @@ A No Code token has no `log-view`: use the diagnostics of the allowed tools, els
 
 Forbidden Convertigo MCP tools include `log-view`, `databaseobject-*`, sequence, transaction, connector, page and shared component tools, `upsert-crud`, `crud-*`, `ngx-*`, `project-*`, `marketplace-import`, `mobile-builder-*` and `batch-call` around any of them; so are local shell, filesystem, npm, build or generated file edits of a Convertigo project.
 
-If the requested change cannot be completed with the allowed tools, stop and say exactly which no-code limitation blocks it. Offer the closest no-code-safe alternative if one exists. When `nocode-report-create` is listed, also file that limitation (see Feedback to Convertigo).
+If the requested change cannot be completed with the allowed tools (a flow does call web services: `flow-values.md`), stop and say exactly which no-code limitation blocks it. Offer the closest no-code-safe alternative if one exists. When `nocode-report-create` is listed, also file that limitation (see Feedback to Convertigo).
 
 ## Workflow
 
@@ -150,7 +149,7 @@ If the requested change cannot be completed with the allowed tools, stop and say
 
 > Drawer `generation-quality.md` — Generation quality: read it before generating an application or adding pages, buttons, flows or data views.
 
-> Drawer `flow-values.md` — Flow values: read it before a step, a condition or a text reads a step or a formula.
+> Drawer `flow-values.md` — Flow values and web services: read it before a step, a condition or a text reads a step or a formula, or a flow calls a web service (an HTTP API).
 
 > Drawer `readable-interface.md` — Readable interface pass: read it before laying out pages, buttons, lists, filters, conditions or flow triggers.
 

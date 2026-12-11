@@ -484,6 +484,68 @@ test('the call of an HTTP API is a submit step the tools write and read back, de
   assert.deepEqual(changed.changed.flows.updated.map(flow => [flow.id, flow.stepsUpdated.map(s => s.type)]), [['recherche', ['submit']]]);
 });
 
+// Asked to call a web service, an agent read backendActions.catalog of the contract (the e-mail and the no-code database
+// only), told the user that no form can call one and filed it as a missing capability (test-nocode, 11/12). The step is
+// named where the agent looks, with whether this server has lib_HttpAction, read at each call.
+test('the call of a web service is named where an agent looks, with whether this server has the library', () => {
+  const h = harness();
+  const size = answer => JSON.stringify(answer, null, 2).length;
+  const core = clone(h.client.contract({}));
+  // the flows line of the quick reference (also in the instructions of a managed agent) and the index of the sections
+  assert.match(core.quickReference.flows, /or actions \(backendActions; a web service \(an HTTP API\): submit with actions lib_HttpAction\.forms_HttpCall, when that library is installed \(flowAuthoring\.steps\.webService\)\)/);
+  assert.match(core.sectionIndex.flowAuthoring, /a web service call in \.steps \(\d+ KB, parts \.triggers \.steps \.overlays \.examples \.webService\)$/);
+  assert.match(core.sectionIndex.backendActions, /an HTTP API call \(\d+ KB, parts \.rules \.catalog/);
+  assert.ok(size(core) <= 12500, 'core ' + size(core));
+  // flowAuthoring.steps: the step, how its answer is read, and the truth of this server (this runtime cannot tell)
+  const steps = clone(h.client.contract({ sections: ['flowAuthoring.steps'] }));
+  const step = steps.sections['flowAuthoring.steps'].webService;
+  assert.deepEqual(Object.keys(steps.sections['flowAuthoring.steps']).slice(1, 3), ['backendActions', 'webService'], 'next to the actions of a submit');
+  assert.match(step.rule, /^A flow calls a web service \(an HTTP API, a URL that answers JSON or text\) with a submit step whose action is lib_HttpAction\.forms_HttpCall/);
+  assert.match(step.rule, /Never tell the user that a form cannot call a web service: when the library is missing, say that it is missing on this server\./);
+  assert.equal(step.installed, null);
+  assert.match(step.state, /^Whether lib_HttpAction is installed could not be read: No Code Studio lists « Appeler une API HTTP »/);
+  assert.ok(size(steps) <= 12000, 'the part keeps its margin: ' + size(steps));
+  // the catalog of the actions of a submit lists it too
+  const catalog = clone(h.client.contract({ sections: ['backendActions.catalog'] }));
+  const entry = catalog.sections['backendActions.catalog'].knownNoCodeBackendActions.libraries['lib_HttpAction.forms_HttpCall'];
+  assert.deepEqual(entry, { purpose: 'Call a web service (an HTTP API) from the server.', displayName: 'Call an HTTP API.', how: 'flowAuthoring.steps.webService', installed: null });
+  assert.ok(size(catalog) <= 12000, 'the part keeps its margin: ' + size(catalog));
+  // the example in its own part: a table read first, else the service called and its answer kept
+  const example = clone(h.client.contract({ sections: ['flowAuthoring.webService'] })).sections['flowAuthoring.webService'].webServiceExample;
+  assert.equal(example.flow.elements[1].then[0].actions['lib_HttpAction.forms_HttpCall'].vars.forms_http_url, step.step.actions['lib_HttpAction.forms_HttpCall'].vars.forms_http_url);
+  assert.deepEqual(example.flow.elements[1].then[1].saveTo.values.Title, { step: 'lookup', path: 'document.object.title' });
+  // generic: no application, book or service of a test
+  assert.doesNotMatch(JSON.stringify([step, entry, example, core.quickReference.flows]), /isbn|book|livre|openlibrary/i);
+});
+
+test('whether this server has lib_HttpAction is read at each call, and the step of the contract is saved as written', () => {
+  const h = harness();
+  const loaded = h.client.projectLoaded;
+  const asked = [];
+  h.client.projectLoaded = (name, sequence) => { asked.push(name + '.' + sequence); return true; };
+  const yes = clone(h.client.contract({ sections: ['flowAuthoring.steps'] })).sections['flowAuthoring.steps'].webService;
+  assert.deepEqual([yes.installed, yes.state], [true, 'lib_HttpAction is installed on this server: the step runs here.']);
+  h.client.projectLoaded = () => false;
+  const no = clone(h.client.contract({ sections: ['flowAuthoring.steps', 'backendActions.catalog'] }));
+  assert.equal(no.sections['flowAuthoring.steps'].webService.installed, false);
+  assert.match(no.sections['flowAuthoring.steps'].webService.state, /^lib_HttpAction is not installed on this server: the step cannot run here\. Tell the user that an administrator installs it/);
+  assert.deepEqual(asked, ['lib_HttpAction.forms_HttpCall']);
+  h.client.projectLoaded = loaded;
+  // the guidance version weighs the texts, never the state of the server
+  assert.equal(clone(h.client.contract({ sections: ['flowAuthoring.steps'] })).contractVersion, no.contractVersion);
+  // the step as the contract gives it is saved, its reference to a component written with its id
+  const step = clone(h.client.contract({ sections: ['flowAuthoring.steps'] })).sections['flowAuthoring.steps'].webService.step;
+  const page = { name: 'Recherche', navigationMode: 'custom', pages: [{ name: 'Accueil', fields: [
+    { type: 'text', name: 'key', label: 'Code' }, { type: 'button', name: 'find', label: 'Chercher', flow: 'find' }] }],
+    flows: [{ id: 'find', name: 'Chercher', elements: [step] }] };
+  const created = clone(h.client.create(page, h.auth));
+  assert.equal(created.saved, true, JSON.stringify(created.validation || created.error));
+  const saved = h.state.forms[created.id];
+  const key = saved.formulaire.find(f => f.name === 'key');
+  assert.equal(saved.flows.find(flow => flow.id === 'find').elements[0].actions['lib_HttpAction.forms_HttpCall'].vars.forms_http_url.str,
+    'https://api.example.com/items?key=$$START' + key.id + '{"c8otype":"path","c8opath":""}END' + key.id + '$$');
+});
+
 // ---- 6. a column that leaves a save by name --------------------------------------------------------------------------
 
 // An entry page saved by forms_AddRow: the inputs named like the columns of the table (Reference is one, Notes is not).
