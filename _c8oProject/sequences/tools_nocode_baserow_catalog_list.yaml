@@ -10,6 +10,7 @@ responseTimeout: 300
       token: token,
       includeColumns: typeof includeColumns === "undefined" ? false : includeColumns,
       workspaceId: typeof workspaceId === "undefined" ? null : workspaceId,
+      workspaceName: typeof workspaceName === "undefined" ? "" : workspaceName,
       databaseId: typeof databaseId === "undefined" ? null : databaseId,
       tableId: typeof tableId === "undefined" ? null : tableId,
       databaseName: typeof databaseName === "undefined" ? "" : databaseName,
@@ -38,6 +39,9 @@ responseTimeout: 300
 ↓workspaceId [variables.RequestableVariable-1780124961591]: 
   comment: Optional Baserow workspace id filter.
   description: Optional Baserow workspace id filter.
+↓workspaceName [variables.RequestableVariable-1797100000001]: 
+  comment: Optional Baserow workspace name filter (case and accents ignored), its bases and tables, the workspace listed even without a base. A name that matches none answers the closest names.
+  description: Optional Baserow workspace name filter (case and accents ignored), its bases and tables, the workspace listed even without a base. A name that matches none answers the closest names.
 ↓databaseId [variables.RequestableVariable-1780124961593]: 
   comment: Optional Baserow database/application id filter.
   description: Optional Baserow database/application id filter.
@@ -51,5 +55,5 @@ responseTimeout: 300
   comment: Optional Baserow table name filter (case and accents ignored), when its id is not known.
   description: Optional Baserow table name filter (case and accents ignored), when its id is not known.
 ↓view [variables.RequestableVariable-1792690000001]: 
-  comment: compact (default of MCP calls) gives the agent view; empty or full keeps every raw Baserow property (the Assistant's table picker).
-  description: compact (default of MCP calls) gives the agent view; empty or full keeps every raw Baserow property (the Assistant's table picker).
+  comment: compact (default of MCP calls) gives the agent view; names the workspaces and their bases only, in one page; empty or full keeps every raw Baserow property (the Assistant's table picker).
+  description: compact (default of MCP calls) gives the agent view; names the workspaces and their bases only, in one page; empty or full keeps every raw Baserow property (the Assistant's table picker).

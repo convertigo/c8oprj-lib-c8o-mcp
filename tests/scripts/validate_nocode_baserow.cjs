@@ -89,6 +89,16 @@ function fakeBaserow(options = {}) {
         state.deletedFields = (state.deletedFields || []).concat([Number(params.field_id)]);
         return { document: {} };
       }
+      // the workspaces of the user's account, those without a base included
+      case '_api_workspaces__GET': {
+        assert.equal(params.__header_Authorization, 'JWT user-token', 'the workspaces are read with the user\'s account');
+        return { document: { array: state.workspaces.map(w => ({ id: w.id, name: w.name, users: [{ email: 'someone@example.invalid' }] })) } };
+      }
+      case '_api_workspaces__POST': {
+        const workspace = { id: state.nextId++, name: params.name };
+        state.workspaces.push(workspace);
+        return { document: { object: workspace } };
+      }
       case '_api_applications_workspace__workspace_id___POST': {
         const base = { id: state.nextId++, name: JSON.parse(params.__body).name, workspaceId: Number(params.workspace_id) };
         state.bases.push(base);
@@ -1020,4 +1030,75 @@ test('schema-apply saves again a formula given as it is while Baserow shows it i
   assert.deepEqual(done.recalculated.filter(r => !r.inError).map(r => r.field), ['Post category', 'Post category (lookup)', 'Talent']);
   // without an error, the same formula changes nothing
   assert.ok(!plain(load(fake.transport).C8O.nocodeBaserow.schemaApply({ token: 't', mode: 'plan', schema: { baseId: 20, tables: [{ name: 'Floors', fields: [{ name: 'Category', type: 'formula', formula: "join(lookup('Shop', 'Category (text)'), '')" }] }] } })).actions.some(a => a.type === 'update_field'));
+});
+
+// Usage feedback 11/12: the workspace a user named was not found in 39 workspaces answered in 4 pages (82,000
+// characters), the catalog filtered by base or table only; the agent created a workspace and a base of that name, maybe
+// a second one beside an empty workspace, which the catalog does not list (it reads workspaces through their bases).
+test('the catalog lists the empty workspaces of the user, and a workspace found by its name, case and accents ignored', () => {
+  const fake = fakeBaserow();
+  fake.state.workspaces.push({ id: 11, name: 'Équipe Été' });
+  const C8O = load(fake.transport).C8O;
+  const all = C8O.nocodeBaserow.catalogList({ token: 't', view: 'compact' });
+  assert.deepEqual(plain(all.workspaces).map(w => [w.id, w.name, w.bases.length]), [[10, 'Team', 1], [11, 'Équipe Été', 0]]);
+  assert.doesNotMatch(JSON.stringify(all), /someone@example/);
+  const named = C8O.nocodeBaserow.catalogList({ token: 't', workspaceName: ' equipe ete ', view: 'compact' });
+  assert.deepEqual(plain(named.workspaces), [{ id: 11, name: 'Équipe Été', bases: [] }]);
+  assert.equal(named.closestWorkspaces, undefined);
+  const team = C8O.nocodeBaserow.catalogList({ token: 't', workspaceName: 'TEAM', view: 'compact' });
+  assert.deepEqual(plain(team.workspaces), [{ id: 10, name: 'Team', bases: [{ id: 20, name: 'Sales', tables: [{ id: 30, name: 'Deals' }] }] }]);
+  // the full view, the Assistant's table picker, is unchanged
+  const full = C8O.nocodeBaserow.catalogList({ token: 't' });
+  assert.deepEqual(plain(full.workspaces).map(w => w.id), [10]);
+});
+
+test('a workspace name that matches none answers the closest names and asks to ask the user', () => {
+  const fake = fakeBaserow();
+  fake.state.workspaces.push({ id: 11, name: 'Atelier Robotique' }, { id: 12, name: 'Comptabilité 2026' }, { id: 13, name: 'Robotics lab' });
+  const C8O = load(fake.transport).C8O;
+  const answer = plain(C8O.nocodeBaserow.catalogList({ token: 't', workspaceName: 'atelier robotiques', view: 'names' }));
+  assert.equal(answer.status, 'ok');
+  assert.deepEqual(answer.workspaces, []);
+  assert.deepEqual(answer.closestWorkspaces, [{ id: 11, name: 'Atelier Robotique' }]);
+  assert.match(answer.notes.join(' '), /No workspace of the user is named atelier robotiques \(case and accents ignored\); the closest: Atelier Robotique\. Ask the user which workspace they mean before anything else: never create a workspace of that name without their answer\./);
+  const none = plain(C8O.nocodeBaserow.catalogList({ token: 't', workspaceName: 'Zzz', view: 'compact' }));
+  assert.deepEqual(none.closestWorkspaces, []);
+  assert.match(none.notes.join(' '), /none is close/);
+});
+
+test('the names view answers 39 workspaces in one page, with their bases and their number of tables', () => {
+  const fake = fakeBaserow();
+  for (let w = 0; w < 39; w++) {
+    fake.state.workspaces.push({ id: 100 + w, name: 'Espace de travail partagé numéro ' + w });
+    for (let b = 0; b < 2; b++) {
+      const base = { id: 1000 + w * 10 + b, name: 'Base de données de suivi ' + w + '.' + b, workspaceId: 100 + w };
+      fake.state.bases.push(base);
+      for (let t = 0; t < 8; t++) fake.state.tables.push({ id: 10000 + w * 100 + b * 10 + t, name: 'Table des enregistrements ' + t, baseId: base.id });
+    }
+  }
+  fake.state.workspaces.push({ id: 999, name: 'Vide' });
+  const C8O = load(fake.transport).C8O;
+  const compact = C8O.nocodeBaserow.catalogList({ token: 't', view: 'compact' });
+  const names = plain(C8O.nocodeBaserow.catalogList({ token: 't', view: 'names' }));
+  assert.ok(JSON.stringify(compact, null, 2).length > 50000, 'the compact view of such an account takes several pages');
+  assert.ok(JSON.stringify(names, null, 2).length < 14000, 'one page: ' + JSON.stringify(names, null, 2).length);
+  assert.equal(names.view, 'names');
+  assert.equal(names.workspaces.length, 41);
+  assert.deepEqual(names.workspaces[1], { id: 100, name: 'Espace de travail partagé numéro 0', bases: ['Base de données de suivi 0.0 (1000, 8 tables)', 'Base de données de suivi 0.1 (1001, 8 tables)'] });
+  assert.deepEqual(names.workspaces[40], { id: 999, name: 'Vide', bases: [] });
+  // more bases than one page holds: counted, not named
+  for (let b = 0; b < 400; b++) fake.state.bases.push({ id: 50000 + b, name: 'Une base de plus au nom assez long ' + b, workspaceId: 100 });
+  const counted = plain(C8O.nocodeBaserow.catalogList({ token: 't', view: 'names' }));
+  assert.ok(JSON.stringify(counted, null, 2).length < 14000, 'one page: ' + JSON.stringify(counted, null, 2).length);
+  assert.equal(counted.workspaces[1].baseCount, 402);
+  assert.match(counted.notes.join(' '), /call again with workspaceId or workspaceName/);
+});
+
+test('the catalog tool passes workspaceName to the catalog, and nocode-app-create keeps its default workspace among those holding bases', () => {
+  const fake = fakeBaserow();
+  fake.state.workspaces.push({ id: 11, name: 'Équipe' });
+  const answer = runSequenceStep('tools_nocode_baserow_catalog_list.yaml', { workspaceName: 'equipe', view: 'compact' }, fake.transport);
+  assert.deepEqual(answer.workspaces, [{ id: 11, name: 'Équipe', bases: [] }]);
+  const app = fs.readFileSync(path.join(root, 'js/nocode_app.js'), 'utf8');
+  assert.equal(app.match(/catalogList\(\{ token: opts\.token, view: "compact", emptyWorkspaces: false \}\)/g).length, 2);
 });

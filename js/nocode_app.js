@@ -1440,7 +1440,7 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
       throw e;
     }
     var apply = app.mode === "apply";
-    var listed = C8O.nocodeBaserow.catalogList({ token: opts.token, view: "compact" });
+    var listed = C8O.nocodeBaserow.catalogList({ token: opts.token, view: "compact", emptyWorkspaces: false });
     if (!listed || listed.status !== "ok") {
       return { status: listed && listed.status === "auth_required" ? "auth_required" : "error", saved: false, authentication: listed && listed.authentication, error: listed && listed.error };
     }
@@ -1508,7 +1508,7 @@ if (typeof C8O.nocodeAppDesign === "undefined" && typeof include === "function")
           return result;
         }
         if (apply) {
-          listed = C8O.nocodeBaserow.catalogList({ token: opts.token, view: "compact" });
+          listed = C8O.nocodeBaserow.catalogList({ token: opts.token, view: "compact", emptyWorkspaces: false });
           catalog = flattenCatalog(listed.workspaces);
           ensureArray(applied.created && applied.created.bases).forEach(function (base) { result.baserow.base = { id: base.id, name: base.name, created: true }; });
           if (result.baserow.base.id == null) {
