@@ -24,7 +24,10 @@ C8O.nocodeToolPolicy = {
       "tools_nocode_workflow_list", "tools_nocode_workflow_get", "tools_nocode_workflow_create",
       "tools_nocode_workflow_update", "tools_nocode_workflow_form_create", "tools_nocode_workflow_publish",
       // Listed only when the user agreed to send Tigo's feedback (mcp_tools_list).
-      "tools_nocode_report_create"
+      "tools_nocode_report_create",
+      // Tigo as a project manager (js/nocode_pm_tools.js): listed to a Tigo conversation only (mcp_tools_list), refused at
+      // the call when its panel did not declare the mode
+      "tools_nocode_requests_update", "tools_nocode_decision_ask", "tools_nocode_validation_ask", "tools_nocode_publish_ask"
     ].indexOf(String(sequence)) !== -1;
   }
 };

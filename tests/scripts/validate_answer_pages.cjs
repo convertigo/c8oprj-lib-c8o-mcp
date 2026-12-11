@@ -486,7 +486,9 @@ test('answer-page is a read tool every agent may call, No Code ones included', (
 });
 
 function schemaOverrides() {
-  const ctx = { C8O: {}, include() {}, Packages: {}, java: {} };
+  // include loads the bounds of the card tools (js/nocode_pm_tools.js), as the engine does; the CRUD part is run below
+  const ctx = { C8O: {}, Packages: {}, java: {} };
+  ctx.include = file => { if (file === 'js/nocode_pm_tools.js') vm.runInContext(read(file), ctx); };
   vm.createContext(ctx);
   vm.runInContext(read('js/schema_overrides_crud.js'), ctx);
   vm.runInContext(read('js/schema_overrides.js'), ctx);

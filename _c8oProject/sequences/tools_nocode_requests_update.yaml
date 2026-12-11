@@ -1,0 +1,43 @@
+accessibility: Private
+comment: |
+  Keep the list of the requests of the open application
+  Adds or updates 1 to 4 requests of the user for the open No Code application (what they ask, in their words): {id (none for a new one), title, status not_started, in_progress, done or dropped, page, note, after (the id of a request it waits for), attachment (the name of the attached file it comes from)}. The Tigo panel shows them in its list of requests and keeps them for the user; the answer gives the id of each new request. To decide and to validate come from the cards (nocode-decision-ask, nocode-validation-ask), never from here. Writes nothing in the application.
+responseTimeout: 120
+↓Run [steps.SimpleStep-1830300000001]: 
+  expression: |
+    'include("js/nocode_forms.js");
+    include("js/nocode_publish.js");
+    include("js/reporting.js");
+    include("js/nocode_pm_tools.js");
+    try {
+      result = C8O.nocodePmTools.run("tools_nocode_requests_update", { requests: requests }, { project: project, token: C8O.nocodeForms.callerToken({ token: token }), conversationId: conversationId });
+    } catch (e) {
+      result = { status: "error", error: { code: "requests_update_failed", message: "The call failed: " + (e && e.message ? e.message : e) } };
+    }'
+↓result [steps.JsonToXmlStep-1830300000002]: 
+  jsonObject: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: JS
+        - →→: result
+  key: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: PLAIN
+        - →→: result
+↓project [variables.RequestableVariable-1830300000003]: 
+  comment: 'C8Oforms project name. Defaults to C8Oforms.'
+  description: 'C8Oforms project name. Defaults to C8Oforms.'
+  value: C8Oforms
+↓requests [variables.RequestableVariable-1830300000004]: 
+  comment: '1 to 4 requests {id?, title, status, page?, note?, after?, attachment?}.'
+  description: '1 to 4 requests {id?, title, status, page?, note?, after?, attachment?}.'
+↓token [variables.RequestableVariable-1830300000005]: 
+  comment: 'No Code Studio bearer token. Leave empty in the integrated assistant: the MCP bearer authentication supplies it.'
+  description: 'No Code Studio bearer token. Leave empty in the integrated assistant: the MCP bearer authentication supplies it.'
+↓conversationId [variables.RequestableVariable-1830300000006]: 
+  comment: 'Set by the MCP router from the X-Convertigo-Conversation-Id header of the managed agent hosts.'
+  description: 'Set by the MCP router from the X-Convertigo-Conversation-Id header of the managed agent hosts.'
+  value: ''

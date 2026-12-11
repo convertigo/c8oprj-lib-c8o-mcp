@@ -28,6 +28,7 @@ comment: Handles MCP tools/list calls
     include("js/gateway_tool_policy.js");
     include("js/user_key_server_policy.js");
     include("js/next_steps.js");
+    include("js/nocode_pm_tools.js");
     var Engine = Packages.com.twinsoft.convertigo.engine.Engine;
     var feedbackMode = String(C8O.reporting.resolveMode());
     var mcpAuthKind = typeof authKind === "undefined" || authKind === null ? "" : String(authKind);
@@ -108,6 +109,12 @@ comment: Handles MCP tools/list calls
             }
             // The agent's offers under its answer: only a Tigo conversation has a panel to show them (js/next_steps.js).
             if (seqName == "tools_next_steps" && !C8O.nextSteps.listed(context.httpServletRequest)) {
+              continue;
+            }
+            // Tigo as a project manager: the cards of the panel of a No Code conversation (js/nocode_pm_tools.js). Listed
+            // like next-steps, whatever the panel declared: a Vibe session taken from the reserve lists its tools before the
+            // first message; a call is refused when the panel did not declare the mode (panel_unsupported).
+            if (C8O.nocodePmTools.TOOLS[seqName] && (mcpAuthKind !== "nocode" || !C8O.nextSteps.listed(context.httpServletRequest))) {
               continue;
             }
             // The edit profile of the conversation (js/edit_profile.js): yaml lists no tool that changes a project.

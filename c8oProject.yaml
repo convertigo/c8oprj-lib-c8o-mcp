@@ -79,6 +79,7 @@
   ↓tools_nocode_baserow_rows_list [sequences.GenericSequence]: 🗏 sequences/tools_nocode_baserow_rows_list.yaml
   ↓tools_nocode_baserow_schema_apply [sequences.GenericSequence]: 🗏 sequences/tools_nocode_baserow_schema_apply.yaml
   ↓tools_nocode_baserow_schema_get [sequences.GenericSequence]: 🗏 sequences/tools_nocode_baserow_schema_get.yaml
+  ↓tools_nocode_decision_ask [sequences.GenericSequence]: 🗏 sequences/tools_nocode_decision_ask.yaml
   ↓tools_nocode_form_compile [sequences.GenericSequence]: 🗏 sequences/tools_nocode_form_compile.yaml
   ↓tools_nocode_form_contract_get [sequences.GenericSequence]: 🗏 sequences/tools_nocode_form_contract_get.yaml
   ↓tools_nocode_form_create [sequences.GenericSequence]: 🗏 sequences/tools_nocode_form_create.yaml
@@ -94,7 +95,10 @@
   ↓tools_nocode_group_create [sequences.GenericSequence]: 🗏 sequences/tools_nocode_group_create.yaml
   ↓tools_nocode_group_list [sequences.GenericSequence]: 🗏 sequences/tools_nocode_group_list.yaml
   ↓tools_nocode_group_member_add [sequences.GenericSequence]: 🗏 sequences/tools_nocode_group_member_add.yaml
+  ↓tools_nocode_publish_ask [sequences.GenericSequence]: 🗏 sequences/tools_nocode_publish_ask.yaml
   ↓tools_nocode_report_create [sequences.GenericSequence]: 🗏 sequences/tools_nocode_report_create.yaml
+  ↓tools_nocode_requests_update [sequences.GenericSequence]: 🗏 sequences/tools_nocode_requests_update.yaml
+  ↓tools_nocode_validation_ask [sequences.GenericSequence]: 🗏 sequences/tools_nocode_validation_ask.yaml
   ↓tools_nocode_workflow_create [sequences.GenericSequence]: 🗏 sequences/tools_nocode_workflow_create.yaml
   ↓tools_nocode_workflow_form_create [sequences.GenericSequence]: 🗏 sequences/tools_nocode_workflow_form_create.yaml
   ↓tools_nocode_workflow_get [sequences.GenericSequence]: 🗏 sequences/tools_nocode_workflow_get.yaml

@@ -99,7 +99,20 @@ const DRAWER_BUDGET = 12000;
 // Then the first read of a form larger than one answer: its outline (workflow-existing.md) (11/12).
 // Then the optional filter of a list (11/12): a condition on a field of a search bar takes ifEmpty "ignore" where the
 // contract knows it, an equality written without it reads no row while the field is empty (readable-interface.md).
-const SKILL_TEXT_SHA256 = '749088633a03fe6a5794ce0450302a446abae9fd8d1a0ce389b32ef445c4819f';
+// Then the project mode of No Code (10/12, stage 1): the four project tools in the allowed list, the Project mode section
+// (requests, one decision at a time, validation of what is seen, publication on the go; asked in the text without the
+// tools) and its drawer project-mode.md.
+// Its Project mode section then left the rules of the mode to the drawer, keeping in SKILL.md only that a card ends the
+// turn and what to do without the cards (the installed SKILL.md back to 14,299 characters).
+// Then the lock of the go (11/12, the user's decision): one sentence of Project mode says to publish only after the
+// user's go click, and project-mode.md what go_required means and that a refusal with card already shows the new go
+// (installed SKILL.md 14,376 characters).
+// Then the real-model trial of 11/12, where no model entered the mode: project-mode.md is read before the first tool
+// call when the turn context has the line `Project mode: on` (written by the Tigo panel at each turn of the mode), to
+// note the requests before building; a question to the user is a decision card, never a question tool of the harness.
+// Then the second real-model trial of 11/12, where both models took a typed "publie" for the go: a message asking to
+// publish while the go card is open is not the go; the agent says the card waits for the click (project-mode.md).
+const SKILL_TEXT_SHA256 = 'f99bcb820c2bd9ea82daf8cd05ee545f132f0a997af032852e87d0e762f54b28';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);
