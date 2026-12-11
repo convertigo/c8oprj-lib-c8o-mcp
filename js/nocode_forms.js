@@ -902,9 +902,8 @@ C8O.nocodeForms = C8O.nocodeForms || {};
           warnings.push({
             code: "placeholder_saved_as_text",
             message: "Flow " + flowLabel(flow) + ": the save " + trimmed(element.name) + " writes {{ }} into " + columns.join(", ") + " as text, braces included " +
-              "(a number or date column refuses the row and stops the flow). Name the formula or the step by its reference instead: " +
-              "{ value: \"$$START<formula>{\\\"c8otype\\\":\\\"path\\\",\\\"c8opath\\\":\\\"\\\"}END<formula>$$\" }, or for a step c8opath " +
-              "\"value.document.object.<key>\" (the tools write the id); " + FLOW_VALUE_RECIPES + ".",
+              "(a number or date column refuses the row and stops the flow). Save the formula or the step itself: { formula: \"<name>\" }, " +
+              "{ formula: \"<name>\", path: \"<key>\" } or { step: \"<name>\", path: \"document.object.<key>\" }; " + FLOW_VALUE_RECIPES + ".",
             path: "/flows/" + f + "/elements/" + e
           });
         });

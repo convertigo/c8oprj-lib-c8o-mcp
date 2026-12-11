@@ -16,25 +16,30 @@ const { readSkillFile, drawerLines } = require('../helpers/nocode_skill.cjs');
 test('the recipes of flow values are a drawer the agent reads before writing a flow that reads a step or a formula', () => {
   const drawer = drawerLines().find(p => p.file === 'flow-values.md');
   assert.ok(drawer, 'SKILL.md names flow-values.md');
-  assert.match(drawer.when, /a step, a condition or a text that reads a step or a formula, an image whose address is computed, or a save of a computed value/);
+  assert.match(drawer.when, /read it before a step, a condition or a text reads a step or a formula/);
   const text = readSkillFile('flow-values.md');
   // (b) a step read in a formula and in a condition
   assert.match(text, /`actions\.<step>` is the entry of the step, `\{ name, type, value \}`: read `actions\.<step>\.value`/);
   assert.match(text, /In a `\{\{ \}\}` text, `actions\.<step>` is already the value: `\{\{ actions\.lookup\.document\.object\.title \}\}`/);
   assert.match(text, /Each run of a flow first empties the values of its own steps, and a step is computed once, when the flow reaches it/);
+  assert.match(text, /An `if_else` `\{ expression \}` takes « then » only when it gives `true` \(or 1\): a text, an object or `"true"` takes « else »/);
   assert.match(text, /or in a formula of the `formulas` flow: that one, and every text showing it, is computed again each time the step answers/);
   assert.match(text, /tests its selected row, not its rows/);
-  assert.match(text, /\{ expression: "api\.rows\('<list>'\)\.length == 0" \}/);
+  assert.match(text, /Whether a list read rows: `api\.rows\('<list>'\)\.length == 0`/);
+  assert.match(text, /Put `\{ type: "refresh_grid", targetGrid: "<list>", waitRows: true \}` before the step that reads it/);
   // (a) an image whose address comes from an action
   assert.match(text, /A `\{\{ \}\}` inside an HTML tag \(`src`, `href`, `style`\) is not read/);
   assert.match(text, /api\.escape\(actions\.lookup\.value\.document\.object\.image\)/);
   // a computed value saved without hidden fields
   assert.match(text, /A `\{\{ \}\}` in `\{ value \}` is saved as written, braces included/);
-  assert.match(text, /c8opath\\"\:\\"value\.document\.object\.title\\"/);
+  assert.match(text, /`saveTo\.values` saves a formula or a step: `\{ formula: "total" \}`, `\{ formula: "item", path: "title" \}`, `\{ step: "lookup", path: "document\.object\.title" \}`/);
   // (c) look in a table first, else call the service and keep the row
-  assert.match(text, /The flow refreshes it first/);
-  assert.match(text, /\[\{ type: "refresh_grid", targetGrid: "known" \}/);
-  assert.match(text, /After the save the list is read again in the same flow/);
+  // one complete reduced example, copiable, of about fifteen lines
+  const example = text.slice(text.indexOf('```\n') + 4, text.lastIndexOf('```'));
+  assert.ok(example.split('\n').filter(Boolean).length <= 16, example);
+  assert.match(example, /\{ type: "refresh_grid", targetGrid: "known", waitRows: true \}/);
+  assert.match(example, /Title: \{ step: "lookup", path: "document\.object\.title" \}/);
+  assert.match(text, /after the save it is read again in the same flow, so the text shows the row in both cases/);
   // generic: no name of an application, and no tool-call markup pasted by mistake
   assert.doesNotMatch(text, /<\/?(invoke|parameter|function_calls|antml)/);
   assert.ok(text.length < 6000, 'flow-values.md stays short: ' + text.length);
@@ -47,9 +52,9 @@ test('an "already exists" check is no longer told to use is_empty on a grid, whi
 });
 
 test('the final answer tells a flow saved and valid from a flow run and seen working, and a trial in the application is announced and removed', () => {
-  const summary = readSkillFile('SKILL.md');
-  const speaking = summary.slice(summary.indexOf('## Speaking to the user\n'), summary.indexOf('## Next steps'));
-  assert.match(speaking, /^No tool runs a flow: a save and a clean validation prove a flow written, not working\. Call it tried only when you ran it and saw it work \(a capture, rows read back\); otherwise tell the user it is saved but untried, and what to do and see to try it\. A trial in their application \(a row, a step, a component\) is announced first and removed after\.$/m);
+  // in the drawer read before writing a flow: the core of the skill has no room left (15,000 characters)
+  assert.match(readSkillFile('flow-values.md'), /^A flow saved with a clean validation is written, not tried\. Call it tried only when you ran it and saw it work \(a capture, rows read back\); otherwise tell the user it is saved but untried, and what to do and see to try it\. A trial in their application \(a row, a step, a component\) is announced first and removed after\.$/m);
+  assert.doesNotMatch(readSkillFile('SKILL.md'), /No tool runs a flow/);
 });
 
 // ---- the warnings of validation (js/nocode_forms.js flowValueWarnings), on native forms shaped as the tools save them
@@ -135,7 +140,7 @@ test('a save of { value: "{{ }}" } is warned: it is written with its braces; a r
   const found = plain(F.flowValueWarnings(app({ flows: [['s', [call('lookup'), save('keep', [['Key', ref('1234')], ['Title', '{{ actions.lookup.document.object.title }}'], ['N', '{{ actions.n }}']])]]] })));
   assert.deepEqual(found.map(w => w.code), ['placeholder_saved_as_text']);
   assert.match(found[0].message, /the save keep writes \{\{ \}\} into Title, N as text, braces included/);
-  assert.match(found[0].message, /c8opath \\"value\.document\.object\.<key>\\"|c8opath "value\.document\.object\.<key>"/);
+  assert.match(found[0].message, /Save the formula or the step itself: \{ formula: "<name>" \}, \{ formula: "<name>", path: "<key>" \} or \{ step: "<name>", path: "document\.object\.<key>" \}/);
   assert.deepEqual(codes(app({ flows: [['s', [call('lookup'), save('keep', [['Title', ref('lookup', 'value.document.object.title')]])]]] })), []);
 });
 

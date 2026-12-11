@@ -101,7 +101,9 @@ const DRAWER_BUDGET = 12000;
 // relies on is_empty on a grid, which tests its selected row (generation-quality.md) (11/12).
 // Then a flow told saved and valid, never tried, unless it ran and was seen working, and a trial in the user's application
 // announced and removed (SKILL.md Speaking to the user) (11/12).
-const SKILL_TEXT_SHA256 = '58980795f2f8ff339ff88ad8c7ba8415458ffc426d73670962a41b03472f3909';
+// Then that rule moved to flow-values.md with the measured truth of a condition, refresh_grid waitRows, the saveTo { formula }
+// and { step } shapes and one complete example; the bootstrap paragraph said in fewer words (the core stays at its size) (11/12).
+const SKILL_TEXT_SHA256 = '23d7c68134150d053c65afe52dc8fe004a23f9095c18b2c8cd3242ae1008ff9f';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);
