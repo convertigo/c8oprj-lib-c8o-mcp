@@ -97,7 +97,8 @@ const DRAWER_BUDGET = 12000;
 // report (checks.md) (11/12).
 // Then how a flow calls a server (generation-quality.md) (11/12).
 // Then the first read of a form larger than one answer: its outline (workflow-existing.md) (11/12).
-const SKILL_TEXT_SHA256 = 'be39d982ec11ae6272b35b406211f60c86b1ec4a87f97cb2a5b751f713bd6ab6';
+// Then update_flow, which completes a flow the form has (readable-interface.md) (11/12).
+const SKILL_TEXT_SHA256 = '7bbc54190b65368b75c85c266358d1524cdc175de3d843423f111f24fdc772ef';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

@@ -11,6 +11,7 @@ comment: |
   - remove_field: {action:"remove_field", fieldName:"child_name"}
   - move_field: {action:"move_field", fieldName:"status", pageName:"Details", index:0}
   - add_flow_element: {action:"add_flow_element", flowId:"flow_save", element:{type:"toast", message:"Saved"}}
+  - update_flow, to complete a flow the form has (never add_flow with its id): {action:"update_flow", flowId:"flow_open", patch:{triggers:[{on:"page_enter", page:"Details"}], elements:[{type:"toast", message:"Loaded"}]}}
   Pass operations as an array for multiple edits, or as one operation object for a single edit. Requires a No Code Studio bearer token.'
 responseTimeout: 300
 ↓Run [steps.SimpleStep-1780100000601]: 

@@ -739,6 +739,17 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   // Seen on an 8.5 engine with lib_HttpAction 1.0.0 against a local API (11/12): a JSON object, a JSON array, a text, a 404
   // with a JSON body, a 500 with a text, a closed port.
   var HTTP_CALL_RESULT = "actions.<step name>.value.document holds the answer: a JSON object under object (a JSON array under array), read as value.document.object.<key>; an answer that is not JSON as its text under HttpInfo.puredata, without object; the status under HttpInfo.status.attr.code, a text (\"200\", \"404\"). An HTTP error status (404, 500) does not stop the flow, and its JSON body comes under object like any other: test HttpInfo.status.attr.code before using the answer. A server that cannot be reached stops the flow with a message of the viewer.";
+  // update_flow completes or changes a flow that exists: the operation of every C8Oforms that has flows, which its
+  // lists of operations (editOperations, the edit line of the quick reference) did not name until one of them does. An
+  // agent that did not know it removed the flow a user had made and added its own (usage feedback 11/12).
+  var UPDATE_FLOW_OPERATION = {
+    action: "update_flow", requiredOneOf: ["flowId", "flowName"], required: ["patch"],
+    note: "Completes a flow the form has, one the user made in No Code Studio included: never add_flow with its id (duplicate_flow_id), never remove it to add another one. patch merges name, triggers (the whole list, as flowAuthoring.triggers) and elements (the whole list: reduced steps on a flow without steps, else add_flow_element, update_flow_element, remove_flow_element).",
+    example: { action: "update_flow", flowId: "flow_1797000000000", patch: { triggers: [{ on: "page_enter", page: "Details" }], elements: [{ type: "toast", message: "Loaded", color: "success" }] } }
+  };
+  function listsUpdateFlow(operations) {
+    return ensureArray(operations).some(function (operation) { return operation && operation.action === "update_flow"; });
+  }
   function guidanceSections(forms) {
     // what the served contract of C8Oforms offers: the text styles of the theme and the warnings of the styles written by
     // hand (contract v99, C8Oforms 2.4), the styles of the product (v95), the header a page draws (v94)
@@ -902,8 +913,8 @@ C8O.nocodeForms = C8O.nocodeForms || {};
         commonOperations: [
           { action: "finalize_baserow_bindings", note: "Only operation in the call. Resume an already saved creation by returned id; do not manually patch identity fields or recreate the form." },
           { action: "update_field", note: "A part of a long defaultFrom expression: defaultFromEdit, each find once in the declared expression; the tools compile the result. Refused when No Code Studio changed the expression that runs: send defaultFrom whole. A part of the card template of a card list: galleryTemplateEdit; of the HTML of a description: htmlEdit; when the operations of this C8Oforms below list them.", example: { action: "update_field", fieldName: "total", patch: { defaultFromEdit: [{ find: "* 1.2", replace: "* 1.055" }] } } }
-          // the operations of the C8Oforms of the server follow (forms.editOperations)
-        ].concat(ensureArray(forms.editOperations)),
+          // the operations of the C8Oforms of the server follow (forms.editOperations), update_flow first while it lists none
+        ].concat(listsUpdateFlow(forms && forms.editOperations) ? [] : [UPDATE_FLOW_OPERATION]).concat(ensureArray(forms && forms.editOperations)),
         notes: [
           "Use fieldObject with the same reduced component shape accepted by nocode-form-compile.",
           "Use patch for updates; component settings usually live under config.",
@@ -923,6 +934,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       ]
     };
   }
+  C8O.nocodeForms.guidanceSections = guidanceSections;
   // What the core of the contract says about the tools themselves; the C8Oforms of the server adds what describes the
   // reduced JSON (forms.quickReference).
   function quickReferenceContract(forms) {
@@ -930,10 +942,15 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     var out = {};
     out.use = "Write reduced JSON: nocode-form-create, -edit and -compile compile it to C8Oforms JSON, validate it and save it. This core covers usual forms and applications; sectionIndex names the section to ask for details.";
     Object.keys(described).forEach(function (key) { out[key] = described[key]; });
+    // the edit line of a C8Oforms that names add_flow and not update_flow (UPDATE_FLOW_OPERATION)
+    if (typeof out.edit === "string" && !/\bupdate_flow\b(?!_)/.test(out.edit) && /\badd_flow,/.test(out.edit)) {
+      out.edit = out.edit.replace(/\badd_flow,/, "add_flow, update_flow (completes a flow the form has),");
+    }
     out.answers = "From run_typescript a tool resolves to its answer itself: r.status, r.id, r.rev (no r.result), r.form after a create, r.changed after an edit (what it added, moved, updated and removed, with ids); a refused call has saved:false with validation.issues or error. A saved form: form.formulaire (components: type, name, config.label, config.page; choice options in children), form.pages, form.flows.";
     out.lifecycle = "Create once. saved=true with bindingFinalization.status=ready ends a creation; status partial means the form exists: follow bindingFinalization.recovery, never create again. A refused call saves nothing: fix what it names and call again. Fix every design warning with nocode-form-edit before delivery; validation does not run the business flow nor test Baserow permissions.";
     return out;
   }
+  C8O.nocodeForms.quickReferenceContract = quickReferenceContract;
   function callC8oSequence(project, sequence, variables) {
     var params = new HashMap();
     var projectArray = java.lang.reflect.Array.newInstance(java.lang.String, 1);
@@ -1979,6 +1996,82 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     return validation;
   }
 
+  // ---- a flow that exists is completed, never added again (usage feedback 11/12) -------------------------------------
+  // The user had made an empty flow with its trigger in No Code Studio and asked the agent to wire it. add_flow with the
+  // id of that flow answered "Duplicate flow id: <id>" and nothing else: the agent concluded that the tools cannot
+  // complete a flow, added one of its own under another id and removed the user's. The refusal now names the flow the
+  // form has and the operation that completes it.
+  function flowTriggerWords(flow) {
+    var types = [];
+    ensureArray(flow && flow.triggers).forEach(function (trigger) {
+      var type = trimmed(typeof trigger === "string" ? trigger : trigger && (trigger.type || trigger.on));
+      if (type.length && types.indexOf(type) < 0) { types.push(type); }
+    });
+    return types;
+  }
+  function explainDuplicateFlows(validation, form, current) {
+    ensureArray(validation && validation.issues).forEach(function (issue) {
+      if (!issue || issue.code !== "duplicate_flow_id" || issue.way != null) { return; }
+      var at = /^\/flows\/(\d+)$/.exec(String(issue.path || ""));
+      var added = at ? ensureArray(form && form.flows)[Number(at[1])] : null;
+      var id = added && added.id != null ? trimmed(added.id) : trimmed(String(issue.message || "").replace(/^Duplicate flow id:\s*/, ""));
+      var existing = ensureArray(current && current.flows).filter(function (flow) { return flow && id.length && trimmed(flow.id) === id; })[0];
+      if (!existing) { return; }
+      var steps = flowSteps(existing.elements, [], 0).length;
+      var triggers = flowTriggerWords(existing);
+      issue.way = "The form already has the flow " + JSON.stringify(trimmed(existing.name) || id) + " with this id (" +
+        (steps ? steps + " step" + (steps > 1 ? "s" : "") : "no step yet") + (triggers.length ? ", triggers: " + triggers.join(", ") : ", no trigger") +
+        "): add_flow never replaces a flow. Complete that flow where it is: update_flow { flowId: " + JSON.stringify(id) +
+        ", patch: { triggers: [...], elements: [...], name } } (patch.triggers is the whole list of its triggers, patch.elements the whole list of its steps), " +
+        "or add_flow_element { flowId, element } for one more step. Never remove it to add another one in its place: its id and its name stay.";
+    });
+    return validation;
+  }
+
+  // update_flow merges its patch as C8Oforms stores it: steps written in the reduced shape ({ type: "push_page",
+  // targetPage: "<page name>" }) were stored as given, then refused (invalid_flow_element_id, a navigation to ""). On a
+  // flow without steps (the one a user just made in No Code Studio) the reduced steps of patch.elements are added
+  // with add_flow_element, which compiles them; on a flow that has steps they are refused before anything is saved,
+  // with the operations that change one step, since patch.elements replaces them all.
+  function flowOfOperation(form, op) {
+    var asked = [trimmed(op.flowId || op.id || (typeof op.flow === "string" ? op.flow : "")), trimmed(op.flowName || op.name)].filter(function (text) { return text.length > 0; });
+    if (!asked.length) { return null; }
+    var flows = ensureArray(form && form.flows).filter(function (flow) { return flow && typeof flow === "object"; });
+    return flows.filter(function (flow) { return flow.id != null && asked.indexOf(trimmed(flow.id)) >= 0; })[0] ||
+      flows.filter(function (flow) { return flow.name != null && asked.indexOf(trimmed(flow.name)) >= 0; })[0] || null;
+  }
+  function isSavedStep(step) {
+    return isPlainObject(step) && step.id != null && isPlainObject(step.config);
+  }
+  function expandFlowUpdates(operations, current, repairs) {
+    var out = [];
+    ensureArray(operations).forEach(function (op, index) {
+      if (!isPlainObject(op) || operationActionOf(op) !== "update_flow") { out.push(op); return; }
+      var carrier = isPlainObject(op.patch) ? "patch" : isPlainObject(op.flowData) ? "flowData" : isPlainObject(op.flow) ? "flow" : null;
+      var steps = carrier && Array.isArray(op[carrier].elements) ? op[carrier].elements : null;
+      if (!steps || !steps.length || steps.every(isSavedStep)) { out.push(op); return; }
+      var flow = flowOfOperation(current, op);
+      if (!flow) { out.push(op); return; }
+      var at = "operations[" + index + "] (update_flow)";
+      var label = JSON.stringify(trimmed(flow.name) || trimmed(flow.id));
+      var had = ensureArray(flow.elements).length;
+      if (had || !steps.every(function (step) { return isPlainObject(step) && !isSavedStep(step); })) {
+        throw formsError("reduced_flow_elements", "Nothing was saved: " + at + ": " + carrier + ".elements replaces every step of the flow " + label +
+          (had ? ", which has " + flowSteps(flow.elements, [], 0).length + " of them," : "") + " and takes steps as saved (with id and config, as nocode-form-get flow shows them). " +
+          "Keep its steps and change one at a time: add_flow_element { flowId, element } adds a step written in the reduced shape, update_flow_element changes one, remove_flow_element removes one. " +
+          "update_flow still takes " + carrier + ".triggers and " + carrier + ".name.");
+      }
+      var rest = clone(op, {});
+      delete rest[carrier].elements;
+      if (Object.keys(rest[carrier]).length) { out.push(rest); }
+      steps.forEach(function (step) { out.push({ action: "add_flow_element", flowId: String(flow.id), element: step }); });
+      repairs.push({ code: "operation_rewritten", at: "operations[" + index + "]", message: "update_flow: the " + steps.length + " reduced step" + (steps.length > 1 ? "s" : "") + " of " + carrier +
+        ".elements " + (steps.length > 1 ? "were" : "was") + " added to the flow " + label + ", which had none, with add_flow_element (update_flow stores steps as saved, add_flow_element compiles them)" });
+    });
+    return out;
+  }
+  C8O.nocodeForms.expandFlowUpdates = expandFlowUpdates;
+
   // ---- flow steps written in No Code Studio (usage feedback 18/11 and 24/11) -----------------------------------------
   // C8Oforms answers unsupported_flow_element for the steps its reduced contract does not write (unwrittenSteps: properties
   // set at run time; before contract v32, a modal or a side panel opened or closed), wherever they come from: one such step, added in No Code Studio,
@@ -2158,6 +2251,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     if (!validation || !Array.isArray(validation.issues) || !validation.issues.length) { return validation; }
     // every validation a tool answers passes here: the refusal of a style value gets its way too
     explainStyleIssues(validation);
+    explainDuplicateFlows(validation, form, current);
     var before = current ? flowElementsById(current) : {};
     var kept = [];
     var refused = [];
@@ -3060,7 +3154,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       resolveAttachmentImages(requestedOperations, options);
       var keyRepairs = [];
       repairStyleWords(requestedOperations, keyRepairs, "operations");
-      var checkedOperations = checkEditOperations(expandExpressionEdits(requestedOperations, currentForm), keyRepairs);
+      var checkedOperations = checkEditOperations(expandFlowUpdates(expandExpressionEdits(requestedOperations, currentForm), currentForm, keyRepairs), keyRepairs);
       var applied = formsRun("edit", { form: currentForm, operations: checkedOperations, options: formsOptions(options) }, options);
       var unread = unreadRootKeys(currentForm, applied.form, options);
       if (unread.length) {
