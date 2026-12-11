@@ -128,7 +128,9 @@ const DRAWER_BUDGET = 12000;
 // Then the call of a web service named where an agent looks: the drawer line of flow-values.md and the limitation line of
 // SKILL.md, the step and the library it needs in flow-values.md; the freshness and reveal lines in fewer words (an agent
 // told the user that no form can call a web service, test-nocode 11/12).
-const SKILL_TEXT_SHA256 = '05380ff0b4e4d298b47e24bc8ea934ecf031da4a50b2657590d2e438f7f6781c';
+// Then the user's language for every text they read, whatever language the turn context names, and the refusal pattern
+// without a reply template in English (test-nocode 11/12: a French request answered in English) (SKILL.md).
+const SKILL_TEXT_SHA256 = '626c6eb2139c861549bbf0b4929697eea456391065403e867c6bea7618c78a2a';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);
@@ -201,6 +203,11 @@ test('a write is told with the names No Code Studio shows, never an id, a rev, a
     assert.match(rules, word);
   }
   assert.match(readSkillFile('workflow-new.md'), /tell the user what it made with the names they will see \(`form-rules\.md`\), keep the id for your calls/);
+  // a request in French got an English answer and card when the turn context named the language of the interface (11/12)
+  assert.match(summary, /^Write to the user in the language of their message \(answers, cards, requests, next steps\), even when the turn context names another\./m);
+  // no reply template in a language of its own
+  assert.doesNotMatch(summary, /I can’t do that under the Convertigo no-code-only boundary/);
+  assert.match(summary, /^When a user asks for a low-code action while this skill applies, say briefly which forbidden tool or category it needs and the no-code-safe alternative\.$/m);
   // a script returns next with the fields it reads, so the words of the answer reach the agent (bench run 04/12: an edit
   // told « page_test » and « reset_fields » while its script returned { status, saved, id, rev, validation })
   assert.match(summary, /return `\{ status, saved, id, rev, removed, changed, validation, next \}` and what you check/);

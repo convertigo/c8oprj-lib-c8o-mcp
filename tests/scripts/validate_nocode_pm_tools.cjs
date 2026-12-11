@@ -729,6 +729,22 @@ test('card inputs: every bound comes from the module and is written in its descr
   assert.match(checks.description, new RegExp('up to ' + api.MAX_CHECKS + ' lines'));
 });
 
+// Third real trial (11/12): a request in French got its request, its decision card and its answer in English, the turn
+// context naming the language of the interface. Every text the user reads on the panel says the user's language.
+test('card inputs: every text the user reads is asked in the user\'s language', () => {
+  const sandbox = { C8O: {} };
+  sandbox.include = file => vm.runInContext(read(file), sandbox, { filename: file });
+  vm.createContext(sandbox);
+  vm.runInContext(read('js/schema_overrides.js'), sandbox);
+  const input = seq => plain(sandbox.C8O.schemaOverrides.applyInput(seq, {}, null));
+  const requests = input('tools_nocode_requests_update').properties.requests.items.properties;
+  for (const text of [requests.title, requests.note]) assert.match(text.description, /in (the user's|their) language/);
+  const decision = input('tools_nocode_decision_ask').properties;
+  for (const text of [decision.question, decision.why, decision.options]) assert.match(text.description, /in the user's language/);
+  const validation = input('tools_nocode_validation_ask').properties;
+  for (const text of [validation.title, validation.summary]) assert.match(text.description, /in the user's language/);
+});
+
 // The user's decision of 11/12: the publication waits for the click. In the second real trial both models took a typed
 // "publie" for the go while the go card was open. The drawer and both texts of the refusal say a message is not the go.
 test('go lock: a message asking to publish is not the go, in the drawer and in both texts of the refusal', () => {

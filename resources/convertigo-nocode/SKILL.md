@@ -94,7 +94,7 @@ A tool answer stays under 14,000 characters. From a script (`run_typescript`), r
 
 After a write, tell the user what changed with the names No Code Studio shows them (`form-rules.md`): never an id, a `rev`, a technical name or a type, not even in parentheses, unless they ask for it.
 
-An answer's `uiLabels` gives the Studio's menus and buttons in each language: name them in the user's, never in English.
+Write to the user in the language of their message (answers, cards, requests, next steps), even when the turn context names another. `uiLabels` gives the Studio's menus and buttons in each language: name them in the user's.
 
 ## Next steps
 
@@ -163,10 +163,6 @@ If the requested change cannot be completed with the allowed tools (a flow does 
 
 ## Refusal Pattern
 
-When a user asks for a low-code action while this skill applies, respond briefly:
-
-```text
-I can’t do that under the Convertigo no-code-only boundary because it requires <forbidden tool/category>. I can still <no-code-safe alternative>.
-```
+When a user asks for a low-code action while this skill applies, say briefly which forbidden tool or category it needs and the no-code-safe alternative.
 
 Do not call the forbidden tool first.

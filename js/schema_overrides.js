@@ -2288,7 +2288,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
                 title: bounded("title", "What the user asks, in their language (Ajouter le motif d'absence)."),
                 status: { type: "string", enum: ["not_started", "in_progress", "done", "dropped"], description: "not_started (default for a new one), in_progress, done, or dropped when the user gives it up. To decide and to validate come from the cards." },
                 page: bounded("page", "Optional: the page it is about, as No Code Studio names it."),
-                note: bounded("note", "Optional: one line under the title."),
+                note: bounded("note", "Optional: one line under the title, in the user's language."),
                 after: { type: "string", pattern: "^r[0-9a-z]{5}$", description: "Optional: the id of a request it waits for." },
                 attachment: bounded("attachment", "Optional: the name of the attached file it comes from (a pasted capture), never its content.")
               },
@@ -2307,14 +2307,14 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         type: "object",
         properties: {
           question: bounded("question", "The question, in the user's language: asked only when the answer changes what you build."),
-          why: bounded("why", "Optional: what the answer changes."),
+          why: bounded("why", "Optional: what the answer changes, in the user's language."),
           topic: bounded("topic", "Optional: a few words naming the decision (Motif d'absence)."),
           requestId: requestIdProperty,
           options: {
             type: "array",
             minItems: pm.MIN_OPTIONS,
             maxItems: pm.MAX_OPTIONS,
-            description: pm.MIN_OPTIONS + " to " + pm.MAX_OPTIONS + " choices, the recommended one first. The panel adds Other answer and Decide later itself.",
+            description: pm.MIN_OPTIONS + " to " + pm.MAX_OPTIONS + " choices, the recommended one first, each written in the user's language. The panel adds Other answer and Decide later itself.",
             items: {
               type: "object",
               properties: {
@@ -2341,8 +2341,8 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
           id: formIdProperty,
           requestId: requestIdProperty,
           page: bounded("pageRef", "The page to look at: the name it shows, its pageTechName or its number from 1."),
-          title: bounded("title", "Optional: the title of the card, else the one of the request."),
-          summary: bounded("summary", "Optional: one line under the title."),
+          title: bounded("title", "Optional: the title of the card, else the one of the request, in the user's language."),
+          summary: bounded("summary", "Optional: one line under the title, in the user's language."),
           project: project,
           token: token
         },
