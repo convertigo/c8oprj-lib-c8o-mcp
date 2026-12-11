@@ -51,3 +51,104 @@ test('the final answer tells a flow saved and valid from a flow run and seen wor
   const speaking = summary.slice(summary.indexOf('## Speaking to the user\n'), summary.indexOf('## Next steps'));
   assert.match(speaking, /^No tool runs a flow: a save and a clean validation prove a flow written, not working\. Call it tried only when you ran it and saw it work \(a capture, rows read back\); otherwise tell the user it is saved but untried, and what to do and see to try it\. A trial in their application \(a row, a step, a component\) is announced first and removed after\.$/m);
 });
+
+// ---- the warnings of validation (js/nocode_forms.js flowValueWarnings), on native forms shaped as the tools save them
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const root = path.resolve(__dirname, '../..');
+const plain = value => JSON.parse(JSON.stringify(value));
+function forms() {
+  const empty = new Proxy(function () {}, { get: (_, key) => key === Symbol.toPrimitive ? () => '' : empty });
+  const sandbox = { Packages: empty, java: { lang: { String } } };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'js/nocode_forms.js'), 'utf8'), sandbox, { filename: 'nocode_forms.js' });
+  return sandbox.C8O.nocodeForms;
+}
+const F = forms();
+let nextId = 5000;
+const ts = str => ({ self: { enabled: true, vars: { selfVar: { str, type: 'ts' } } } });
+const text = str => ({ self: { enabled: true, vars: { selfVar: { str, type: 'text' } } } });
+const call = (name, extra = {}) => ({ id: ++nextId, name, type: 'submit', cat: 'action', config: { page: 'PAGE1' }, actions: { 'lib_HttpAction.forms_HttpCall': { enabled: true, vars: { forms_http_url: { str: 'https://api.example.com/items', html: false } } } }, ...extra });
+const save = (name, freeVars, extra = {}) => ({ id: ++nextId, name, type: 'submit', cat: 'action', config: { page: 'PAGE1' }, actions: { 'lib_BaseRow.forms_AddRowFromData': { enabled: true, vars: { forms_freeVars: freeVars.map(([n, str]) => ({ name: n, str })) } } }, ...extra });
+const formula = (name, expression, extra = {}) => ({ id: ++nextId, name, type: 'business_logic', cat: 'action', sources: ts(expression), config: { page: 'formulas' }, ...extra });
+const setValue = (expression, extra = {}) => ({ id: ++nextId, name: 'set_value' + nextId, type: 'set_value', cat: 'action', sources: ts(expression), config: { targetElement: 1 }, ...extra });
+const ifElse = (expression, extra = {}) => ({ id: ++nextId, name: 'if_else' + nextId, type: 'if_else', sources: { self: { enabled: true, vars: { selfVar: { str: expression, type: 'ts', html: false } } } }, ...extra });
+function app({ html = [], formulas = [], flows = [] }) {
+  return {
+    _id: 'f', name: 'Test', pages: [{ name: 'Page', pageTechName: 'PAGE1' }],
+    formulaire: html.map((h, i) => ({ id: ++nextId, type: 'description', name: 'text' + i, config: { page: 'PAGE1', html: h } })),
+    flows: [{ id: 'formulas', name: 'Formulas', elements: formulas }, { id: 'submit', elements: [] }].concat(flows.map(([id, elements]) => ({ id, name: id, elements })))
+  };
+}
+const codes = form => plain(F.flowValueWarnings(form)).map(w => w.code);
+const ref = (name, p = '') => '$$START' + name + '{"c8otype":"path","c8opath":"' + p + '"}END' + name + '$$';
+
+test('a step read before it runs in its own flow is warned, with where to read it instead', () => {
+  const lookup = call('lookup');
+  const form = app({ flows: [['search', [formula('title_before', "actions.lookup && actions.lookup.value ? actions.lookup.value.document.object.title : ''"), lookup, setValue('actions.lookup.value.document.object.title')]]] });
+  const found = plain(F.flowValueWarnings(form));
+  assert.deepEqual(found.map(w => w.code), ['step_read_before_it_runs']);
+  assert.match(found[0].message, /^Flow search: the formula step title_before reads actions\.lookup before the step lookup runs/);
+  assert.match(found[0].message, /Read it in a step placed after lookup, or in a formula of the formulas flow/);
+  assert.equal(found[0].path, '/flows/2/elements/0');
+  // the same read by its reference, and by an if_else before the call
+  assert.deepEqual(codes(app({ flows: [['s', [setValue('String(' + ref(String(lookup.id), 'value') + ')'), lookup]]] })), ['step_read_before_it_runs']);
+  assert.deepEqual(codes(app({ flows: [['s', [ifElse('actions.lookup.value.document.object.n > 0'), call('lookup')]]] })), ['step_read_before_it_runs']);
+});
+
+test('the step read after it runs, in a formula of the formulas flow, from another flow or in a loop is not warned', () => {
+  const lookup = call('lookup');
+  assert.deepEqual(codes(app({
+    formulas: [formula('cover', "actions.lookup && actions.lookup.value ? '<img alt=\"\" src=\"' + api.escape(actions.lookup.value.document.object.image) + '\">' : ''")],
+    html: ['<p>{{ actions.cover }}</p><p>{{ actions.lookup.document.object.title }}</p>'],
+    flows: [['search', [lookup, setValue('actions.lookup.value.document.object.title'), ifElse('actions.lookup.value.document.object.n > 0 && actions.cover.value != ""')]],
+      ['other', [setValue('actions.lookup && actions.lookup.value ? 1 : 0')]]]
+  })), []);
+  const loop = { id: ++nextId, name: 'each', type: 'for_loop', sources: ts("api.rows('known')") };
+  assert.deepEqual(codes(app({ flows: [['loop', [loop, setValue('actions.step2.value', { parentRef: loop.id }), call('step2', { parentRef: loop.id })]]] })), []);
+  // a guard against a missing entry compares with null: not the value
+  assert.deepEqual(codes(app({ flows: [['s', [call('lookup'), setValue('actions.lookup != null && actions.lookup.value ? 1 : 0')]]] })), []);
+});
+
+test('the entry of a step compared in JavaScript, its answer read without .value, and .value in a text are warned', () => {
+  const compared = plain(F.flowValueWarnings(app({ flows: [['s', [formula('total', '3'), ifElse("actions.total == 3")]]] })));
+  assert.deepEqual(compared.map(w => w.code), ['step_value_path']);
+  assert.match(compared[0].message, /actions\.total is compared as is\. In JavaScript actions\.total is the entry of the step, \{ name, type, value \}: compare actions\.total\.value\./);
+  const document = plain(F.flowValueWarnings(app({ flows: [['s', [call('lookup'), ifElse('actions.lookup.document && actions.lookup.document.object.n > 0')]]] })));
+  assert.deepEqual(document.map(w => w.code), ['step_value_path']);
+  assert.match(document[0].message, /actions\.lookup\.document is undefined in JavaScript: the answer of the step is under actions\.lookup\.value\.document/);
+  const shown = plain(F.flowValueWarnings(app({ html: ['<p>{{ actions.lookup.value.document.object.title }}</p>'], flows: [['s', [call('lookup')]]] })));
+  assert.deepEqual(shown.map(w => w.code), ['step_value_path']);
+  assert.match(shown[0].message, /\{\{ actions\.lookup\.document\.object\.<key> \}\} for a call to a server/);
+});
+
+test('a {{ }} inside an HTML tag is warned with the formula that returns the tag instead; a reference or a text is not', () => {
+  const found = plain(F.flowValueWarnings(app({ html: ['<p><img alt="" src="{{ actions.cover_url }}"></p><a href=\'{{ link }}\'>x</a>'] })));
+  assert.deepEqual(found.map(w => w.code), ['placeholder_in_attribute']);
+  assert.match(found[0].message, /puts \{\{ \}\} inside an HTML tag \(<img alt="" src="\{\{ actions\.cover_url \}\}">, <a href='\{\{ link \}\}'>\): the viewer does not read it there/);
+  assert.match(found[0].message, /Make a formula of the formulas flow return the whole tag, its address escaped with api\.escape\(\.\.\.\), and show it with \{\{ actions\.<formula> \}\}/);
+  assert.deepEqual(codes(app({ html: ['<p class="x">{{ title }}</p><img src=\'' + ref('cover_url') + '\'><!-- {{ note }} -->'] })), []);
+});
+
+test('a save of { value: "{{ }}" } is warned: it is written with its braces; a reference is not', () => {
+  const found = plain(F.flowValueWarnings(app({ flows: [['s', [call('lookup'), save('keep', [['Key', ref('1234')], ['Title', '{{ actions.lookup.document.object.title }}'], ['N', '{{ actions.n }}']])]]] })));
+  assert.deepEqual(found.map(w => w.code), ['placeholder_saved_as_text']);
+  assert.match(found[0].message, /the save keep writes \{\{ \}\} into Title, N as text, braces included/);
+  assert.match(found[0].message, /c8opath \\"value\.document\.object\.<key>\\"|c8opath "value\.document\.object\.<key>"/);
+  assert.deepEqual(codes(app({ flows: [['s', [call('lookup'), save('keep', [['Title', ref('lookup', 'value.document.object.title')]])]]] })), []);
+});
+
+test('one step name in two flows is warned only when something reads it', () => {
+  const read = plain(F.flowValueWarnings(app({ html: ['<p>{{ actions.lookup.document.object.title }}</p>'], flows: [['a', [call('lookup')]], ['b', [call('lookup')]]] })));
+  assert.deepEqual(read.map(w => w.code), ['step_name_reused']);
+  assert.match(read[0].message, /^2 steps are named lookup \(flows a, b\): they are not one value/);
+  // the templates of No Code Studio name the saves of several flows alike, and nothing reads them
+  assert.deepEqual(codes(app({ flows: [['a', [save('save_1', [['Title', ref('1')]])]], ['b', [save('save_1', [['Title', ref('1')]])]]] })), []);
+});
+
+test('the validation of a form adds these warnings to the ones of C8Oforms', () => {
+  const source = fs.readFileSync(path.join(root, 'js/nocode_forms.js'), 'utf8');
+  const hook = source.slice(source.indexOf('function withStructureWarnings'), source.indexOf('function formBindingCount'));
+  assert.match(hook, /found = found\.concat\(flowValueWarnings\(form\)\)/);
+});

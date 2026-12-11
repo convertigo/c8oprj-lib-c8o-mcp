@@ -711,6 +711,208 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     });
     return warnings;
   }
+  // ---- values of flows and texts (measured in the viewer of C8Oforms 2.4, contract v122, 11/12) ---------------------
+  // An agent wrote flows blind for several turns: <img src="{{ ... }}"> (a {{ }} is not read inside a tag), a formula
+  // step placed before the submit it read (each run of a flow empties the values of its steps first, and a formula step
+  // is computed once, when the flow reaches it), a save of { value: "{{ actions.x }}" } (saved with its braces). In
+  // JavaScript actions.<step> is the entry { name, type, value }; in a {{ }} text it is the value itself.
+  var FLOW_VALUE_RECIPES = "recipes: flow-values.md of the No Code skill";
+  var TAG_WITH_PLACEHOLDER = /<[^<>]*\{\{([^{}]*)\}\}[^<>]*>/g;
+  var ACTION_READ = /\bactions\s*(?:\.\s*([A-Za-z_$][\w$]*)|\[\s*(["'])([^"'\]]+)\2\s*\])/g;
+  var ENTRY_COMPARED = /\bactions\s*\.\s*([A-Za-z_$][\w$]*)\s*(===?|!==?|<=?|>=?)\s*([^=\s][^\s)]*)?/g;
+  var TEXT_STEP_VALUE = /\{\{\s*actions\s*\.\s*([A-Za-z_$][\w$]*)\s*\.\s*value\b[^{}]*\}\}/g;
+  function scriptOf(element) {
+    var self = element && element.sources && element.sources.self;
+    var value = self && self.vars && self.vars.selfVar;
+    return value && value.type === "ts" && value.str != null ? String(value.str) : "";
+  }
+  function flowValueWarnings(form) {
+    var warnings = [];
+    if (!form || typeof form !== "object") { return warnings; }
+    var flows = ensureArray(form.flows);
+    // the steps a flow runs, named: a name told twice is not one value
+    var stepsByName = {};
+    var stepById = {};
+    flows.forEach(function (flow, f) {
+      ensureArray(flow && flow.elements).forEach(function (element, e) {
+        if (!element || element.id == null) { return; }
+        var entry = { element: element, flow: flow, flowIndex: f, index: e };
+        stepById[String(element.id)] = entry;
+        if ((element.type === "submit" || element.type === "business_logic") && trimmed(element.name).length) {
+          (stepsByName[trimmed(element.name)] = stepsByName[trimmed(element.name)] || []).push(entry);
+        }
+      });
+    });
+    function flowLabel(flow) { return trimmed(flow && (flow.name || flow.id)); }
+    function readsOf(text) {
+      var found = [];
+      var match;
+      ACTION_READ.lastIndex = 0;
+      while ((match = ACTION_READ.exec(text))) {
+        var name = match[1] || match[3];
+        if (text.charAt(ACTION_READ.lastIndex) === "(" || /^\s*\(/.test(text.slice(ACTION_READ.lastIndex))) { continue; }
+        if (found.indexOf(name) < 0) { found.push(name); }
+      }
+      var reference = /\$\$START(\d+)\{/g;
+      while ((match = reference.exec(text))) {
+        var step = stepById[match[1]];
+        if (step && trimmed(step.element.name).length && found.indexOf(trimmed(step.element.name)) < 0) { found.push(trimmed(step.element.name)); }
+      }
+      return found;
+    }
+    function insideLoop(element, flow) {
+      var byId = {};
+      ensureArray(flow.elements).forEach(function (item) { if (item && item.id != null) { byId[String(item.id)] = item; } });
+      var parent = element.parentRef == null ? null : byId[String(element.parentRef)];
+      for (var depth = 0; parent && depth < 20; depth++) {
+        if (parent.type === "for_loop") { return true; }
+        parent = parent.parentRef == null ? null : byId[String(parent.parentRef)];
+      }
+      return false;
+    }
+    // 1. a step read in its own flow before it runs
+    flows.forEach(function (flow, f) {
+      if (!flow || flow.id === "formulas") { return; }
+      ensureArray(flow.elements).forEach(function (element, e) {
+        var text = scriptOf(element);
+        if (!text.length || insideLoop(element, flow)) { return; }
+        readsOf(text).forEach(function (name) {
+          var named = (stepsByName[name] || []).filter(function (step) { return step.flowIndex === f; });
+          if (named.length !== 1 || named[0].index <= e) { return; }
+          var reader = element.type === "business_logic" ? "the formula step " + trimmed(element.name) : "a step " + element.type;
+          warnings.push({
+            code: "step_read_before_it_runs",
+            message: "Flow " + flowLabel(flow) + ": " + reader + " reads actions." + name + " before the step " + name + " runs (it comes later in the flow). " +
+              "Each run of a flow empties the values of its steps first, and a step is computed once, when the flow reaches it: it reads \"\" there and " +
+              "is not computed again. Read it in a step placed after " + name + ", or in a formula of the formulas flow (computed again each time " +
+              name + " answers); " + FLOW_VALUE_RECIPES + ".",
+            path: "/flows/" + f + "/elements/" + e
+          });
+        });
+      });
+    });
+    // 2. the entry of a step compared in JavaScript, or its value path written in a text
+    flows.forEach(function (flow, f) {
+      ensureArray(flow && flow.elements).forEach(function (element, e) {
+        var text = scriptOf(element);
+        if (!text.length) { return; }
+        var told = {};
+        var match;
+        ENTRY_COMPARED.lastIndex = 0;
+        while ((match = ENTRY_COMPARED.exec(text))) {
+          var name = match[1];
+          var other = trimmed(match[3]);
+          if (!stepsByName[name] || told[name] || /^(null|undefined)\b/.test(other)) { continue; }
+          told[name] = true;
+          warnings.push({
+            code: "step_value_path",
+            message: "Flow " + flowLabel(flow) + ": actions." + name + " is compared as is. In JavaScript actions." + name + " is the entry of the step, " +
+              "{ name, type, value }: compare actions." + name + ".value" + (stepsByName[name][0].element.type === "submit" ? " (a call to a server: actions." + name + ".value.document.object.<key>)" : "") + ". " +
+              "In a {{ }} text, actions." + name + " is the value itself; " + FLOW_VALUE_RECIPES + ".",
+            path: "/flows/" + f + "/elements/" + e
+          });
+        }
+        var direct = /\bactions\s*\.\s*([A-Za-z_$][\w$]*)\s*\.\s*document\b/g;
+        while ((match = direct.exec(text))) {
+          var stepName = match[1];
+          var steps = stepsByName[stepName] || [];
+          if (!steps.length || steps[0].element.type !== "submit" || told[stepName]) { continue; }
+          told[stepName] = true;
+          warnings.push({
+            code: "step_value_path",
+            message: "Flow " + flowLabel(flow) + ": actions." + stepName + ".document is undefined in JavaScript: the answer of the step is under " +
+              "actions." + stepName + ".value.document (actions." + stepName + ".document.<...> is the path of a {{ }} text); " + FLOW_VALUE_RECIPES + ".",
+            path: "/flows/" + f + "/elements/" + e
+          });
+        }
+      });
+    });
+    // 3. one name, several steps: the texts and the formulas follow one of them (measured: the second flow's call left
+    // {{ actions.<name> }} as the first one set it)
+    var readNames = {};
+    flows.forEach(function (flow) {
+      ensureArray(flow && flow.elements).forEach(function (element) { readsOf(scriptOf(element)).forEach(function (name) { readNames[name] = true; }); });
+    });
+    ensureArray(form.formulaire).forEach(function (item) {
+      var html = item && item.config && typeof item.config.html === "string" ? item.config.html : "";
+      var match;
+      var placeholder = /\{\{\s*actions\s*\.\s*([A-Za-z_$][\w$]*)/g;
+      while ((match = placeholder.exec(html))) { readNames[match[1]] = true; }
+      readsOf(html).forEach(function (name) { readNames[name] = true; });
+    });
+    Object.keys(stepsByName).forEach(function (name) {
+      var steps = stepsByName[name];
+      // a name nothing reads is harmless (the templates of No Code Studio give the saves of several flows one name)
+      if (steps.length < 2 || !readNames[name]) { return; }
+      warnings.push({
+        code: "step_name_reused",
+        message: steps.length + " steps are named " + name + " (flows " + steps.map(function (step) { return flowLabel(step.flow); }).join(", ") + "): they are " +
+          "not one value, and what reads actions." + name + " follows one of them only. Give each step a name used once in the application; " + FLOW_VALUE_RECIPES + ".",
+        path: "/flows/" + steps[1].flowIndex + "/elements/" + steps[1].index
+      });
+    });
+    // 4. the texts: a {{ }} inside a tag, and the value path of a submit
+    ensureArray(form.formulaire).forEach(function (item, index) {
+      var html = item && item.config && typeof item.config.html === "string" ? item.config.html : "";
+      if (!html.length) { return; }
+      var label = trimmed(item.name) || String(item.id);
+      var match;
+      TAG_WITH_PLACEHOLDER.lastIndex = 0;
+      var tags = [];
+      while ((match = TAG_WITH_PLACEHOLDER.exec(html))) {
+        if (/^<!--/.test(match[0])) { continue; }
+        tags.push(match[0].length > 80 ? match[0].slice(0, 77) + "..." : match[0]);
+      }
+      if (tags.length) {
+        warnings.push({
+          code: "placeholder_in_attribute",
+          message: "The text of " + label + " puts {{ }} inside an HTML tag (" + tags.slice(0, 2).join(", ") + "): the viewer does not read it there, " +
+            "the braces stay in the address. Make a formula of the formulas flow return the whole tag, its address escaped with api.escape(...), " +
+            "and show it with {{ actions.<formula> }}; " + FLOW_VALUE_RECIPES + ".",
+          path: "/formulaire/" + index
+        });
+      }
+      TEXT_STEP_VALUE.lastIndex = 0;
+      var paths = [];
+      while ((match = TEXT_STEP_VALUE.exec(html))) {
+        var steps = stepsByName[match[1]] || [];
+        if (steps.length && steps[0].element.type === "submit" && paths.indexOf(match[1]) < 0) { paths.push(match[1]); }
+      }
+      if (paths.length) {
+        warnings.push({
+          code: "step_value_path",
+          message: "The text of " + label + " reads {{ actions." + paths[0] + ".value... }}, which shows nothing: in a {{ }} text actions." + paths[0] +
+            " is already the value of the step, {{ actions." + paths[0] + ".document.object.<key> }} for a call to a server; " + FLOW_VALUE_RECIPES + ".",
+          path: "/formulaire/" + index
+        });
+      }
+    });
+    // 5. a save of { value: "{{ ... }}" }: written with its braces
+    flows.forEach(function (flow, f) {
+      ensureArray(flow && flow.elements).forEach(function (element, e) {
+        var actions = element && element.type === "submit" && element.actions && typeof element.actions === "object" ? element.actions : {};
+        Object.keys(actions).forEach(function (key) {
+          var vars = actions[key] && actions[key].vars;
+          if (!vars) { return; }
+          var columns = [];
+          ensureArray(vars.forms_freeVars).forEach(function (entry) {
+            if (entry && typeof entry.str === "string" && /\{\{[^{}]*\}\}/.test(entry.str)) { columns.push(trimmed(entry.name)); }
+          });
+          if (!columns.length) { return; }
+          warnings.push({
+            code: "placeholder_saved_as_text",
+            message: "Flow " + flowLabel(flow) + ": the save " + trimmed(element.name) + " writes {{ }} into " + columns.join(", ") + " as text, braces included " +
+              "(a number or date column refuses the row and stops the flow). Name the formula or the step by its reference instead: " +
+              "{ value: \"$$START<formula>{\\\"c8otype\\\":\\\"path\\\",\\\"c8opath\\\":\\\"\\\"}END<formula>$$\" }, or for a step c8opath " +
+              "\"value.document.object.<key>\" (the tools write the id); " + FLOW_VALUE_RECIPES + ".",
+            path: "/flows/" + f + "/elements/" + e
+          });
+        });
+      });
+    });
+    return warnings;
+  }
+  C8O.nocodeForms.flowValueWarnings = flowValueWarnings;
   C8O.nocodeForms.structureWarnings = structureWarnings;
   C8O.nocodeForms.REPEATED_BLOCK_MIN = REPEATED_BLOCK_MIN;
   C8O.nocodeForms.HEAVY_PAGE_COMPONENTS = HEAVY_PAGE_COMPONENTS;
@@ -720,6 +922,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     if (!validation || typeof validation !== "object" || !Array.isArray(validation.warnings)) { return result; }
     var found;
     try { found = structureWarnings(form); } catch (_noStructureCheck) { found = []; }
+    try { found = found.concat(flowValueWarnings(form)); } catch (_noFlowValueCheck) {}
     if (found.length) {
       validation.warnings = validation.warnings.concat(found);
       validation.warningCount = validation.warnings.length;
