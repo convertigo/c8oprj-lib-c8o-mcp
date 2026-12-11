@@ -2470,7 +2470,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
         types: types,
         aliases: parts.aliases,
         sectionIndex: sectionIndex,
-        moreSections: "Ask nocode-form-contract-get with sections:[...] for what the task needs: generationQuality before generating an application, example for a small complete one, styles for style recipes, componentAuthoring or editTool for what this core omits. A section comes whole when asked by its name; what does not fit one answer is named in remaining: ask it next."
+        moreSections: "Ask nocode-form-contract-get with sections:[...] for what the task needs: generationQuality before generating an application, example for a small complete one, styles for style recipes, componentAuthoring or editTool for what this core omits. A section comes whole when asked by its name, a part by its dotted name (flowAuthoring.steps); what does not fit one answer is named in remaining: ask it next."
       };
     }
     var all = clone(authoring, {});

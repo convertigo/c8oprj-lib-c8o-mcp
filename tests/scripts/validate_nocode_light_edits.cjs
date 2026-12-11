@@ -546,6 +546,25 @@ test('whether this server has lib_HttpAction is read at each call, and the step 
     'https://api.example.com/items?key=$$START' + key.id + '{"c8otype":"path","c8opath":""}END' + key.id + '$$');
 });
 
+// An agent asked flowAuthoring with parts: ["steps"] (refused by its client: no such argument), then read the same part
+// twice from scripts that returned slices of it, each slice missing what it looked for (test-nocode, 11/12).
+test('nocode-form-contract-get says that a part is asked by its dotted name in sections, read once and whole', () => {
+  const sandbox = { C8O: {} };
+  sandbox.include = file => vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), sandbox, { filename: file });
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'js/schema_overrides.js'), 'utf8'), sandbox);
+  const schema = JSON.parse(JSON.stringify(sandbox.C8O.schemaOverrides.applyInput('tools_nocode_form_contract_get', {}, null)));
+  assert.deepEqual(Object.keys(schema.properties).sort(), ['includeAllTypes', 'page', 'project', 'sections']);
+  assert.equal(schema.additionalProperties, false);
+  assert.match(schema.properties.sections.description, /each asked by its dotted name in sections \(sections:\["flowAuthoring\.steps"\]; there is no parts argument\)/);
+  assert.match(schema.properties.sections.description, /a part fits in one: read it once, whole \(from a script, return it whole\), and look in that answer for what you need instead of asking it again/);
+  const core = clone(harness().client.contract({}));
+  assert.match(core.moreSections, /a part by its dotted name \(flowAuthoring\.steps\)/);
+  // a part asked by its dotted name comes alone, whole, without remaining
+  const part = clone(harness().client.contract({ sections: ['flowAuthoring.steps'] }));
+  assert.deepEqual([Object.keys(part.sections), part.remaining], [['flowAuthoring.steps'], undefined]);
+});
+
 // ---- 6. a column that leaves a save by name --------------------------------------------------------------------------
 
 // An entry page saved by forms_AddRow: the inputs named like the columns of the table (Reference is one, Notes is not).
