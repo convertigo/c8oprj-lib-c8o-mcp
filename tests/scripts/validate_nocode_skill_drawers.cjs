@@ -130,7 +130,9 @@ const DRAWER_BUDGET = 12000;
 // told the user that no form can call a web service, test-nocode 11/12).
 // Then the user's language for every text they read, whatever language the turn context names, and the refusal pattern
 // without a reply template in English (test-nocode 11/12: a French request answered in English) (SKILL.md).
-const SKILL_TEXT_SHA256 = '626c6eb2139c861549bbf0b4929697eea456391065403e867c6bea7618c78a2a';
+// Then reset_fields aimed at some fields of a page, one step each or the page with except, never the whole page
+// (readable-interface.md; test-nocode 11/12).
+const SKILL_TEXT_SHA256 = '25b2cad9717f533b64f908a1896d07858a35727bcd5805eed723b9c68c617280';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

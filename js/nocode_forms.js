@@ -1223,6 +1223,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   };
   // What the index of the sections adds to the purpose C8Oforms gives a section.
   var WEB_SERVICE_PURPOSES = { flowAuthoring: ", a web service call in .steps", backendActions: ", an HTTP API call" };
+  var RESET_NAMED_FIELDS = " (targetField: one component and what it holds; some fields of a page: one step each, or the page with except)";
   // what the version of the guidance weighs of it (guidanceVersion): the texts, never whether this server has the library
   var WEB_SERVICE_GUIDANCE = [WEB_SERVICE_STEP, WEB_SERVICE_EXAMPLE, WEB_SERVICE_CATALOG, WEB_SERVICE_STATES, WEB_SERVICE_PURPOSES];
   // update_flow completes or changes a flow that exists: the operation of every C8Oforms that has flows, which its
@@ -1432,6 +1433,13 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     if (typeof out.flows === "string" && out.flows.indexOf(HTTP_CALL_ACTION) < 0) {
       out.flows = out.flows.indexOf("or actions (backendActions)") >= 0 ? out.flows.replace("or actions (backendActions)", "or actions (backendActions; " + WEB_SERVICE_FLOWS + ")") :
         out.flows + " A" + WEB_SERVICE_FLOWS.substring(1) + ".";
+    }
+    // reset_fields aims at one component (and what it holds) per step: some fields of a page are one step each, or the page
+    // with except. Without it an agent asked to empty two fields emptied the whole page (test-nocode, 11/12).
+    if (typeof out.flows === "string" && out.flows.indexOf(RESET_NAMED_FIELDS) < 0) {
+      out.flows = out.flows.replace(/(reset_fields \{[^}]*?\btargetField\b[^}]*?) \}/, function (_all, shape) {
+        return shape + (/\bexcept\b/.test(shape) ? "" : ", except") + " }" + RESET_NAMED_FIELDS;
+      });
     }
     // the edit line of a C8Oforms that names add_flow and not update_flow (UPDATE_FLOW_OPERATION)
     if (typeof out.edit === "string" && !/\bupdate_flow\b(?!_)/.test(out.edit) && /\badd_flow,/.test(out.edit)) {

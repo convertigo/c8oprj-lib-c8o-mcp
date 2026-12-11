@@ -565,6 +565,31 @@ test('nocode-form-contract-get says that a part is asked by its dotted name in s
   assert.deepEqual([Object.keys(part.sections), part.remaining], [['flowAuthoring.steps'], undefined]);
 });
 
+// Asked to empty two fields at the end of a flow, an agent emptied the whole page: the shape it read named one targetField
+// (test-nocode, 11/12). The quick reference and readable-interface.md say how to aim at some fields; both ways are saved.
+test('reset_fields: some fields of a page are one step each, or the page with except, never the whole page', () => {
+  const h = harness();
+  const core = clone(h.client.contract({}));
+  assert.match(core.quickReference.flows, /reset_fields \{ scope: page\|component\|application, targetPage, targetField, except \} \(targetField: one component and what it holds; some fields of a page: one step each, or the page with except\)/);
+  assert.equal(core.quickReference.flows.split('one step each').length, 2, 'said once');
+  assert.match(fs.readFileSync(path.join(root, 'resources/convertigo-nocode/readable-interface.md'), 'utf8'),
+    /to empty some fields of a page, write one step per field one after the other, or the page with `except` naming the components that keep their value; never the whole page for some of its fields\./);
+  const page = elements => ({ name: 'Demande', navigationMode: 'custom', pages: [{ name: 'Demande', fields: [
+    { type: 'text', name: 'nom', label: 'Nom' }, { type: 'text', name: 'email', label: 'E-mail' }, { type: 'text', name: 'service', label: 'Service' },
+    { type: 'button', name: 'valider', label: 'Valider', flow: 'valider' }] }], flows: [{ id: 'valider', name: 'Valider la demande', elements }] });
+  const each = clone(h.client.create(page([{ type: 'reset_fields', targetField: 'nom' }, { type: 'reset_fields', targetField: 'email' }]), h.auth));
+  assert.equal(each.saved, true, JSON.stringify(each.validation || each.error));
+  let form = h.state.forms[each.id];
+  const id = name => form.formulaire.find(f => f.name === name).id;
+  assert.deepEqual(form.flows.find(f => f.id === 'valider').elements.map(e => [e.config.scope, e.config.targetElement]), [['component', id('nom')], ['component', id('email')]]);
+  const kept = clone(h.client.create(page([{ type: 'reset_fields', scope: 'page', targetPage: 'Demande', except: ['service', 'valider'] }]), h.auth));
+  assert.equal(kept.saved, true, JSON.stringify(kept.validation || kept.error));
+  form = h.state.forms[kept.id];
+  const step = form.flows.find(f => f.id === 'valider').elements[0];
+  assert.equal(step.config.scope, 'page');
+  assert.deepEqual(step.config.except.map(String).sort(), [id('service'), id('valider')].map(String).sort());
+});
+
 // ---- 6. a column that leaves a save by name --------------------------------------------------------------------------
 
 // An entry page saved by forms_AddRow: the inputs named like the columns of the table (Reference is one, Notes is not).
