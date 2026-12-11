@@ -2264,9 +2264,11 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
       include("js/nocode_pm_tools.js");
     }
     var pm = C8O.nocodePmTools;
+    // the bound in characters and in words: a model counts words better than characters (a detail of 113 characters, 19
+    // words, was refused by the client for a bound of 110 said in characters only, test-nocode 11/12)
     var bounded = function (key, description) {
       var max = pm.BOUNDS[key];
-      return { type: "string", maxLength: max, description: description + " " + max + " characters at most." };
+      return { type: "string", maxLength: max, description: description + " " + max + " characters at most, about " + Math.floor(max / 7) + " words." };
     };
     var token = nocodeFormsTokenProperty();
     var project = nocodeFormsProjectProperty();

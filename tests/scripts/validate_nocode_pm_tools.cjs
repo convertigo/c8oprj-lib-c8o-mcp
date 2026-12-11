@@ -716,6 +716,7 @@ test('card inputs: every bound comes from the module and is written in its descr
       assert.equal(found[path].maxLength, bounds[key], seq + ' ' + path);
       const said = path === 'checks[]' ? input(seq).properties.checks.description : found[path].description;
       assert.match(said, new RegExp(bounds[key] + ' characters at most'), seq + ' ' + path + ': the bound is said');
+      if (path !== 'checks[]') assert.match(said, new RegExp(bounds[key] + ' characters at most, about ' + Math.floor(bounds[key] / 7) + ' words\\.$'), seq + ' ' + path + ': and in words');
     }
   }
   const requests = input('tools_nocode_requests_update').properties.requests;
