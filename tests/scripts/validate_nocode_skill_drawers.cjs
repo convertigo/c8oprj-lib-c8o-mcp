@@ -96,7 +96,8 @@ const DRAWER_BUDGET = 12000;
 // Then the row that puts an input and its button on one line (native-design.md) and what a capture lets an agent
 // report (checks.md) (11/12).
 // Then how a flow calls a server (generation-quality.md) (11/12).
-const SKILL_TEXT_SHA256 = '68d0eda18af475073bca42b770689c0e7ebebec27224e249b119eea2945524c9';
+// Then the first read of a form larger than one answer: its outline (workflow-existing.md) (11/12).
+const SKILL_TEXT_SHA256 = 'be39d982ec11ae6272b35b406211f60c86b1ec4a87f97cb2a5b751f713bd6ab6';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

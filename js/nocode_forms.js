@@ -3127,6 +3127,9 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   // (test-nocode, 23/11) answered nearly 3 million characters to each edit, cut to its first 14,000 for the agent and too
   // large to keep in pages, at the cost of converting it twice more on the server.
   var AGENT_FORM_MAX_CHARS = 200000;
+  // What one answer holds, as the client weighs it (js/mcp_answer_pages.js: 14,000 characters of JSON indented by 2, less
+  // the room of the other fields): a form over it is read by its outline, then by parts.
+  var WHOLE_FORM_ONE_ANSWER = 12500;
   function formOutline(view, chars) {
     var components = Array.isArray(view.formulaire) ? view.formulaire.length : 0;
     var pages = (Array.isArray(view.pages) ? view.pages : []).map(function (page) { return page && (page.name || page.pageTechName); }).filter(function (name) { return name != null && String(name).length; });
@@ -3515,6 +3518,30 @@ C8O.nocodeForms = C8O.nocodeForms || {};
           },
           outline: formMap(current)
         }, current, options);
+      }
+    }
+    // A form that does not fit one answer is not answered whole unless asked (whole:true): an application of 113,000
+    // characters came in 11 answer pages, 210,000 characters as the client weighs them (JSON indented by 2, 4 characters
+    // in 10 of indentation), of which an agent that changes a label or moves a button needs a few names (10/12). Its
+    // outline (the pages, their inputs, buttons and what they do, the tables) says what to read next.
+    if (!flag(question.whole)) {
+      var weighed = JSON.stringify(view, null, 2).length;
+      if (weighed > WHOLE_FORM_ONE_ANSWER) {
+        var lines = appOutlineOf(current, options);
+        // an answer page holds about 10,500 characters of the form as it is stored in pages (measured: 112,904 in 11)
+        var answerPages = Math.ceil(JSON.stringify(view).length / 10500);
+        var narrow = {
+          status: "ok", fetched: true, id: String(current._id), rev: String(current._rev), name: current.name,
+          formNotAnswered: {
+            chars: weighed,
+            pages: answerPages,
+            reason: "The form is " + weighed + " characters, about " + answerPages + " answer pages: its outline is answered instead.",
+            read: "Read only the part you need: component, page or flow (names from the outline), find for a word, warnings for the validation. " +
+              "An edit (nocode-form-edit) takes these names and answers what it changed. whole:true answers the form whole (about " + answerPages + " answer pages): rarely needed."
+          }
+        };
+        if (lines) { narrow.appOutline = lines; } else { narrow.outline = formMap(current); }
+        return withStyleSheets(narrow, current, options);
       }
     }
     if (outlines) { outlines.rememberWholeRead(conversationId, current._id, current._rev); }

@@ -538,3 +538,34 @@ test('a write that takes a column out of a save by name warns; a read-only input
   // the guidance says what a save by name writes
   assert.match(clone(h.client.contract({ sections: 'generationQuality.data' })).sections['generationQuality.data'].data.savedInputs, /a read-only input too \(disabled: true, the way to hold a computed value\), not one turned off \(componentDisabled\)/);
 });
+
+// ---- 3. the first read of an application --------------------------------------------------------------------------------
+
+test('a form larger than one answer is read by its outline first, whole only when asked', t => {
+  const h = harness();
+  const { id } = largeForm(h);
+  const weigh = pagesApi();
+  const whole = clone(h.client.read(id, { whole: true }, h.auth));
+  const before = weigh('tools_nocode_form_get', whole);
+  assert.ok(whole.form && before.pages > 5, JSON.stringify(before));
+  const first = clone(h.client.read(id, {}, h.auth));
+  const after = weigh('tools_nocode_form_get', first);
+  t.diagnostic('measure nocode-form-get (application of ' + JSON.stringify(whole.form).length + ' characters): whole ' + JSON.stringify(before) + ', first read ' + JSON.stringify(after));
+  assert.equal(first.form, undefined);
+  assert.equal(after.pages, 1);
+  assert.ok(after.chars < 8000, after.chars + ' characters');
+  assert.equal(first.formNotAnswered.pages, before.pages);
+  assert.match(first.formNotAnswered.reason, /^The form is \d+ characters, about \d+ answer pages: its outline is answered instead\.$/);
+  assert.match(first.formNotAnswered.read, /Read only the part you need: component, page or flow \(names from the outline\), find for a word, warnings for the validation/);
+  assert.match(first.formNotAnswered.read, /whole:true answers the form whole \(about \d+ answer pages\): rarely needed/);
+  assert.match(first.appOutline[0], /^Application « Bibliothèque »/);
+  assert.ok(first.appOutline.some(line => /code_2/.test(line)), 'the names an edit takes');
+  // a part is read as before, and a form that fits one answer is still answered whole
+  assert.equal(clone(h.client.read(id, { component: 'code_2' }, h.auth)).components.length, 1);
+  const small = h.client.create(searchPage(), h.auth).id;
+  const smallRead = clone(h.client.read(small, {}, h.auth));
+  assert.ok(smallRead.form && smallRead.form.formulaire.length === 2);
+  assert.equal(smallRead.formNotAnswered, undefined);
+  // the tool says so
+  assert.match(read('_c8oProject/sequences/tools_nocode_form_get.yaml'), /a form that fits one answer is answered whole and a larger one by that outline of the application with formNotAnswered/);
+});
