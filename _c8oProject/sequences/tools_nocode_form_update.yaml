@@ -1,7 +1,7 @@
 accessibility: Private
 comment: |
   Update a No Code form through C8Oforms APIs
-  Fetches the form through C8Oforms.APIV2_getDocument, applies a JSON merge patch, validates it, then persists only through C8Oforms.APIV2_updateFormulaireDocument.
+  Fetches the form through C8Oforms.APIV2_getDocument, applies a JSON merge patch, validates it, then persists only through C8Oforms.APIV2_updateFormulaireDocument. It answers what it changed (changed: the components, pages and flows added, moved, updated and removed, with ids, names and places), the new rev and the validation, not the form (whole:true adds the saved form).
 responseTimeout: 300
 ↓Run [steps.SimpleStep-1780100000401]: 
   expression: |
@@ -13,6 +13,8 @@ responseTimeout: 300
     var askedUpdateId = writeJob.jobIdOf(typeof updateId !== "undefined" ? updateId : null);
     var patchObject = askedUpdateId.length && writeJob.empty(patch) ? {} : C8O.nocodeForms.parseObject(patch, "patch", {});
     var writeOptions = { project: project, rev: rev, token: C8O.nocodeForms.callerToken({ token: token }) };
+    // the saved form whole in the answer only when asked: a write answers what it changed (js/nocode_forms.js describeWrite)
+    writeOptions.whole = (typeof whole !== "undefined") ? whole : false;
     // a thumbnail named by an attachment of the user is read with the key of this request (js/nocode_forms.js)
     writeOptions.readAttachment = C8O.nocodeForms.attachmentReader();
     var writeOwner = writeJob.owner(writeOptions.token);
@@ -61,6 +63,10 @@ responseTimeout: 300
 ↓updateId [variables.RequestableVariable-1795430000401]: 
   comment: Id of an update that answered status running. Given alone with id (no patch), the call waits for that same update and answers its result.
   description: Id of an update that answered status running. Given alone with id (no patch), the call waits for that same update and answers its result.
+↓whole [variables.RequestableVariable-1797100000602]: 
+  comment: Set true to also answer the saved form whole. By default the answer says what the write changed, not the form.
+  description: Set true to also answer the saved form whole. By default the answer says what the write changed, not the form.
+  value: false
 ↓reveal [variables.RequestableVariable-1782955200401]: 
   comment: Set true to request visible No Code Studio reveal after the form is updated.
   description: Set true to request visible No Code Studio reveal after the form is updated.

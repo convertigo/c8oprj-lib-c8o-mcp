@@ -1507,6 +1507,11 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
           type: "string",
           description: "updateId of an update that answered status running (a large form): given alone with id, no patch, the call waits for that same update and answers its result. Never send the patch of a running update again."
         },
+        whole: {
+          type: "boolean",
+          default: false,
+          description: "Optional. The answer says what the write changed (changed: added, moved, updated, removed, with ids and names), not the form. true also answers the saved form whole: many answer pages on an application, rarely needed (read a part with nocode-form-get instead)."
+        },
         token: nocodeFormsTokenProperty(),
         reveal: {
           type: "boolean",
@@ -2123,6 +2128,11 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         editId: {
           type: "string",
           description: "editId of an edit that answered status running (a large form): given alone with id, no operations, the call waits for that same edit and answers its result. Never send the operations of a running edit again."
+        },
+        whole: {
+          type: "boolean",
+          default: false,
+          description: "Optional. The answer says what the write changed (changed: added, moved, updated, removed, with ids and names), not the form. true also answers the saved form whole: many answer pages on an application, rarely needed (read a part with nocode-form-get instead)."
         },
         token: nocodeFormsTokenProperty(),
         reveal: {
@@ -3811,7 +3821,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
           page: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }], description: "Optional name, pageTechName or number from 1 of a page, or a list of them. Answers each page with its components." },
           flow: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }], description: "Optional id or name of a flow, or a list of them. Answers each flow with its steps and the components that run it (usedBy)." },
           outline: { anyOf: [{ type: "string", enum: ["app"] }, { type: "boolean" }], description: "Optional. \"app\" answers the outline of the application in about 3,000 characters (appOutline): its tables (columns with their type, the primary field, the select choices, the rows), the data each page shows (the table and columns of a list, a chart, a field fed by the selected row), its inputs, and each button with what its flow does (open a page, add a row with the columns it writes, refresh, reset), the theme: start from it, then read only the parts you need. true answers the map of the form: the pages with every component (name:type, nested under their container) and the flows (id, name, steps, triggers)." },
-          whole: { type: "boolean", description: "Optional. A form too large to answer whole (over 200,000 characters) answers its outline: true answers it whole anyway, in many answer pages." },
+          whole: { type: "boolean", description: "Optional. A form larger than one answer is answered by its outline (formNotAnswered says its size): true answers it whole anyway, in many answer pages. Rarely needed: read a part (component, page, flow, find) instead." },
           warnings: { type: "boolean", description: "Optional. true answers the validation of the saved form (issues and warnings, a warning repeated on many components grouped) instead of the form; with component, page or flow, those of these parts only. An edit answers only the warnings it brought or touched, with the count of the others." },
           token: nocodeFormsTokenProperty()
         },

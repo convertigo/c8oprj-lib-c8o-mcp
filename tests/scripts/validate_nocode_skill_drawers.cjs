@@ -90,7 +90,14 @@ const DRAWER_BUDGET = 12000;
 // outline (SKILL.md tool order, workflow-existing.md step 4, the two bullets on reading merged to stay within budget).
 // Then the rows written by the agent and the installed application of a published form (10/12): nocode-baserow-rows-create
 // and -update, nocode-form-pwa-update, the drawer publishing.md and "Writing rows" in checks.md.
-const SKILL_TEXT_SHA256 = '249fdfa217019ebffe2fa365614c3301bde656c9b2f0d080982100f6e7472fca';
+// Then what an edit answers (11/12): `changed`, what it added, moved, updated and removed, instead of the saved form
+// (SKILL.md tool order and Long answers, workflow-new.md step 1, workflow-existing.md step 4, whose two bullets on the
+// answer of an edit are merged to stay within budget).
+// Then the row that puts an input and its button on one line (native-design.md) and what a capture lets an agent
+// report (checks.md) (11/12).
+// Then how a flow calls a server (generation-quality.md) (11/12).
+// Then the first read of a form larger than one answer: its outline (workflow-existing.md) (11/12).
+const SKILL_TEXT_SHA256 = 'be39d982ec11ae6272b35b406211f60c86b1ec4a87f97cb2a5b751f713bd6ab6';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);
@@ -165,7 +172,7 @@ test('a write is told with the names No Code Studio shows, never an id, a rev, a
   assert.match(readSkillFile('workflow-new.md'), /tell the user what it made with the names they will see \(`form-rules\.md`\), keep the id for your calls/);
   // a script returns next with the fields it reads, so the words of the answer reach the agent (bench run 04/12: an edit
   // told « page_test » and « reset_fields » while its script returned { status, saved, id, rev, validation })
-  assert.match(summary, /return `\{ status, saved, id, rev, validation, next \}` and what you check/);
+  assert.match(summary, /return `\{ status, saved, id, rev, changed, validation, next \}` and what you check/);
   assert.match(readSkillFile('workflow-new.md'), /Then read `status`, `saved`, `id`, `rev`, `validation` and `next` after a create or an edit/);
   assert.doesNotMatch(readSkillFile('workflow-new.md'), /bindings\): report it,/);
   const app = fs.readFileSync(path.join(root, 'js/nocode_app.js'), 'utf8');

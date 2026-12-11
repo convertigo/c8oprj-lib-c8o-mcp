@@ -217,7 +217,8 @@ test('cd535141: a reference the saved form already had is reported, not refused,
   byName(stored, 'orders').config.html = '<p>' + referenceText('1790000000000', 'gone.value') + '</p>';
   const renamed = h.client.edit(id, [{ action: 'set_root', patch: { name: 'Ventes 2' } }], h.auth);
   assert.equal(renamed.saved, true, JSON.stringify(renamed.validation || renamed.error));
-  assert.equal(codes(renamed.validation.warnings, 'unknown_reference_id').length, 1);
+  // a warning the form already had, on a component this edit did not change: counted, not listed
+  assert.equal(renamed.validation.otherWarnings.byCode.unknown_reference_id, 1, JSON.stringify(renamed.validation));
   assert.equal(renamed.referencesResolved, undefined, 'a reference the edit did not bring is left as it is');
   assert.match(byName(h.state.forms[id], 'orders').config.html, /\$\$START1790000000000\{/);
 });

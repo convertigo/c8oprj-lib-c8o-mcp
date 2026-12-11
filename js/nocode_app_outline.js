@@ -297,6 +297,13 @@ C8O.nocodeAppOutline = C8O.nocodeAppOutline || {};
     return color.length ? "main color " + color : "";
   }
 
+  // An input whose answer a save by name (forms_AddRow) writes into the column of its name.
+  api.savedByName = function (item) {
+    var off = item && item.config && (item.config.componentDisabled === true || item.config.componentDisabled === "true");
+    return !!(item && INPUT_TYPES[item.type] && !off);
+  };
+  api.tableIdOf = function (formsConfig) { return tableIdOf(parsed(formsConfig)); };
+
   // The outline as lines. tables: [{ id, name, base, baseId, columns: [Baserow fields], rows }] (what is known; the
   // columns the form uses otherwise).
   api.lines = function (form, tables, options) {
@@ -318,7 +325,10 @@ C8O.nocodeAppOutline = C8O.nocodeAppOutline || {};
       while (current && current.parentRef != null && byId[String(current.parentRef)] && guard++ < 50) { current = byId[String(current.parentRef)]; }
       return trimmed(current && current.config && current.config.page);
     }
-    var inputs = formulaire.filter(function (item) { return item && INPUT_TYPES[item.type] && !(item.config && item.config.disabled === true); }).map(function (item) {
+    // The inputs a save by name writes: a read-only one too (disabled: its default, its computation and the steps of a
+    // flow still fill it, and it is saved with the answer), not one turned off (componentDisabled: as if it did not
+    // exist). Leaving the read-only ones out made an agent believe its computed columns were no longer written (10/12).
+    var inputs = formulaire.filter(api.savedByName).map(function (item) {
       return { name: trimmed(item.name), page: rootPage(item) };
     });
     var ctx = { tables: { byId: byTable, list: list.filter(function (table) { return !!table; }) }, byId: byId, pageNames: pageNames, inputs: inputs };

@@ -650,18 +650,27 @@ test('nocode-form-get: the same revision read whole again in a conversation answ
   outlines.store = () => store.server;
   outlines.newMap = store.newMap;
   const read = options => plain(h.sandbox.C8O.nocodeForms.read(r.id, {}, { token: 't', ...options }));
-  assert.ok(read({ conversationId: 'c1' }).form, 'the first read answers the form');
+  // an application larger than one answer: its first read answers its outline, whole:true the form
+  const first = read({ conversationId: 'c0' });
+  assert.equal(first.form, undefined);
+  assert.match(first.formNotAnswered.reason, /^The form is \d+ characters, about \d+ answer pages: its outline is answered instead\.$/);
+  assert.match(first.formNotAnswered.read, /component, page or flow \(names from the outline\).*whole:true answers the form whole/);
+  assert.match(first.appOutline[0], /^Application « Suivi de projets »/);
+  assert.equal(first.alreadyRead, undefined);
+  const whole = options => plain(h.sandbox.C8O.nocodeForms.read(r.id, { whole: true }, { token: 't', ...options }));
+  assert.ok(whole({ conversationId: 'c1' }).form, 'whole:true answers the form');
   const again = read({ conversationId: 'c1' });
   assert.equal(again.form, undefined);
   assert.match(again.alreadyRead.message, /already read this form whole at this revision \(2-x, about 1 min ago\).*component, page or flow.*whole:true reads it whole again/);
   assert.match(again.appOutline[0], /^Application « Suivi de projets »/);
   assert.ok(JSON.stringify(again).length < 4000, JSON.stringify(again).length + ' characters');
-  assert.ok(read({ conversationId: 'c2' }).form, 'another conversation reads it whole');
-  assert.ok(read({}).form, 'a call outside a conversation reads it whole');
-  assert.ok(plain(h.sandbox.C8O.nocodeForms.read(r.id, { whole: true }, { token: 't', conversationId: 'c1' })).form, 'whole:true reads it whole again');
-  // a new revision is read whole
+  assert.equal(read({ conversationId: 'c2' }).alreadyRead, undefined, 'another conversation has not read it');
+  assert.ok(whole({}).form, 'a call outside a conversation reads it whole when asked');
+  assert.ok(whole({ conversationId: 'c1' }).form, 'whole:true reads it whole again');
+  // a new revision has not been read: its outline, without the reminder
   h.forms[r.id]._rev = '3-y';
-  assert.ok(read({ conversationId: 'c1' }).form);
+  assert.equal(read({ conversationId: 'c1' }).alreadyRead, undefined);
+  assert.ok(read({ conversationId: 'c1' }).appOutline);
 });
 
 test('nocode-app-create saves no form when Baserow refuses the schema, and says the retry is safe', () => {
