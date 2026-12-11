@@ -427,6 +427,64 @@ test('pwa-update changes the settings given of the installed application, keeps 
   }
 });
 
+// test-nocode 11/12: { name: "Vérif b62" } on an application named "Vérif b62 09h29" left "Vérif b62 09h29" under the
+// icon; the agent saw it in the answer, called again with shortName, then a third time with the same settings.
+test('pwa-update: a short name that was the name follows a new name; one set apart stays, and the answer says which and how to change it', () => {
+  const same = harness({ docs: installed('authenticated', { name: 'Vérif b62 09h29', shortName: 'Vérif b62 09h29' }) });
+  const followed = same.pwaUpdate({ name: 'Vérif b62', themeColor: '#2E7D32' });
+  assert.equal(followed.status, 'ok', JSON.stringify(followed));
+  assert.equal(same.state.publishes.length, 1, 'one call');
+  assert.deepEqual([same.state.publishes[0].meta.pwa.name, same.state.publishes[0].meta.pwa.shortName], ['Vérif b62', 'Vérif b62']);
+  assert.deepEqual([followed.application.name, followed.application.shortName], ['Vérif b62', 'Vérif b62']);
+  assert.deepEqual(clone(followed.notes).map(n => n.code), ['short_name_follows_name']);
+  assert.match(followed.notes[0].message, /Give shortName to set another one/);
+
+  // an application whose document never held a short name (a first publication): the same
+  const bare = harness({ docs: republished('authenticated') });
+  bare.state.docs['published_' + DRAFT + '_pwa_document'].name = 'Inscription';
+  assert.equal(bare.pwaUpdate({ name: 'Inscriptions 2027' }).application.shortName, 'Inscriptions 2027');
+
+  // a short name set apart from the name stays; the answer says it and how to change it
+  const apart = harness({ docs: installed('authenticated') });
+  const kept = apart.pwaUpdate({ name: 'Inscriptions' });
+  assert.deepEqual([apart.state.publishes[0].meta.pwa.name, apart.state.publishes[0].meta.pwa.shortName], ['Inscriptions', 'Inscr']);
+  assert.deepEqual(clone(kept.notes).map(n => n.code), ['short_name_kept']);
+  assert.match(kept.notes[0].message, /^shortName \(the label under the icon\) stays "Inscr": it was set apart from the name\. Call again with shortName alone to change it/);
+
+  // a new name too long for a short name: the short name stays, with the reason
+  const long = harness({ docs: installed('authenticated', { name: 'Inscription', shortName: 'Inscription' }) });
+  const tooLong = long.pwaUpdate({ name: 'Inscriptions aux activités de l’été 2027' });
+  assert.equal(long.state.publishes[0].meta.pwa.shortName, 'Inscription');
+  assert.match(tooLong.notes[0].message, /stays "Inscription": the new name has 40 characters and a short name 30 at most\./);
+
+  // both given, or no name: no note, as before
+  const both = harness({ docs: installed('authenticated', { name: 'A', shortName: 'A' }) });
+  const explicit = both.pwaUpdate({ name: 'Bibliothèque', shortName: 'Biblio' });
+  assert.equal(explicit.notes, undefined);
+  assert.deepEqual([both.state.publishes[0].meta.pwa.name, both.state.publishes[0].meta.pwa.shortName], ['Bibliothèque', 'Biblio']);
+  assert.equal(harness({ docs: installed('authenticated') }).pwaUpdate({ backgroundColor: '#ffffff' }).notes, undefined);
+});
+
+test('pwa-update sends nothing when the installed application already has the settings given, and says so', () => {
+  const h = harness({ docs: installed('anonymous', { name: 'Vérif b62', shortName: 'Vérif b62', themeColor: '#2e7d32' }) });
+  for (const args of [{ shortName: 'Vérif b62' }, { name: 'Vérif b62', themeColor: '#2E7D32' }, { backgroundColor: '#222222' }]) {
+    const again = h.pwaUpdate(args);
+    assert.deepEqual([again.status, again.updated, again.unchanged], ['ok', false, true], JSON.stringify(args));
+    assert.match(again.next, /already has these settings: nothing was sent, do not call again with them/);
+    assert.deepEqual(clone(again.application), { name: 'Vérif b62', shortName: 'Vérif b62', themeColor: '#2e7d32', backgroundColor: '#222222', icon: 'unchanged', access: 'anonymous' });
+    assert.match(again.link, /published_form-draft-1/);
+  }
+  assert.equal(h.state.publishes.length, 0);
+  // one setting that differs, or an icon, is an update
+  assert.equal(h.pwaUpdate({ name: 'Vérif b62', themeColor: '#2E7D33' }).updated, true);
+  assert.equal(h.pwaUpdate({ iconColor: '#336699' }).updated, true);
+  assert.equal(h.state.publishes.length, 2);
+  // the tool says it in its description, and that it needs no read of the form first
+  const sequence = read('_c8oProject/sequences/tools_nocode_form_pwa_update.yaml');
+  assert.match(sequence, /A name given without shortName: a short name that was the same as the name takes the new name too, one set apart stays, and notes says which/);
+  assert.match(sequence, /the id of the form is enough, no nocode-form-get before it/);
+});
+
 test('pwa-update checks that the icon is a PNG or JPEG image of a fitting size, then sends it as the file of the screen', () => {
   const h = harness({ docs: installed('authenticated') });
   const square = h.pwaUpdate({ icon: png(512, 512) });

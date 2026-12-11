@@ -367,14 +367,57 @@ C8O.nocodePublish = C8O.nocodePublish || {};
       return out("invalid", "not_published", "This form has no installed application yet: it is made at its first publication (nocode-form-publish, on the request of the user). Nothing was changed.", { id: formId });
     }
     var access = accessOf(pwaBefore, publishedBefore);
+    var nameBefore = trimmed(pwaBefore.name) || trimmed(draft.name) || formId;
+    var shortOwn = trimmed(pwaBefore.shortName);
+    var shortBefore = shortOwn || trimmed(draft.name) || formId;
+    // A new name given without a short name: the short name that was the name (as the first publication writes it), or
+    // that the application never had, takes the new name too when it fits; one the user had set apart stays, and the
+    // answer says so and how to change it. test-nocode 11/12: a rename left the old name under the icon, and the agent
+    // found it only by reading the answer, then called twice more.
+    var renamed = !!settings.name && settings.name !== nameBefore;
+    var shortFollows = renamed && !settings.shortName && (!shortOwn.length || shortOwn === nameBefore) && settings.name.length <= PWA_SHORT_NAME_MAX;
+    var notes = [];
+    if (shortFollows) {
+      notes.push({ code: "short_name_follows_name", message: "shortName (the label under the icon) was the name of the application, so it is the new name too. Give shortName to set another one." });
+    } else if (renamed && !settings.shortName) {
+      notes.push({ code: "short_name_kept", message: "shortName (the label under the icon) stays " + JSON.stringify(shortBefore) + ": " +
+        (settings.name.length > PWA_SHORT_NAME_MAX
+          ? "the new name has " + settings.name.length + " characters and a short name " + PWA_SHORT_NAME_MAX + " at most."
+          : "it was set apart from the name.") +
+        " Call again with shortName alone to change it, when the user wants the label under the icon changed too." });
+    }
+    // Every setting given is already the one the installed application holds: nothing is sent to C8Oforms.
+    var same = !icon && !settings.iconColor &&
+      (!settings.name || settings.name === trimmed(pwaBefore.name)) &&
+      (!settings.shortName || settings.shortName === shortOwn) &&
+      (!settings.themeColor || settings.themeColor.toLowerCase() === trimmed(pwaBefore.themeColor).toLowerCase()) &&
+      (!settings.backgroundColor || settings.backgroundColor.toLowerCase() === trimmed(pwaBefore.backgroundColor).toLowerCase());
+    if (same) {
+      return {
+        status: "ok",
+        updated: false,
+        unchanged: true,
+        id: formId,
+        application: {
+          name: nameBefore,
+          shortName: shortBefore,
+          themeColor: trimmed(pwaBefore.themeColor) || DEFAULT_THEME_COLOR,
+          backgroundColor: trimmed(pwaBefore.backgroundColor) || DEFAULT_BACKGROUND_COLOR,
+          icon: "unchanged",
+          access: access
+        },
+        link: publishedLink(project, publishedBefore, publishedId, opts.linkRoot),
+        next: "The installed application already has these settings: nothing was sent, do not call again with them."
+      };
+    }
     var pwa = {
       backgroundColor: settings.backgroundColor || trimmed(pwaBefore.backgroundColor) || DEFAULT_BACKGROUND_COLOR,
-      name: settings.name || trimmed(pwaBefore.name) || trimmed(draft.name) || formId,
+      name: settings.name || nameBefore,
       notAnonymous: access !== "anonymous",
       originalFormId: publishedId,
       querystr: pwaBefore.queryStr != null ? String(pwaBefore.queryStr) : "",
       queryStr: pwaBefore.queryStr != null ? String(pwaBefore.queryStr) : "",
-      shortName: settings.shortName || trimmed(pwaBefore.shortName) || trimmed(draft.name) || formId,
+      shortName: settings.shortName || (shortFollows ? settings.name : shortBefore),
       themeColor: settings.themeColor || trimmed(pwaBefore.themeColor) || DEFAULT_THEME_COLOR,
       // no new icon: the one of the application stays; originalThumbnail is never sent (it would change the thumbnail of
       // the form too)
@@ -431,6 +474,9 @@ C8O.nocodePublish = C8O.nocodePublish || {};
       link: publishedLink(project, published, publishedId, opts.linkRoot),
       next: "Tell the user what changed with the names of No Code Studio. An installed application takes the new name, colors and icon when the phone or the browser updates it; reinstalling it shows them at once."
     };
+    if (notes.length) {
+      result.notes = notes;
+    }
     if (warnings.length) {
       result.warnings = warnings;
     }
