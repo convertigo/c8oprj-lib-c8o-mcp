@@ -152,3 +152,27 @@ test('the validation of a form adds these warnings to the ones of C8Oforms', () 
   const hook = source.slice(source.indexOf('function withStructureWarnings'), source.indexOf('function formBindingCount'));
   assert.match(hook, /found = found\.concat\(flowValueWarnings\(form\)\)/);
 });
+
+// saveTo.values { formula, path } and { step, path } (11/12): the C8Oforms compiler takes a component, { field, path },
+// { user } or { value }; the tools write the reference the viewer resolves, measured on the bench: a formula's key and
+// a step's answer read at c8opath value.<path>, a formula's whole value at "".
+test('saveTo.values takes { formula, path } and { step, path }, written as the reference the viewer reads', () => {
+  const reduced = { flows: [{ id: 'search', elements: [{ type: 'if_else', condition: { expression: "api.rows('known').length == 0" }, then: [
+    { type: 'submit', name: 'keep', saveTo: { table: 7, values: { Key: 'key', Title: { step: 'lookup', path: 'document.object.title' }, Total: { formula: 'total' },
+      N: { formula: 'item', path: ['n'] }, Note: { value: 'kept' } } } }] }] }] };
+  const values = plain(F.writeSaveReferences(reduced, [], 'reduced')).flows[0].elements[0].then[0].saveTo.values;
+  assert.deepEqual(values, {
+    Key: 'key',
+    Title: { value: '$$STARTlookup{"c8otype":"path","c8opath":"value.document.object.title"}ENDlookup$$' },
+    Total: { value: '$$STARTtotal{"c8otype":"path","c8opath":""}ENDtotal$$' },
+    N: { value: '$$STARTitem{"c8otype":"path","c8opath":"value.n"}ENDitem$$' },
+    Note: { value: 'kept' }
+  });
+  assert.throws(() => F.writeSaveReferences({ saveTo: { values: { A: { formula: 'a b' } } } }, [], 'reduced'), /reduced\.saveTo\.values\.A: saveTo\.values \{ formula, path \} takes the name of a formula/);
+  assert.throws(() => F.writeSaveReferences({ saveTo: { values: { A: { step: 'x', path: 'a', table: 1 } } } }, [], 'reduced'), /nothing else/);
+  // a create, a compilation, a patch of nocode-form-update and the operations of nocode-form-edit go through it
+  const source = fs.readFileSync(path.join(root, 'js/nocode_forms.js'), 'utf8');
+  for (const call of ['writeSaveReferences(reduced, styleRepairs, "reduced")', 'writeSaveReferences(patch, styleRepairs, "patch")', 'writeSaveReferences(requestedOperations, keyRepairs, "operations")']) {
+    assert.ok(source.includes(call), call);
+  }
+});

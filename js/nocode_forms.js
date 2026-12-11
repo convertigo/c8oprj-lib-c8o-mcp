@@ -2106,6 +2106,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     // a compilation writes a new form: nothing saved (stored null)
     var styleRepairs = [];
     repairStyleWords(reduced, styleRepairs, "reduced");
+    writeSaveReferences(reduced, styleRepairs, "reduced");
     var compiled = withRepairs(formsRun("compile", { reduced: reduced, options: formsOptions(hasOwn(opts, "stored") ? opts : withOption(opts, "stored", null)) }, opts), reduced);
     if (styleRepairs.length && compiled && typeof compiled === "object") { compiled.repairs = ensureArray(compiled.repairs).concat(styleRepairs); }
     // a step only No Code Studio writes, in a creation or a compilation: the refusal says where the user adds it
@@ -2171,6 +2172,49 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     return value;
   }
   C8O.nocodeForms.repairStyleWords = repairStyleWords;
+  // saveTo.values { formula: "<name>", path } and { step: "<name>", path }: the value a formula or a step of the flow gave,
+  // written as the reference No Code Studio resolves at run time, { value: "$$START<name>{...c8opath...}END<name>$$" },
+  // whose name the tools then write as its id. The C8Oforms compiler takes a component, { field, path }, { user } or
+  // { value } only: an agent wrote nine hidden fields and nine set_value steps to save the answer of a call (11/12).
+  // path is read under the value, as in a {{ }} text: { step: "lookup", path: "document.object.title" }. Measured in the
+  // viewer (C8Oforms 2.4, contract v122): both are read from their entry, c8opath value.<path>.
+  var SAVE_VALUE_NAME = /^[A-Za-z_$][\w$]*$/;
+  var SAVE_VALUE_PATH = /^[^"\\{}$]*$/;
+  function saveValueReference(entry) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) { return null; }
+    var kind = hasOwn(entry, "formula") ? "formula" : hasOwn(entry, "step") ? "step" : null;
+    if (!kind) { return null; }
+    var keys = Object.keys(entry).filter(function (key) { return key !== kind && key !== "path"; });
+    var name = trimmed(entry[kind]);
+    var path = Array.isArray(entry.path) ? entry.path.map(String).join(".") : trimmed(entry.path);
+    if (keys.length || !SAVE_VALUE_NAME.test(name) || !SAVE_VALUE_PATH.test(path)) {
+      return { error: "saveTo.values { " + kind + ", path } takes the name of a " + kind + " (letters, digits, _) and a path of keys under its value " +
+        "(\"document.object.title\"), nothing else" };
+    }
+    // measured: a formula's key reads at value.<key> (c8opath "<key>" alone gives its whole value), "" its whole value;
+    // a step at value.<path> (document.object.title alone gives "")
+    var c8opath = path.length ? "value." + path : kind === "step" ? "value" : "";
+    return { value: "$$START" + name + "{\"c8otype\":\"path\",\"c8opath\":\"" + c8opath + "\"}END" + name + "$$" };
+  }
+  function writeSaveReferences(value, repairs, at, depth) {
+    if (!value || typeof value !== "object" || (depth || 0) > 60) { return value; }
+    if (Array.isArray(value)) {
+      value.forEach(function (item, index) { writeSaveReferences(item, repairs, at + "[" + index + "]", (depth || 0) + 1); });
+      return value;
+    }
+    var save = value.saveTo;
+    if (save && typeof save === "object" && save.values && typeof save.values === "object" && !Array.isArray(save.values)) {
+      Object.keys(save.values).forEach(function (column) {
+        var written = saveValueReference(save.values[column]);
+        if (!written) { return; }
+        if (written.error) { throw new Error(at + ".saveTo.values." + column + ": " + written.error); }
+        save.values[column] = written;
+      });
+    }
+    Object.keys(value).forEach(function (key) { writeSaveReferences(value[key], repairs, at + "." + key, (depth || 0) + 1); });
+    return value;
+  }
+  C8O.nocodeForms.writeSaveReferences = writeSaveReferences;
   // The refusal of a vertical alignment says where the alignment of a row is written.
   var ROW_ALIGNMENT_WAY = "To put the components of a row on one line (a button beside an input), set boxStyle.verticalAlign on their layout, not on each of them: " +
     "\"end\" aligns their bottom edges, \"center\" their middles (generationQuality.actionBar.inlineField of nocode-form-contract-get).";
@@ -3054,6 +3098,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     var currentForm = current && current.res ? current.res : current;
     var styleRepairs = [];
     repairStyleWords(patch, styleRepairs, "patch");
+    writeSaveReferences(patch, styleRepairs, "patch");
     var merged = formsRun("update", { form: currentForm, patch: patch }, options);
     var patched = merged.form;
     var referencesResolved = merged.referencesResolved;
@@ -3263,6 +3308,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       resolveAttachmentImages(requestedOperations, options);
       var keyRepairs = [];
       repairStyleWords(requestedOperations, keyRepairs, "operations");
+      writeSaveReferences(requestedOperations, keyRepairs, "operations");
       var checkedOperations = checkEditOperations(expandExpressionEdits(requestedOperations, currentForm), keyRepairs);
       var applied = formsRun("edit", { form: currentForm, operations: checkedOperations, options: formsOptions(options) }, options);
       var unread = unreadRootKeys(currentForm, applied.form, options);
