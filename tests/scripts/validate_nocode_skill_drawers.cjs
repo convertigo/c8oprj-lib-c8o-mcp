@@ -117,7 +117,15 @@ const DRAWER_BUDGET = 12000;
 // Then how a click in a description is wired, and its warnings (readable-interface.md) (11/12).
 // Then the user's request and work: answer a question, complete what the user made, ask before a removal, keep a path that
 // works until its replacement is checked (SKILL.md) (11/12).
-const SKILL_TEXT_SHA256 = 'd233e97742c88a1383f7ac3d1308cfbbc422b7ae481892b0fbfbbf3d57730973';
+// Then the values of flows and texts measured in the viewer (flow-values.md), and an "already exists" check that no longer
+// relies on is_empty on a grid, which tests its selected row (generation-quality.md) (11/12).
+// Then a flow told saved and valid, never tried, unless it ran and was seen working, and a trial in the user's application
+// announced and removed (SKILL.md Speaking to the user) (11/12).
+// Then that rule moved to flow-values.md with the measured truth of a condition, refresh_grid waitRows, the saveTo { formula }
+// and { step } shapes and one complete example; the bootstrap paragraph said in fewer words (the core stays at its size) (11/12).
+// Then actions.<step>.value saved as the reference No Code Studio writes, the entry alone never used, and a flow run from
+// the key, not from a change of the list (test-nocode, 11/12) (flow-values.md).
+const SKILL_TEXT_SHA256 = '8391397cd8dd4e998b68c3a8a1d159588b772392bde71dac94b190851ae53402';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

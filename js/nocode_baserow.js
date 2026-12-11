@@ -471,14 +471,114 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
     var text = trimmed(value).toLowerCase();
     try {
       text = String(java.text.Normalizer.normalize(new java.lang.String(text), java.text.Normalizer.Form.NFD)).replace(/[\u0300-\u036f]/g, "");
-    } catch (_noNormalizer) {}
+    } catch (_noNormalizer) {
+      if (typeof text.normalize === "function") {
+        text = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      }
+    }
     return text;
+  }
+
+  // How close two names are once case and accents are ignored, 0 to 1: one inside the other, else the share of their
+  // letters an edit keeps (Levenshtein), raised by a word of four letters or more they share. A workspace named by the
+  // user and not found is answered with the closest names, so the agent asks instead of creating a second one
+  // (usage feedback 11/12: 39 workspaces in 4 pages, the one named not among them, a workspace of that name created).
+  function nameCloseness(a, b) {
+    var x = catalogNameKey(a);
+    var y = catalogNameKey(b);
+    if (!x.length || !y.length) {
+      return 0;
+    }
+    if (x === y) {
+      return 1;
+    }
+    if (Math.min(x.length, y.length) >= 3 && (x.indexOf(y) >= 0 || y.indexOf(x) >= 0)) {
+      return 0.9;
+    }
+    var previous = [];
+    for (var j = 0; j <= y.length; j++) {
+      previous.push(j);
+    }
+    for (var i = 1; i <= x.length; i++) {
+      var current = [i];
+      for (var k = 1; k <= y.length; k++) {
+        current.push(Math.min(previous[k] + 1, current[k - 1] + 1, previous[k - 1] + (x.charAt(i - 1) === y.charAt(k - 1) ? 0 : 1)));
+      }
+      previous = current;
+    }
+    var score = 1 - previous[y.length] / Math.max(x.length, y.length);
+    var words = x.split(/[^a-z0-9]+/).filter(function (word) { return word.length >= 4; });
+    var shared = y.split(/[^a-z0-9]+/).some(function (word) { return word.length >= 4 && words.indexOf(word) >= 0; });
+    return shared ? Math.max(score, 0.6) : score;
+  }
+
+  // The items whose name is close to the one wanted (nameCloseness 0.5 or more), the closest first, at most max.
+  function closestByName(items, wanted, max) {
+    return ensureArray(items).map(function (item) {
+      return { item: item, score: nameCloseness(item && item.name, wanted) };
+    }).filter(function (entry) {
+      return entry.score >= 0.5 && entry.score < 1;
+    }).sort(function (a, b) {
+      return b.score - a.score;
+    }).slice(0, max || 5).map(function (entry) {
+      return { id: entry.item.id, name: entry.item.name };
+    });
+  }
+
+  // The workspaces of the user's own Baserow account, those without a base included (the catalog lists workspaces
+  // through their bases: an empty workspace was not in it, and a schema naming it created a second one). null when they
+  // cannot be read: the catalog is then answered as before.
+  function readUserWorkspaces(bearer) {
+    if (!trimmed(bearer).length) {
+      return null;
+    }
+    try {
+      var response = withoutLogs(function () {
+        return callBaserowTransaction("_api_workspaces__GET", { __header_Authorization: bearer });
+      });
+      if (transactionError(response)) {
+        return null;
+      }
+      var list = (response && response.document && response.document.array) ||
+        (response && response.doc && response.doc.document && response.doc.document.array) || (response && response.array);
+      if (list == null) {
+        return null;
+      }
+      return ensureArray(list).map(function (item) {
+        return { id: numberOrNull(item && item.id), name: trimmed(item && item.name) };
+      }).filter(function (item) { return item.id != null; });
+    } catch (_workspacesUnread) {
+      return null;
+    }
+  }
+
+  // The catalog with the user's workspaces that hold no base, each { id, name, bases: [] }, after the others.
+  function withEmptyWorkspaces(catalog, workspaces) {
+    if (!workspaces) {
+      return catalog;
+    }
+    var known = {};
+    ensureArray(catalog.workspaces).forEach(function (workspace) { known[String(workspace.id)] = true; });
+    workspaces.forEach(function (workspace) {
+      if (!known[String(workspace.id)]) {
+        known[String(workspace.id)] = true;
+        catalog.workspaces.push({ id: workspace.id, name: workspace.name, bases: [] });
+      }
+    });
+    return catalog;
   }
 
   function catalogFiltered(filters) {
     filters = filters || {};
     return numberOrNull(filters.workspaceId) != null || numberOrNull(filters.databaseId) != null || numberOrNull(filters.tableId) != null ||
-      trimmed(filters.databaseName).length > 0 || trimmed(filters.tableName).length > 0;
+      trimmed(filters.workspaceName).length > 0 || trimmed(filters.databaseName).length > 0 || trimmed(filters.tableName).length > 0;
+  }
+
+  // A filter on the workspace alone answers the workspaces themselves, with all their bases, those without a table and
+  // the empty workspaces included.
+  function workspaceOnlyFilter(filters) {
+    return numberOrNull(filters.databaseId) == null && numberOrNull(filters.tableId) == null &&
+      !trimmed(filters.databaseName).length && !trimmed(filters.tableName).length;
   }
 
   function filterCatalog(catalog, filters) {
@@ -487,8 +587,24 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
     var tableId = numberOrNull(filters.tableId);
     var databaseName = catalogNameKey(filters.databaseName);
     var tableName = catalogNameKey(filters.tableName);
+    var workspaceName = catalogNameKey(filters.workspaceName);
     if (!catalogFiltered(filters)) {
       return catalog;
+    }
+    if (workspaceOnlyFilter(filters)) {
+      var chosen = ensureArray(catalog.workspaces).filter(function (workspace) {
+        return (workspaceId == null || numberOrNull(workspace.id) === workspaceId) &&
+          (!workspaceName.length || catalogNameKey(workspace.name) === workspaceName);
+      });
+      var chosenBases = [];
+      var chosenTables = [];
+      chosen.forEach(function (workspace) {
+        ensureArray(workspace.bases).forEach(function (base) {
+          chosenBases.push(base);
+          ensureArray(base.tables).forEach(function (table) { chosenTables.push(cloneShallow(table)); });
+        });
+      });
+      return { workspaces: chosen, bases: chosenBases, tables: chosenTables };
     }
 
     var workspaces = [];
@@ -528,6 +644,9 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
         continue;
       }
       if (tableName.length && catalogNameKey(table.name) !== tableName) {
+        continue;
+      }
+      if (workspaceName.length && catalogNameKey(table.workspaceName) !== workspaceName) {
         continue;
       }
 
@@ -702,6 +821,28 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
       workspaces.push(workspace);
     }
     return workspaces;
+  }
+
+  // The names view: each workspace with its bases, each base one line « name (id, n tables) », enough to choose one, in
+  // one page. Past NAMES_VIEW_BUDGET characters as a client weighs the answer (JSON indented by 2) the bases are only
+  // counted (39 workspaces made 82,000 characters in the compact view, 4 pages).
+  var NAMES_VIEW_BUDGET = 12000;
+  function namesCatalog(catalog, notes) {
+    var full = ensureArray(catalog && catalog.workspaces).map(function (workspace) {
+      return {
+        id: workspace.id,
+        name: workspace.name,
+        bases: ensureArray(workspace.bases).map(function (base) {
+          var count = ensureArray(base.tables).length;
+          return base.name + " (" + base.id + ", " + count + " table" + (count === 1 ? "" : "s") + ")";
+        })
+      };
+    });
+    if (JSON.stringify(full, null, 2).length <= NAMES_VIEW_BUDGET) {
+      return full;
+    }
+    notes.push("The bases are counted, not named, to keep this answer in one page: call again with workspaceId or workspaceName to list the bases of one workspace.");
+    return full.map(function (workspace) { return { id: workspace.id, name: workspace.name, baseCount: workspace.bases.length }; });
   }
 
   function compactAuthentication(authentication) {
@@ -1172,7 +1313,9 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
     if (!schema.workspaceName.length) {
       return null;
     }
-    var workspace = findByIdOrName(catalog.workspaces, null, schema.workspaceName);
+    var workspace = findByIdOrName(catalog.workspaces, null, schema.workspaceName) || ensureArray(catalog.workspaces).filter(function (item) {
+      return catalogNameKey(item && item.name) === catalogNameKey(schema.workspaceName);
+    })[0] || null;
     if (workspace) {
       pushAction(plan, "workspace_exists", "Workspace already exists.", { workspaceId: workspace.id, workspaceName: workspace.name });
       return workspace;
@@ -1197,6 +1340,10 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
 
   function basesOfWorkspace(catalog, workspace) {
     var workspaceId = numberOrNull(workspace && workspace.id);
+    if (workspaceId == null && workspace && trimmed(workspace.name).length) {
+      // a workspace the plan creates holds no base yet
+      return [];
+    }
     if (workspaceId == null) {
       return ensureArray(catalog.bases);
     }
@@ -1217,7 +1364,8 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
       pushAction(plan, "base_exists", "Base already exists.", { baseId: base.id, baseName: base.name, workspaceId: base.workspaceId });
       return base;
     }
-    if (!workspace || numberOrNull(workspace.id) == null) {
+    // the plan of a new workspace has no id yet: its base is planned as apply would create it
+    if (!workspace || (numberOrNull(workspace.id) == null && (apply || !trimmed(workspace.name).length))) {
       throw new Error("Cannot create base without an existing or newly created workspace id.");
     }
     if (!booleanDefault(create.base, true)) {
@@ -2670,6 +2818,38 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
         pushAction(plan, "workspace_chosen", "The schema names no workspace: the new base goes to " + choice.reason + ".",
           { workspaceId: chosenWorkspace.id, workspaceName: chosenWorkspace.name });
       }
+      // A workspace named: the user's empty workspaces count too (the catalog lists workspaces through their bases, and
+      // a schema naming an empty workspace created a second one). Not found: the closest names are answered, and a new
+      // workspace is created only when no name is close or the user confirmed it (usage feedback 11/12).
+      if (!chosenWorkspace && schema.workspaceId == null && schema.workspaceName.length) {
+        withEmptyWorkspaces(catalog, readUserWorkspaces(bearer));
+        var namedKey = catalogNameKey(schema.workspaceName);
+        var exists = ensureArray(catalog.workspaces).some(function (item) { return catalogNameKey(item && item.name) === namedKey; });
+        if (!exists) {
+          var closest = closestByName(catalog.workspaces, schema.workspaceName, 5);
+          var closestText = closest.length ? "; the closest: " + closest.map(function (item) { return item.name + " (" + item.id + ")"; }).join(", ") : "";
+          if (!booleanDefault(create.workspace, false)) {
+            return failedPlan(plan, {
+              code: "workspace_not_found",
+              message: "Nothing was changed: no workspace of the user is named " + schema.workspaceName + " (case and accents ignored)" + closestText +
+                ". Ask the user which workspace they mean, then give its workspaceId; create.workspace: true makes a new one when the user asks for it.",
+              closestWorkspaces: closest
+            });
+          }
+          if (closest.length && !booleanValue(create.newWorkspaceConfirmed)) {
+            if (apply) {
+              return failedPlan(plan, {
+                code: "workspace_name_close",
+                message: "Nothing was changed: no workspace is named " + schema.workspaceName + closestText + ". Ask the user whether they meant one of " +
+                  "them (then give its workspaceId), or a new workspace of that name (then call again with create.newWorkspaceConfirmed: true).",
+                closestWorkspaces: closest
+              });
+            }
+            plan.warnings.push({ code: "workspace_name_close", message: "No workspace is named " + schema.workspaceName + closestText +
+              ": ask the user whether they meant one of them before applying.", closestWorkspaces: closest });
+          }
+        }
+      }
       // The catalog is read again only after a creation: rows written into existing tables read it once.
       var createdBefore = plan.created.workspaces.length;
       var workspace = chosenWorkspace || ensureWorkspace(plan, schema, create, apply, bearer, catalog);
@@ -2838,9 +3018,22 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
     try {
       var applications = readApplications();
       var allCatalog = normalizeCatalog(applications);
+      var view = trimmed(opts.view).toLowerCase();
+      // the agent views list the user's workspaces that hold no base too (the full view stays the table picker's;
+      // nocode-app-create keeps choosing its default workspace among those holding bases: emptyWorkspaces false)
+      if ((view === "compact" || view === "names") && opts.emptyWorkspaces !== false) {
+        withEmptyWorkspaces(allCatalog, readUserWorkspaces(editorBaserowBearer()));
+      }
       var catalog = filterCatalog(allCatalog, opts);
       var columns = [];
       var notes = [];
+      var closest = null;
+      if (trimmed(opts.workspaceName).length && !catalog.workspaces.length) {
+        closest = closestByName(allCatalog.workspaces, opts.workspaceName, 5);
+        notes.push("No workspace of the user is named " + trimmed(opts.workspaceName) + " (case and accents ignored)" +
+          (closest.length ? "; the closest: " + closest.map(function (item) { return item.name; }).join(", ") : "; none is close") +
+          ". Ask the user which workspace they mean before anything else: never create a workspace of that name without their answer.");
+      }
       if (includeColumns) {
         // Without a filter the columns of every table would be read: the tree is answered without them, with the ids to
         // ask for (an empty refusal read as "no workspace", 27/10).
@@ -2851,7 +3044,20 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
         }
       }
       var answer;
-      if (trimmed(opts.view).toLowerCase() === "compact") {
+      if (view === "names") {
+        answer = {
+          status: "ok",
+          view: "names",
+          authentication: compactAuthentication(authentication),
+          workspaces: namesCatalog(catalog, notes),
+          counts: {
+            workspaces: catalog.workspaces.length,
+            bases: catalog.bases.length,
+            tables: catalog.tables.length,
+            availableTables: allCatalog.tables.length
+          }
+        };
+      } else if (view === "compact") {
         answer = {
           status: "ok",
           view: "compact",
@@ -2881,6 +3087,9 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
             availableTables: allCatalog.tables.length
           }
         };
+      }
+      if (closest) {
+        answer.closestWorkspaces = closest;
       }
       if (notes.length) {
         answer.notes = notes;

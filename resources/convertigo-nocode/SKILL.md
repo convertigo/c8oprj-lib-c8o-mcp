@@ -19,7 +19,7 @@ Tool order: a new application over business records (a list of records with its 
 - During bootstrap, compare this value with `MCP guidance version` in `convertigo://capabilities`. If the MCP value differs or is missing, call `skill-install` (or rerun `_setupCodex`) before using no-code mutation tools.
 - If the caller supports MCP request metadata, send `params._meta.convertigoGuidanceVersion` (this skill guidance version) on the first guarded Convertigo `tools/call`; raw HTTP clients may use the `X-Convertigo-Guidance-Version` header. An `_meta.convertigoGuidanceWarning` mismatch requires setup refresh before no-code mutation. A missing-version warning is advisory when this skill version matches `convertigo://capabilities`: continue and let the managed host refresh its transport configuration.
 
-Bootstrap once per conversation for a given MCP endpoint and guidance version, not per user message. On follow-up turns, reuse the skill, capabilities and guides already in the context. Do not reopen this `SKILL.md`, reread `convertigo://capabilities` or an already-used guide unless the endpoint changed, the MCP reports a guidance-version mismatch, or that context is unavailable.
+Bootstrap once per conversation and MCP endpoint, not per message: reuse the skill, capabilities and guides already in the context, and reopen none unless the endpoint or the guidance version changed or that context is gone.
 
 ## No-Code Authentication
 
@@ -149,6 +149,8 @@ If the requested change cannot be completed with the allowed tools, stop and say
 > Drawer `form-rules.md` — No-Code Form Rules: read it before writing reduced JSON or edit operations.
 
 > Drawer `generation-quality.md` — Generation quality: read it before generating an application or adding pages, buttons, flows or data views.
+
+> Drawer `flow-values.md` — Flow values: read it before a step, a condition or a text reads a step or a formula.
 
 > Drawer `readable-interface.md` — Readable interface pass: read it before laying out pages, buttons, lists, filters, conditions or flow triggers.
 

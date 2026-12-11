@@ -959,6 +959,10 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
           type: "integer",
           description: "Optional Baserow workspace id filter. With includeColumns=true, fields are listed for all tables in the workspace."
         },
+        workspaceName: {
+          type: "string",
+          description: "Optional Baserow workspace name filter (case and accents ignored), when its id is not known: the workspace the user names, with its bases and tables, listed even without a base. A name that matches none answers closestWorkspaces: ask the user which one, never create a workspace of that name without their answer."
+        },
         databaseId: {
           type: "integer",
           description: "Optional Baserow database/application id filter. With includeColumns=true, fields are listed only for tables in that database."
@@ -975,7 +979,12 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
           type: "string",
           description: "Optional Baserow table name filter (case and accents ignored), when its id is not known."
         },
-        view: nocodeBaserowViewProperty()
+        view: {
+          type: "string",
+          enum: ["compact", "names", "full"],
+          default: "compact",
+          description: "compact (default): workspaces > bases > tables once, columns with type, select options and link target. names: the workspaces and their bases with a count of tables, in one page, to find the one the user names. full: every raw Baserow property, repeated per workspace, base and table."
+        }
       },
       required: [],
       additionalProperties: false
@@ -1374,7 +1383,8 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         create: {
           type: "object",
           properties: {
-            workspace: { type: "boolean", default: false, description: "Allow creating a new Baserow workspace. Default false." },
+            workspace: { type: "boolean", default: false, description: "Allow creating a new Baserow workspace. Default false: a workspaceName that matches none of the user's workspaces is answered workspace_not_found with closestWorkspaces." },
+            newWorkspaceConfirmed: { type: "boolean", default: false, description: "The user confirmed a new workspace although a workspace of a close name exists (workspace_name_close, closestWorkspaces). Never set it without their answer." },
             base: { type: "boolean", default: true, description: "Allow creating a new Baserow database/base in the workspace. Default true." },
             tables: { type: "boolean", default: true },
             fields: { type: "boolean", default: true },
