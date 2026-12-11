@@ -865,6 +865,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
           unsupported: "Do not put rows/sampleRows/data directly on a reduced grid: Forms does not initialize local grid rows from those properties. Do not use a self source as a pretend grid backend.",
           tracking: "A tracking page must contain a real source-backed grid/cards view, not explanatory HTML or a local demonstration. Show an empty state until real records exist. Filter private data server-side; a UI filter is not access control.",
           derivedState: "State in Baserow, not localStorage (browser_storage_state); no count, maximum or 'already exists' over a grid's rows in a formula: it gets the selection and one page (grid_rows_in_formula); no debug_* field (debug_component).",
+          savedInputs: "A save without values (saveTo: { table }, forms_AddRow) writes the inputs named like a column of the table: a read-only input too (disabled: true, the way to hold a computed value), not one turned off (componentDisabled). Renaming, removing or turning off such an input takes its column out of the save: the edit warns column_left_save. A save with values (forms_AddRowFromData) writes only the columns it lists.",
           serverCalls: {
             rule: "A flow calls a server through a submit step, never a step type of its own (http_call, api_call, fetch are not steps); a fetch in a formula runs in the browser of the respondent, where most other sites refuse it (CORS) and nothing stays secret: { type: \"submit\", name, actions: { \"<project>.forms_<sequence>\": { vars: { <variable>: <a text, or an object or an array written as its JSON text> } } } } (the tools store each as { str, html: false }). Its actions are the saves of the no-code database (saveTo, deleteFrom), the e-mail (backendActions) and the forms_* sequences of the libraries installed on the server, the ones No Code Studio lists under the actions of the step. A value read from a component is a reference in the text (dynamicReferences): $$START<component name>{\"c8otype\":\"path\",\"c8opath\":\"\"}END<component name>$$, written with its id by the tools. A step No Code Studio wrote is read with nocode-form-get flow and changed with update_flow_element.",
             result: "The next steps of the flow read the answer of the step in their expressions (business_logic, set_value expression): actions.<step name>.value is { document: <the answer of the sequence> } for the last action of the step. An action that fails (an error of its sequence, a server that does not answer) stops the flow with a message of the viewer: the next steps do not run, so a toast after the step needs no test.",
@@ -2350,7 +2351,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
 
   // The warnings of a save about what it changed or read from Baserow (the link_row selects it rewrote or reports, the
   // columns it added to a select): the static validation of the read-back form cannot find them again.
-  var SAVE_TIME_WARNING_CODES = ["link_row_select_value_rewritten", "link_row_select_value", "link_row_select_table", "select_columns_completed", "plain_labels_converted", "primary_field_not_filled", "inputs_not_saved", "map_marker_column_type"];
+  var SAVE_TIME_WARNING_CODES = ["link_row_select_value_rewritten", "link_row_select_value", "link_row_select_table", "select_columns_completed", "plain_labels_converted", "primary_field_not_filled", "inputs_not_saved", "map_marker_column_type", "column_left_save"];
   function saveTimeWarnings(validation) {
     return (validation && Array.isArray(validation.warnings) ? validation.warnings : []).filter(function (item) { return item && SAVE_TIME_WARNING_CODES.indexOf(item.code) >= 0; });
   }
@@ -2743,6 +2744,76 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     return validation;
   }
 
+  // ---- a column that leaves a save by name (usage feedback 10/12) ----------------------------------------------------
+  // forms_AddRow (saveTo without values) writes the inputs named like the columns of its table. A write that removes,
+  // renames or turns off such an input takes its column out of the save, and nothing said so: the edit was valid and the
+  // rows came without the column. The fields of the table are read (with the user's account) only when an input name
+  // went away and the form has such a save.
+  var BY_NAME_SAVE = "lib_BaseRow.forms_AddRow";
+  function byNameSaves(form) {
+    var saves = [];
+    ensureArray(form && form.flows).forEach(function (flow, flowIndex) {
+      if (!flow || (flow.config && flag(flow.config.componentDisabled))) { return; }
+      ensureArray(flow.elements).forEach(function (element, elementIndex) {
+        var action = element && element.type === "submit" && !(element.config && flag(element.config.componentDisabled)) && element.actions ? element.actions[BY_NAME_SAVE] : null;
+        if (!action || !flag(action.enabled) || !action.vars) { return; }
+        saves.push({ flow: flow, element: element, path: "/flows/" + flowIndex + "/elements/" + elementIndex, config: action.vars.forms_config });
+      });
+    });
+    return saves;
+  }
+  function columnsLeavingSaves(before, after, authentication) {
+    var saves = byNameSaves(after);
+    if (!saves.length || !before) { return []; }
+    var outline = appOutlineModule();
+    if (!outline || typeof outline.savedByName !== "function") { return []; }
+    var is = {};
+    ensureArray(after.formulaire).forEach(function (item) { if (outline.savedByName(item)) { is[trimmed(item.name)] = true; } });
+    var afterById = componentsById(after);
+    var gone = [];
+    ensureArray(before.formulaire).forEach(function (item) {
+      if (!outline.savedByName(item) || is[trimmed(item.name)]) { return; }
+      var now = item.id != null ? afterById[String(item.id)] : null;
+      gone.push({ name: trimmed(item.name), how: !now ? "removed" : (trimmed(now.name) !== trimmed(item.name) ? "renamed " + JSON.stringify(trimmed(now.name)) :
+        (now.config && flag(now.config.componentDisabled) ? "turned off (componentDisabled)" : "no longer an input (" + now.type + ")")) });
+    });
+    if (!gone.length) { return []; }
+    var fieldsOf = null;
+    try { fieldsOf = tableFieldsReader(authentication); } catch (_noReader) { fieldsOf = null; }
+    var warnings = [];
+    saves.forEach(function (save) {
+      var tableId = outline.tableIdOf(save.config);
+      var fields = null;
+      try { fields = tableId != null && fieldsOf ? fieldsOf(tableId) : null; } catch (_noFields) { fields = null; }
+      var columns = Array.isArray(fields) && fields.length ? fields.map(function (field) { return trimmed(field && field.name); }) : null;
+      var lost = gone.filter(function (input) { return columns ? columns.indexOf(input.name) >= 0 : true; });
+      if (!lost.length) { return; }
+      var names = lost.map(function (input) { return JSON.stringify(input.name) + " (" + input.how + ")"; }).join(", ");
+      var first = lost[0].name;
+      warnings.push({
+        code: "column_left_save",
+        message: "The save " + stepLabel(save.element) + " of flow «" + (save.flow.name || save.flow.id) + "» writes the inputs named like the columns of its table" + (tableId != null ? " " + tableId : "") +
+          " (forms_AddRow). After this write no input has the name " + names + ": " + (columns ? (lost.length === 1 ? "that column is" : "those columns are") + " no longer written" :
+          "a column of that name is no longer written (the columns of the table could not be read)") + ". Give an input that name again, or map the column in the save: saveTo: { table, values: { " +
+          JSON.stringify(first) + ": \"<input name>\" } } (forms_AddRowFromData writes the columns it lists). A read-only input (disabled: true) is still saved; componentDisabled is not.",
+        path: save.path,
+        columns: lost.map(function (input) { return input.name; })
+      });
+    });
+    return warnings;
+  }
+  // The warnings of a saved write that only the comparison with the form before it gives.
+  function addWriteWarnings(saved, before) {
+    if (!saved || saved.saved !== true || !saved.form || !before || !saved.validation) { return saved; }
+    var added = [];
+    try { added = columnsLeavingSaves(before, saved.form, saved.authentication); } catch (_noComparison) { added = []; }
+    if (added.length) {
+      saved.validation.warnings = ensureArray(saved.validation.warnings).concat(added);
+      saved.validation.warningCount = saved.validation.warnings.length;
+    }
+    return saved;
+  }
+
   // The operations C8Oforms applied, as it reports them (ids, places, notes): all of a usual edit, else the first ones
   // and those with a note, since changed lists what the write did.
   var OPERATIONS_ANSWERED = 12;
@@ -2787,6 +2858,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     if (referencesResolved.length) { saved.referencesResolved = referencesResolved; }
     withRepairs(saved, patch, merged);
     if (styleRepairs.length) { saved.repairs = ensureArray(saved.repairs).concat(styleRepairs); }
+    addWriteWarnings(saved, currentForm);
     focusWarnings(saved, currentForm, options);
     return describeWrite(saved, currentForm, options);
   };
@@ -3000,6 +3072,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       saved.operations = applied.operations;
       if (applied.referencesResolved.length) { saved.referencesResolved = applied.referencesResolved; }
       saved.allTypesPath = applied.allTypesPath;
+      addWriteWarnings(saved, currentForm);
       focusWarnings(saved, currentForm, options);
       return describeWrite(saved, currentForm, options);
     } catch (e) {

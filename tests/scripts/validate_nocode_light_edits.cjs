@@ -39,6 +39,8 @@ function api(transport) {
   } });
   const sandbox = { Packages: packages, java: { util: { UUID: { randomUUID: () => crypto.randomUUID() } }, lang: { System: { currentTimeMillis: () => 1800000000000 }, String, reflect: { Array: { newInstance: () => [] } } } } };
   vm.createContext(sandbox);
+  // the outline of an application, loaded when first needed as on the engine
+  sandbox.include = file => { if (file === 'js/nocode_app_outline.js') vm.runInContext(read(file), sandbox, { filename: file }); else throw new Error('not loaded here: ' + file); };
   vm.runInContext(source, sandbox, { filename: 'nocode_forms.js' });
   return sandbox.C8O.nocodeForms;
 }
@@ -480,4 +482,59 @@ test('the call of an HTTP API is a submit step the tools write and read back, de
   assert.equal(changed.saved, true, JSON.stringify(changed.validation || changed.error));
   assert.equal(h.state.forms[created.id].flows.find(flow => flow.id === 'recherche').elements[0].actions['lib_HttpAction.forms_HttpCall'].vars.forms_http_verb.str, 'POST');
   assert.deepEqual(changed.changed.flows.updated.map(flow => [flow.id, flow.stepsUpdated.map(s => s.type)]), [['recherche', ['submit']]]);
+});
+
+// ---- 6. a column that leaves a save by name --------------------------------------------------------------------------
+
+// An entry page saved by forms_AddRow: the inputs named like the columns of the table (Reference is one, Notes is not).
+function entryPage() {
+  return { name: 'Saisie', navigationMode: 'custom', pages: [{ name: 'Accueil', fields: [
+    { type: 'text', name: 'Reference', label: 'Référence' }, { type: 'text', name: 'Notes', label: 'Notes' },
+    { type: 'button', name: 'enregistrer', label: 'Enregistrer', flow: 'enregistrer' }
+  ] }], flows: [{ id: 'enregistrer', name: 'Enregistrer', elements: [
+    { type: 'submit', name: 'ajout', actions: { 'lib_BaseRow.forms_AddRow': { vars: { forms_config: { table_id: '12', table_id_int: 12 }, forms_id: '' } } } }] }] };
+}
+const leftSave = answer => (answer.validation.warnings || []).filter(w => w.code === 'column_left_save');
+
+test('a write that takes a column out of a save by name warns; a read-only input stays saved, and the outline says so', () => {
+  const h = harness();
+  const id = h.client.create(entryPage(), h.auth).id;
+  // read-only (a computed value): still saved, no warning, and the outline keeps it among what the save writes
+  const readOnly = clone(h.client.edit(id, [{ action: 'update_field', fieldName: 'Reference', patch: { disabled: true } }], h.auth));
+  assert.equal(readOnly.saved, true);
+  assert.deepEqual(leftSave(readOnly), []);
+  assert.equal(h.state.forms[id].formulaire.find(f => f.name === 'Reference').config.disabled, true);
+  const outline = clone(h.client.read(id, { outline: 'app' }, h.auth)).appOutline.join('\n');
+  assert.match(outline, /add a row to table 12 \{Reference, Notes\}/);
+  // an input that is not a column of the table may be renamed
+  const other = clone(h.client.edit(id, [{ action: 'update_field', fieldName: 'Notes', patch: { name: 'remarques' } }], h.auth));
+  assert.deepEqual(leftSave(other), []);
+  // renamed: the column is no longer written, and the edit says it with the way back
+  const renamed = clone(h.client.edit(id, [{ action: 'update_field', fieldName: 'Reference', patch: { name: 'ref_calculee' } }], h.auth));
+  assert.equal(renamed.saved, true);
+  const [warning] = leftSave(renamed);
+  assert.ok(warning, JSON.stringify(renamed.validation));
+  assert.equal(warning.flow, 'Enregistrer');
+  assert.deepEqual(warning.columns, ['Reference']);
+  assert.match(warning.message, /The save «ajout» of flow «Enregistrer» writes the inputs named like the columns of its table 12 \(forms_AddRow\)/);
+  assert.match(warning.message, /no input has the name "Reference" \(renamed "ref_calculee"\): that column is no longer written/);
+  assert.match(warning.message, /saveTo: \{ table, values: \{ "Reference": "<input name>" \} \}/);
+  assert.match(warning.message, /A read-only input \(disabled: true\) is still saved; componentDisabled is not\./);
+  assert.equal(pagesApi()('tools_nocode_form_edit', renamed).pages, 1);
+  // named back: nothing to say; turned off, then removed: said each time, by an update too
+  assert.deepEqual(leftSave(clone(h.client.edit(id, [{ action: 'update_field', fieldName: 'ref_calculee', patch: { name: 'Reference' } }], h.auth))), []);
+  const off = clone(h.client.edit(id, [{ action: 'update_field', fieldName: 'Reference', patch: { componentDisabled: true } }], h.auth));
+  assert.match(leftSave(off)[0].message, /"Reference" \(turned off \(componentDisabled\)\)/);
+  assert.doesNotMatch(clone(h.client.read(id, { outline: 'app' }, h.auth)).appOutline.join('\n'), /\{[^}]*Reference[^}]*\}/, 'the outline no longer lists it in the save');
+  assert.deepEqual(leftSave(clone(h.client.edit(id, [{ action: 'update_field', fieldName: 'Reference', patch: { componentDisabled: false } }], h.auth))), []);
+  const removed = clone(h.client.update(id, { formulaire: h.state.forms[id].formulaire.filter(f => f.name !== 'Reference').map(f => clone(f)) }, h.auth));
+  assert.equal(removed.saved, true, JSON.stringify(removed.validation || removed.error));
+  assert.match(leftSave(removed)[0].message, /"Reference" \(removed\)/);
+
+  // a form without such a save reads no table and says nothing
+  const plain = harness();
+  const plainId = plain.client.create(searchPage(), plain.auth).id;
+  assert.deepEqual(leftSave(clone(plain.client.edit(plainId, [{ action: 'update_field', fieldName: 'recherche', patch: { name: 'mots' } }], plain.auth))), []);
+  // the guidance says what a save by name writes
+  assert.match(clone(h.client.contract({ sections: 'generationQuality.data' })).sections['generationQuality.data'].data.savedInputs, /a read-only input too \(disabled: true, the way to hold a computed value\), not one turned off \(componentDisabled\)/);
 });
