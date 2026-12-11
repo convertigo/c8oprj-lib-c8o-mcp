@@ -136,6 +136,8 @@ If the requested change cannot be completed with the allowed tools, stop and say
 
 > Drawer `generation-quality.md` — Generation quality: read it before generating an application or adding pages, buttons, flows or data views.
 
+> Drawer `flow-values.md` — Values in flows and texts: read it before writing a step, a condition or a text that reads a step or a formula, an image whose address is computed, or a save of a computed value.
+
 > Drawer `readable-interface.md` — Readable interface pass: read it before laying out pages, buttons, lists, filters, conditions or flow triggers.
 
 > Drawer `contextual-values.md` — Contextual-value pass: read it before prefilling or computing a value (`defaultFrom`).
