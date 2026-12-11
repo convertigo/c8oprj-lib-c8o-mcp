@@ -98,7 +98,10 @@ const DRAWER_BUDGET = 12000;
 // Then the lock of the go (11/12, the user's decision): one sentence of Project mode says to publish only after the
 // user's go click, and project-mode.md what go_required means and that a refusal with card already shows the new go
 // (installed SKILL.md 14,376 characters).
-const SKILL_TEXT_SHA256 = '76933c88c2cec5852f6b59550546d7ee9d1742fe4cd1d02c08c1c8019b049109';
+// Then the real-model trial of 11/12, where no model entered the mode: project-mode.md is read before the first tool
+// call when the turn context has the line `Project mode: on` (written by the Tigo panel at each turn of the mode), to
+// note the requests before building; a question to the user is a decision card, never a question tool of the harness.
+const SKILL_TEXT_SHA256 = 'd24cd1048938fbe41578f3daf0c8a0dfab3acc197b34743d9b09a2c8e204fdad';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

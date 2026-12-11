@@ -704,7 +704,9 @@ test('the No Code skill says when to use the cards, and what to do without them;
   const summary = readSkillFile('SKILL.md');
   assert.match(summary, /^- `nocode-requests-update`, `nocode-\*-ask`, when listed \(see Project mode\)$/m);
   assert.match(summary, /^## Project mode\n\nA decision, validation or go card ends your turn; without cards, or on `panel_unsupported`, ask in your text: one question, no card\. Publish only after the user clicks the go; without it you get `go_required`\.$/m);
-  assert.match(summary, /^> Drawer `project-mode\.md` — Project mode: read it once when the project tools are listed or the turn context lists requests\.$/m);
+  // Real-model trial 11/12: tools always listed told nothing, and no model read the drawer. The panel writes the line
+  // `Project mode: on` at each turn of the mode; the drawer is read on it, before the first tool call.
+  assert.match(summary, /^> Drawer `project-mode\.md` — Project mode: read it before your first tool call when the turn context has the line `Project mode: on`, to note the requests before you build\.$/m);
   const drawer = readSkillFile('project-mode.md');
   for (const rule of [/note each thing they ask as a request, ask a decision only when the answer changes what you build, one at a time, have each visible change validated, and publish only on their go/,
     /never name a tool, a session, a brief or a contract to them/, /To decide and to validate are never set by you/,
@@ -713,7 +715,9 @@ test('the No Code skill says when to use the cards, and what to do without them;
     /`go_required`: the user has not clicked the go for this revision, or that go was used, is older than 10 minutes or came before a newer card\. Nothing was published\./,
     /an answer with `card` means the panel already shows that new go: write one sentence and end your turn\. Without `card`, ask the go with a new card\. Never call `nocode-form-publish` again before the click; with reason `other_revision`, publish the `rev` it gives\./,
     /Never tell the user who gains or loses the access unless a card or a publication computed it/,
-    /Never speak of a card or a button, never say you noted a request or a decision/, /Never tell one author what another asked/]) {
+    /Never speak of a card or a button, never say you noted a request or a decision/, /Never tell one author what another asked/,
+    /Each turn of the mode opens with the line `Project mode: on`, even when no request is listed yet: note the user's requests first, then build\./,
+    /A question to the user is always this card, never a question tool of your harness\./]) {
     assert.match(drawer, rule);
   }
   assert.match(skillText(), /In project mode you are the project manager of the open application/, 'the drawer is put back in place');
