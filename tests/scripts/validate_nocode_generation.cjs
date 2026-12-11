@@ -488,7 +488,9 @@ function creationHarness(options = {}) {
     }
     throw new Error('Unexpected requestable ' + sequence);
   });
-  return { state, client, options, auth: { token: 'unit-test-token-not-a-credential' } };
+  // whole: an edit and an update answer what they changed (validate_nocode_light_edits.cjs); these tests read the saved
+  // form in the answer, so they ask for it
+  return { state, client, options, auth: { token: 'unit-test-token-not-a-credential', whole: true } };
 }
 
 test('atomic revision conflict rejects writes racing after the preflight, including deletion', () => {

@@ -907,7 +907,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     var out = {};
     out.use = "Write reduced JSON: nocode-form-create, -edit and -compile compile it to C8Oforms JSON, validate it and save it. This core covers usual forms and applications; sectionIndex names the section to ask for details.";
     Object.keys(described).forEach(function (key) { out[key] = described[key]; });
-    out.answers = "From run_typescript a tool resolves to its answer itself: r.status, r.form, r.id after a create or an edit (no r.result); a refused call has saved:false with validation.issues or error. A saved form: form.formulaire (components: type, name, config.label, config.page; choice options in children), form.pages, form.flows.";
+    out.answers = "From run_typescript a tool resolves to its answer itself: r.status, r.id, r.rev (no r.result), r.form after a create, r.changed after an edit (what it added, moved, updated and removed, with ids); a refused call has saved:false with validation.issues or error. A saved form: form.formulaire (components: type, name, config.label, config.page; choice options in children), form.pages, form.flows.";
     out.lifecycle = "Create once. saved=true with bindingFinalization.status=ready ends a creation; status partial means the form exists: follow bindingFinalization.recovery, never create again. A refused call saves nothing: fix what it names and call again. Fix every design warning with nocode-form-edit before delivery; validation does not run the business flow nor test Baserow permissions.";
     return out;
   }
@@ -2430,6 +2430,253 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     return current;
   }
 
+  // ---- what a write changed (usage feedback 11/12) --------------------------------------------------------------------
+  // nocode-form-edit and nocode-form-update answered the whole saved form with each write, since their first version
+  // (0.2.8). Once answers came in pages (0.3.0-beta.34), a one-line edit of a 105,000-character application (test-nocode,
+  // 11/12) answered 11 pages with the words "read pages 2 to 11", and the agent did, after each of its 7 edits: 71 of the
+  // 92 calls of one turn, to read raw components the edit had not touched. A write answers what an agent reads of it:
+  // saved, the revision, what it added, moved, changed and removed with the ids and names the next call needs (changed),
+  // the validation, and of the form its id, revision and name (what the Tigo panel reads to show the form). The saved
+  // form whole is answered when the call asks for it (whole: true).
+  var CHANGED_LIST_MAX = 30;
+  var CHANGED_LIST_SHORT = 8;
+  var CHANGED_KEYS_MAX = 12;
+  var CHANGED_ROOM = 7000;
+  function sameValue(a, b) {
+    if (a === b) { return true; }
+    if (a == null || b == null || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) { return false; }
+    var i;
+    if (Array.isArray(a)) {
+      if (a.length !== b.length) { return false; }
+      for (i = 0; i < a.length; i++) { if (!sameValue(a[i], b[i])) { return false; } }
+      return true;
+    }
+    var keys = Object.keys(a);
+    if (keys.length !== Object.keys(b).length) { return false; }
+    for (i = 0; i < keys.length; i++) { if (!hasOwn(b, keys[i]) || !sameValue(a[keys[i]], b[keys[i]])) { return false; } }
+    return true;
+  }
+  // The keys that differ between two values, as paths (config.boxStyle.color), down to depth levels.
+  function changedKeys(before, after, prefix, depth, skipped, out) {
+    if (sameValue(before, after)) { return out; }
+    if (depth > 0 && isPlainObjectValue(before) && isPlainObjectValue(after)) {
+      var seen = {};
+      Object.keys(before).concat(Object.keys(after)).forEach(function (key) {
+        var path = prefix ? prefix + "." + key : key;
+        if (seen[key] || (skipped && skipped[path] === true)) { return; }
+        seen[key] = true;
+        changedKeys(before[key], after[key], path, depth - 1, skipped, out);
+      });
+      return out;
+    }
+    out.push(prefix);
+    return out;
+  }
+  function shortKeys(keys) {
+    return keys.length > CHANGED_KEYS_MAX ? keys.slice(0, CHANGED_KEYS_MAX).concat(["… " + (keys.length - CHANGED_KEYS_MAX) + " more"]) : keys;
+  }
+  // The steps of a flow, nested ones included (the branches of a condition): each object with a type and an id.
+  function flowSteps(value, out, depth) {
+    if (!value || typeof value !== "object" || depth > 8) { return out; }
+    if (Array.isArray(value)) { value.forEach(function (item) { flowSteps(item, out, depth + 1); }); return out; }
+    if (value.id != null && typeof value.type === "string") { out.push(value); }
+    Object.keys(value).forEach(function (key) { if (value[key] && typeof value[key] === "object") { flowSteps(value[key], out, depth + 1); } });
+    return out;
+  }
+  function stepView(step) {
+    var view = { id: String(step.id), type: step.type };
+    // a name of its own, not the one C8Oforms gives a new step (toast1797000000001)
+    if (step.name != null && String(step.name).length && String(step.name).indexOf(String(step.id)) < 0) { view.name = String(step.name); }
+    return view;
+  }
+  // The siblings of a component, in the order shown: the children of its container, else the components at the root of
+  // its page.
+  function siblingIds(form, byId, item) {
+    var parent = item.parentRef != null ? byId[String(item.parentRef)] : null;
+    if (parent) { return ensureArray(parent.childrenRefs).map(function (ref) { return String(ref); }); }
+    var page = item.config ? String(item.config.page) : "";
+    return ensureArray(form.formulaire).filter(function (other) { return other && other.id != null && other.parentRef == null && other.config && String(other.config.page) === page; })
+      .map(function (other) { return String(other.id); });
+  }
+  function changeSummary(before, after) {
+    var oldById = componentsById(before);
+    var newById = componentsById(after);
+    var pageNames = {};
+    ensureArray(after && after.pages).forEach(function (page) { if (page) { pageNames[String(page.pageTechName)] = page.name; } });
+    function entry(form, byId, item, placed) {
+      var view = { id: String(item.id), name: item.name, type: item.type };
+      var tech = rootPageOf(byId, item);
+      if (tech != null) { view.page = form === after && pageNames[String(tech)] != null ? pageNames[String(tech)] : String(tech); }
+      var parent = item.parentRef != null ? byId[String(item.parentRef)] : null;
+      if (parent) { view.container = partName(parent); }
+      if (placed) {
+        var siblings = siblingIds(form, byId, item);
+        var at = siblings.indexOf(String(item.id));
+        if (at >= 0) {
+          view.position = (at + 1) + " of " + siblings.length;
+          if (at > 0 && byId[siblings[at - 1]]) { view.after = partName(byId[siblings[at - 1]]); }
+        }
+      }
+      return view;
+    }
+    // the place of each component among those the form had before and has now: its container or page, and its neighbours
+    function neighbours(form, byId, otherById) {
+      var places = {};
+      var lists = {};
+      ensureArray(form && form.formulaire).forEach(function (item) {
+        if (!item || item.id == null) { return; }
+        var parent = item.parentRef != null && byId[String(item.parentRef)] ? "c:" + item.parentRef : "p:" + (item.config ? item.config.page : "");
+        places[String(item.id)] = { where: parent };
+        if (!lists[parent]) { lists[parent] = siblingIds(form, byId, item).filter(function (id) { return !!otherById[id] && !!byId[id]; }); }
+      });
+      Object.keys(lists).forEach(function (where) {
+        lists[where].forEach(function (id, index) {
+          if (!places[id]) { return; }
+          places[id].previous = index > 0 ? lists[where][index - 1] : "";
+          places[id].next = index + 1 < lists[where].length ? lists[where][index + 1] : "";
+        });
+      });
+      return places;
+    }
+    var components = { added: [], moved: [], updated: [], removed: [] };
+    var placesBefore = neighbours(before, oldById, newById);
+    var placesAfter = neighbours(after, newById, oldById);
+    var skippedKeys = { id: true, parentRef: true, childrenRefs: true, "config.page": true };
+    ensureArray(after && after.formulaire).forEach(function (item) {
+      if (!item || item.id == null) { return; }
+      var id = String(item.id);
+      var old = oldById[id];
+      if (!old) { components.added.push(entry(after, newById, item, true)); return; }
+      var was = placesBefore[id] || {};
+      var is = placesAfter[id] || {};
+      var moved = was.where !== is.where || String(rootPageOf(oldById, old)) !== String(rootPageOf(newById, item)) ||
+        (was.previous !== is.previous && was.next !== is.next);
+      var keys = changedKeys(old, item, "", 3, skippedKeys, []);
+      if (!moved && !keys.length) { return; }
+      var view = entry(after, newById, item, moved);
+      if (keys.length) { view.keys = shortKeys(keys); }
+      components[moved ? "moved" : "updated"].push(view);
+    });
+    ensureArray(before && before.formulaire).forEach(function (item) {
+      if (item && item.id != null && !newById[String(item.id)]) { components.removed.push({ id: String(item.id), name: item.name, type: item.type }); }
+    });
+    function listed(oldList, newList, idKey, view, depth) {
+      var out = { added: [], updated: [], removed: [] };
+      var old = {};
+      var kept = {};
+      ensureArray(oldList).forEach(function (item) { if (item && item[idKey] != null) { old[String(item[idKey])] = item; } });
+      ensureArray(newList).forEach(function (item) {
+        if (!item || item[idKey] == null) { return; }
+        var id = String(item[idKey]);
+        kept[id] = true;
+        if (!old[id]) { out.added.push(view(item, null)); return; }
+        if (!sameValue(old[id], item)) { out.updated.push(view(item, old[id], shortKeys(changedKeys(old[id], item, "", depth, null, [])))); }
+      });
+      ensureArray(oldList).forEach(function (item) { if (item && item[idKey] != null && !kept[String(item[idKey])]) { out.removed.push(view(item, null, null, true)); } });
+      return out;
+    }
+    var pages = listed(before && before.pages, after && after.pages, "pageTechName", function (page, old, keys) {
+      var view = { pageTechName: String(page.pageTechName), name: page.name };
+      if (keys) { view.keys = keys; }
+      return view;
+    }, 2);
+    var flows = listed(before && before.flows, after && after.flows, "id", function (flow, old, keys, removed) {
+      var view = { id: String(flow.id), name: flow.name };
+      if (removed) { return view; }
+      var steps = flowSteps(flow.elements, [], 0);
+      if (!old) { view.steps = steps.slice(0, CHANGED_LIST_MAX).map(stepView); return view; }
+      var had = {};
+      var has = {};
+      flowSteps(old.elements, [], 0).forEach(function (step) { had[String(step.id)] = step; });
+      steps.forEach(function (step) { has[String(step.id)] = step; });
+      var added = steps.filter(function (step) { return !had[String(step.id)]; }).map(stepView);
+      var changed = steps.filter(function (step) { return had[String(step.id)] && !sameValue(had[String(step.id)], step); }).map(stepView);
+      var gone = Object.keys(had).filter(function (id) { return !has[id]; }).map(function (id) { return stepView(had[id]); });
+      if (added.length) { view.stepsAdded = added.slice(0, CHANGED_LIST_MAX); }
+      if (changed.length) { view.stepsUpdated = changed.slice(0, CHANGED_LIST_MAX); }
+      if (gone.length) { view.stepsRemoved = gone.slice(0, CHANGED_LIST_MAX); }
+      var other = ensureArray(keys).filter(function (key) { return key !== "elements"; });
+      if (other.length) { view.keys = other; }
+      return view;
+    }, 1);
+    var rootKeys = changedKeys(before || {}, after || {}, "", 2, { formulaire: true, pages: true, flows: true, _id: true, _rev: true, _c8oMeta: true, __c8oUser: true, __c8oRevision: true }, []);
+    var changed = {};
+    function put(name, group) {
+      var out = {};
+      Object.keys(group).forEach(function (kind) { if (group[kind].length) { out[kind] = group[kind]; } });
+      if (Object.keys(out).length) { changed[name] = out; }
+    }
+    put("components", components);
+    put("pages", pages);
+    put("flows", flows);
+    if (rootKeys.length) { changed.form = shortKeys(rootKeys); }
+    if (!Object.keys(changed).length) { changed.nothing = "The saved form is the same as before this write."; }
+    // a write that changes hundreds of components (a restyle of every card) still answers in one page: the first of each
+    // list and the count of the others
+    [CHANGED_LIST_MAX, CHANGED_LIST_SHORT, 3].some(function (max) {
+      ["components", "pages", "flows"].forEach(function (name) {
+        Object.keys(changed[name] || {}).forEach(function (kind) {
+          var list = changed[name][kind];
+          var more = list.length && list[list.length - 1] && list[list.length - 1].more != null ? list.pop().more : 0;
+          if (list.length > max) { more += list.length - max; list.length = max; }
+          if (more) { list.push({ more: more, note: "not listed: read them with nocode-form-get outline:true" }); }
+        });
+      });
+      return JSON.stringify(changed, null, 2).length <= CHANGED_ROOM;
+    });
+    return changed;
+  }
+  C8O.nocodeForms.changeSummary = changeSummary;
+
+  // The component, flow or page of each issue and warning, by name: its path (/formulaire/12/...) is a place in a form
+  // the answer no longer carries.
+  function nameValidationOwners(validation, form) {
+    if (!validation || !form) { return validation; }
+    var byId = componentsById(form);
+    var flows = {};
+    var pages = {};
+    ensureArray(form.flows).forEach(function (flow) { if (flow && flow.id != null) { flows[String(flow.id)] = flow; } });
+    ensureArray(form.pages).forEach(function (page) { if (page && page.pageTechName != null) { pages[String(page.pageTechName)] = page; } });
+    ["issues", "warnings"].forEach(function (list) {
+      ensureArray(validation[list]).forEach(function (item) {
+        if (!item || typeof item !== "object" || !item.path || item.component != null || item.flow != null || item.page != null) { return; }
+        var owner = warningAnchor(form, item.path).owner;
+        var ref = owner.substring(2);
+        if (/^c:/.test(owner) && byId[ref]) { item.component = partName(byId[ref]); }
+        else if (/^f:/.test(owner) && flows[ref]) { item.flow = String(flows[ref].name || ref); }
+        else if (/^p:/.test(owner) && pages[ref]) { item.page = String(pages[ref].name || ref); }
+      });
+    });
+    return validation;
+  }
+
+  // The operations C8Oforms applied, as it reports them (ids, places, notes): all of a usual edit, else the first ones
+  // and those with a note, since changed lists what the write did.
+  var OPERATIONS_ANSWERED = 12;
+  function shortOperations(list) {
+    if (!Array.isArray(list) || list.length <= OPERATIONS_ANSWERED) { return list; }
+    var kept = [];
+    var noted = 0;
+    list.forEach(function (item, index) {
+      var hasNote = item && (item.note != null || item.message != null);
+      if (index < OPERATIONS_ANSWERED - 4 || (hasNote && noted++ < OPERATIONS_ANSWERED)) { kept.push(item); }
+    });
+    kept.push({ more: list.length - kept.length, note: "operations applied too, not listed: changed says what the write did" });
+    return kept;
+  }
+
+  // The answer of an edit or an update: what it changed, and the saved form whole only when asked (options.whole).
+  function describeWrite(saved, before, options) {
+    if (!saved || typeof saved !== "object") { return saved; }
+    if (flag(options && options.whole)) { return saved; }
+    saved.__lightAnswer = true;
+    if (saved.operations) { saved.operations = shortOperations(saved.operations); }
+    if (saved.saved === true && saved.form && before) {
+      try { saved.changed = changeSummary(before, saved.form); } catch (_noSummary) {}
+    }
+    return saved;
+  }
+
   C8O.nocodeForms.update = function (id, patch, options) {
     if (!patch || typeof patch !== "object" || Array.isArray(patch) || !Object.keys(patch).length) { return nothingToSave("empty_patch", "The patch changes nothing"); }
     try { resolveAttachmentImages(patch, options); } catch (attachmentError) { return attachmentFailure(attachmentError); }
@@ -2445,7 +2692,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     if (referencesResolved.length) { saved.referencesResolved = referencesResolved; }
     withRepairs(saved, patch, merged);
     focusWarnings(saved, currentForm, options);
-    return saved;
+    return describeWrite(saved, currentForm, options);
   };
   // ---- what an edit operation reads (usage feedback 18/11 and 24/11) ------------------------------------------------
   // update_field read only its patch: a defaultFrom given beside it was dropped and the edit answered saved. The keys the
@@ -2657,7 +2904,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       if (applied.referencesResolved.length) { saved.referencesResolved = applied.referencesResolved; }
       saved.allTypesPath = applied.allTypesPath;
       focusWarnings(saved, currentForm, options);
-      return saved;
+      return describeWrite(saved, currentForm, options);
     } catch (e) {
       var failure = {
         status: "error",
@@ -2736,7 +2983,18 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     if (savedRev != null) { out.rev = String(savedRev); }
     Object.keys(result).forEach(function (key) { if (!hasOwn(out, key)) { out[key] = result[key]; } });
     if (out.validation && typeof out.validation === "object") { groupWarnings(out.validation, result.form); }
-    if (out.form && typeof out.form === "object") {
+    // an edit or an update answers what it changed, not the form (describeWrite): its id, revision and name, as a form
+    // too large to answer does, and each issue and warning with the name of its component, flow or page
+    var light = out.__lightAnswer === true;
+    delete out.__lightAnswer;
+    if (light && out.form && typeof out.form === "object") {
+      if (out.validation && typeof out.validation === "object") { nameValidationOwners(out.validation, result.form); }
+      out.form = { _id: result.form._id, _rev: result.form._rev, name: result.form.name };
+      out.formNotAnswered = out.saved === true
+        ? "The saved form is not answered: changed lists what this write did, with the ids and names to use next. To check a part, read it with nocode-form-get component, page or flow; whole:true on this call answers the saved form whole (many answer pages)."
+        : "Nothing was saved, and the form is not answered: each issue names its component, flow or page. Read a part with nocode-form-get component, page or flow.";
+    }
+    if (!light && out.form && typeof out.form === "object") {
       out.form = agentView(out.form);
       var formChars = JSON.stringify(out.form).length;
       if (formChars > AGENT_FORM_MAX_CHARS) {

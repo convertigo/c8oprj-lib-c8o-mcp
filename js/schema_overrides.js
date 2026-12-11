@@ -1507,6 +1507,11 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
           type: "string",
           description: "updateId of an update that answered status running (a large form): given alone with id, no patch, the call waits for that same update and answers its result. Never send the patch of a running update again."
         },
+        whole: {
+          type: "boolean",
+          default: false,
+          description: "Optional. The answer says what the write changed (changed: added, moved, updated, removed, with ids and names), not the form. true also answers the saved form whole: many answer pages on an application, rarely needed (read a part with nocode-form-get instead)."
+        },
         token: nocodeFormsTokenProperty(),
         reveal: {
           type: "boolean",
@@ -2123,6 +2128,11 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         editId: {
           type: "string",
           description: "editId of an edit that answered status running (a large form): given alone with id, no operations, the call waits for that same edit and answers its result. Never send the operations of a running edit again."
+        },
+        whole: {
+          type: "boolean",
+          default: false,
+          description: "Optional. The answer says what the write changed (changed: added, moved, updated, removed, with ids and names), not the form. true also answers the saved form whole: many answer pages on an application, rarely needed (read a part with nocode-form-get instead)."
         },
         token: nocodeFormsTokenProperty(),
         reveal: {

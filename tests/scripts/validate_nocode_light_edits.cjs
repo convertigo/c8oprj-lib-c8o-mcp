@@ -1,0 +1,260 @@
+// Run: C8OFORMS_PROJECT_ROOT=<C8Oforms checkout> node --test tests/scripts/validate_nocode_light_edits.cjs
+// The No Code writes after the usage feedback of 11/12 (test-nocode, an application of 105,000 characters): what an
+// edit and an update answer (what changed, not the form), the warnings of an edit, the alignment of the components of a
+// row, the flow steps the tools do not write and the inputs a save leaves out.
+// Every case is built here, on forms of its own; no real form, token, table or row is involved.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { formsEngine } = require('../helpers/c8oforms_contract.cjs');
+const root = path.resolve(__dirname, '../..');
+const formsRoot = process.env.C8OFORMS_PROJECT_ROOT || path.resolve(root, '../C8oForms');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+const source = read('js/nocode_forms.js');
+const clone = x => JSON.parse(JSON.stringify(x));
+
+// js/nocode_forms.js in a sandbox: NoCode_Contract and NoCode_Form answered by the contract of the C8Oforms checkout,
+// the other requestables by transport.
+function api(transport) {
+  const forms = formsEngine(formsRoot);
+  const answer = transport;
+  transport = (sequence, params) => forms.handles(sequence) ? forms.sequence(sequence, params) : answer ? answer(sequence, params) : undefined;
+  const empty = new Proxy(function () {}, { get: (_, key) => key === Symbol.toPrimitive ? () => '' : empty });
+  class HashMap { constructor() { this.values = {}; } put(key, value) { this.values[key] = value; } }
+  class InternalRequester {
+    constructor(params) { this.params = params.values; }
+    processRequest() { const response = transport(this.params.__sequence, this.params); return { getDocumentElement: () => response }; }
+    getContext() { return {}; }
+  }
+  const engine = { theApp: { databaseObjectsManager: { getOriginalProjectByName: () => forms.project() }, contextManager: { remove() {} } } };
+  const File = { createTempFile: () => ({ deleteOnExit() {}, getAbsolutePath: () => '/tmp/thumbnail-test', delete() {} }) };
+  const packages = new Proxy(empty, { get: (_, key) => {
+    if (key === 'java') return { io: { File }, util: { HashMap, Base64: { getDecoder: () => ({ decode: () => [] }) } } };
+    if (key === 'com') return { twinsoft: { convertigo: { engine: { Engine: engine, requesters: { InternalRequester, InternalHttpServletRequest: class {} }, util: { XMLUtils: { XmlToJson: response => JSON.stringify(response) } }, enums: empty } } } };
+    if (key === 'org') return { apache: { commons: { io: { FileUtils: empty } } } };
+    return empty;
+  } });
+  const sandbox = { Packages: packages, java: { util: { UUID: { randomUUID: () => crypto.randomUUID() } }, lang: { System: { currentTimeMillis: () => 1800000000000 }, String, reflect: { Array: { newInstance: () => [] } } } } };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'nocode_forms.js' });
+  return sandbox.C8O.nocodeForms;
+}
+
+// A C8Oforms server of forms kept in memory: read, save (with the revision check) and the token check.
+function harness() {
+  const state = { forms: {}, saves: 0, user: 'creator@example.invalid' };
+  const guard = {};
+  vm.runInNewContext(fs.readFileSync(path.join(formsRoot, 'js/form_write_guard.js'), 'utf8'), guard);
+  const client = api((sequence, params) => {
+    if (sequence === 'nocode_validate_token') return { document: { result: { authenticated: true, user: state.user } } };
+    if (sequence === 'formscommon_ApplicationsList') return { document: { array: [] } };
+    if (sequence === 'formscommon_FieldsList') return { document: { array: [{ name: 'Reference', type: 'text' }] } };
+    if (sequence === 'APIV2_getDocument') return { document: { res: clone(state.forms[params.id] || {}) } };
+    if (sequence === 'APIV2_updateFormulaireDocument') {
+      state.saves++;
+      const form = JSON.parse(params.meta);
+      const guarded = guard.c8oFormWriteGuard.prepare(form, id => state.forms[id]);
+      if (guarded.error) return { document: { res: guarded.error } };
+      if (!form._id) { form._id = 'form-' + state.saves; form.creator = state.user; }
+      const current = state.forms[form._id];
+      form._rev = String(current ? Number(current._rev.split('-')[0]) + 1 : 1) + '-saved';
+      state.forms[form._id] = clone(form);
+      return { document: { res: { ok: true, id: form._id, rev: form._rev } } };
+    }
+    throw new Error('Unexpected requestable ' + sequence);
+  });
+  return { state, client, auth: { token: 'unit-test-token-not-a-credential' } };
+}
+
+// The answer pages of the endpoint (js/mcp_answer_pages.js), to weigh an answer as a client gets it.
+function pagesApi() {
+  const ctx = { C8O: { mcpAuth: { authenticateRequest: () => ({ authenticated: true, kind: 'nocode', user: 'testuser' }) } } };
+  vm.createContext(ctx);
+  vm.runInContext(read('js/mcp_answer_pages.js'), ctx);
+  const pages = ctx.C8O.mcpAnswerPages;
+  const maps = [];
+  pages.host = {
+    now: () => 1_000_000,
+    randomId: () => crypto.randomBytes(16).toString('hex'),
+    digest: value => crypto.createHash('sha256').update(value).digest('hex'),
+    newMap: () => {
+      const map = new Map();
+      const fake = { get: key => (map.has(key) ? map.get(key) : null), put: (key, value) => map.set(key, value), remove: key => map.delete(key), size: () => map.size,
+        entrySet: () => { const keys = [...map.keys()]; let at = -1; return { iterator: () => ({ hasNext: () => at + 1 < keys.length, next: () => { at++; const key = keys[at]; return { getKey: () => key, getValue: () => map.get(key) }; }, remove: () => map.delete(keys[at]) }) }; } };
+      maps.push(fake);
+      return fake;
+    },
+    locked: (lock, task) => task(),
+    warn() {},
+    info() {}
+  };
+  const values = {};
+  const store = { get: key => (key in values ? values[key] : null), set: (key, value) => { values[key] = value; } };
+  const context = { server: store, httpServletRequest: { getHeader: name => (name === 'Authorization' ? 'Bearer token-of-testuser' : null) } };
+  // {chars: what the client weighs (JSON indented by 2), pages: the pages it comes in, reads: the answer-page calls an
+  // agent that follows "read pages 2 to N" makes}
+  return (sequence, value) => {
+    const first = pages.bound(context, { sequence, value });
+    const chars = JSON.stringify(value, null, 2).length;
+    return first ? { chars, pages: first.structured.partialAnswer.pages, reads: first.structured.partialAnswer.pages - 1 } : { chars, pages: 1, reads: 0 };
+  };
+}
+
+// An application of about 100,000 characters as the tools answer it: pages of a list, a form and its save flow.
+function largeApp(pages) {
+  const reduced = { name: 'Bibliothèque', navigationMode: 'custom', pages: [], flows: [] };
+  for (let p = 0; p < pages; p++) {
+    const fields = [{ type: 'description', name: 'intro_' + p, description: '<p>Rayon ' + p + '</p>' }];
+    for (let f = 0; f < 8; f++) {
+      fields.push({ type: 'text', name: 'champ_' + p + '_' + f, label: 'Champ ' + p + '.' + f, placeholder: 'Saisir la valeur ' + f });
+    }
+    fields.push({ type: 'text', name: 'total_' + p, label: 'Total ' + p, defaultFrom: { source: 'expression', expression: "String((fields.champ_" + p + "_0 || '').length)", mode: 'reactive' } });
+    fields.push({ type: 'text', name: 'code_' + p, label: 'Code ' + p });
+    fields.push({ type: 'button', name: 'chercher_' + p, label: 'Chercher', flow: 'chercher_' + p });
+    fields.push({ type: 'button', name: 'vide_' + p, label: 'Plus tard', flow: 'chercher_' + p });
+    reduced.pages.push({ name: 'Rayon ' + p, fields });
+    reduced.flows.push({ id: 'chercher_' + p, name: 'Chercher ' + p, elements: [{ type: 'toast', message: 'Recherche ' + p, color: 'success' }] });
+  }
+  return reduced;
+}
+
+function created(h, reduced) {
+  const r = h.client.create(reduced, h.auth);
+  assert.equal(r.saved, true, JSON.stringify(r.validation && r.validation.issues));
+  return r.id;
+}
+
+function largeForm(h) {
+  let pages = 14;
+  let id = created(h, largeApp(pages));
+  let size = JSON.stringify(clone(h.client.read(id, { whole: true }, h.auth)).form).length;
+  while (size < 100000) {
+    pages += Math.ceil(pages * (100000 - size) / size) + 1;
+    id = created(h, largeApp(pages));
+    size = JSON.stringify(clone(h.client.read(id, { whole: true }, h.auth)).form).length;
+  }
+  return { id, size };
+}
+
+// ---- 1. what an edit and an update answer ---------------------------------------------------------------------------
+
+test('an edit of a 100,000-character application answers what it changed in one page, the form only when asked', () => {
+  const h = harness();
+  const weigh = pagesApi();
+  const { id, size } = largeForm(h);
+  assert.ok(size >= 100000, 'the application as the tools answer it: ' + size + ' characters');
+  const oneLine = [{ action: 'update_field', fieldName: 'champ_3_2', patch: { config: { label: 'Titre du livre' } } }];
+
+  // asked whole, as every edit answered before: the saved form, in many pages an agent told to read them reads
+  const before = clone(h.client.edit(id, oneLine, Object.assign({ whole: true }, h.auth)));
+  assert.equal(before.saved, true);
+  assert.ok(Array.isArray(before.form.formulaire), 'whole:true answers the saved form');
+  const heavy = weigh('tools_nocode_form_edit', before);
+  assert.ok(heavy.pages >= 8, 'the whole form comes in pages: ' + JSON.stringify(heavy));
+
+  const r = clone(h.client.edit(id, [{ action: 'update_field', fieldName: 'champ_3_2', patch: { config: { label: 'Titre' } } }], h.auth));
+  assert.equal(r.saved, true);
+  assert.equal(r.status, 'ok');
+  assert.equal(r.id, id);
+  assert.equal(r.rev, h.state.forms[id]._rev, 'the new revision');
+  assert.deepEqual(r.form, { _id: id, _rev: h.state.forms[id]._rev, name: 'Bibliothèque' }, 'the id, revision and name of the form, which the Tigo panel reads');
+  assert.match(r.formNotAnswered, /whole:true/);
+  assert.match(r.formNotAnswered, /nocode-form-get component, page or flow/);
+  const field = h.state.forms[id].formulaire.find(f => f.name === 'champ_3_2');
+  assert.deepEqual(r.changed.components.updated.map(c => [c.id, c.name, c.type, c.page]), [[String(field.id), 'champ_3_2', 'text', 'Rayon 3']]);
+  assert.ok(r.changed.components.updated[0].keys.includes('config.label'), JSON.stringify(r.changed));
+  assert.equal(r.changed.components.added, undefined);
+  assert.equal(r.changed.flows, undefined);
+  assert.ok(r.validation && typeof r.validation.valid === 'boolean', 'the validation');
+  const light = weigh('tools_nocode_form_edit', r);
+  assert.deepEqual([light.pages, light.reads], [1, 0], 'one page: ' + JSON.stringify(light));
+  assert.ok(light.chars < 6000, 'a one-line edit answers ' + light.chars + ' characters');
+  console.log('# measure, application of ' + size + ' characters: whole ' + JSON.stringify(heavy) + ', changed only ' + JSON.stringify(light));
+});
+
+test('changed gives the ids and places of what a write added, moved and removed, flows and pages too', () => {
+  const h = harness();
+  const { id } = largeForm(h);
+  const r = clone(h.client.edit(id, [
+    { action: 'add_field', pageName: 'Rayon 2', after: 'intro_2', fieldObject: { type: 'layout', name: 'rangee_code', cols: [{ size: 8 }, { size: 4 }, { size: 0 }, { size: 0 }, { size: 0 }, { size: 0 }], children: [] } },
+    { action: 'move_field', fieldName: 'code_2', parentFieldId: 'rangee_code', index: 0 },
+    { action: 'move_field', fieldName: 'chercher_2', parentFieldId: 'rangee_code', index: 1 },
+    { action: 'remove_field', fieldName: 'vide_2' },
+    { action: 'add_flow', flowData: { id: 'prevenir', name: 'Prévenir', elements: [{ type: 'toast', message: 'Fait', color: 'success' }] } },
+    { action: 'add_flow_element', flowId: 'chercher_2', element: { type: 'toast', message: 'Encore', color: 'warning' } },
+    { action: 'add_page', name: 'Aide' }
+  ], h.auth));
+  assert.equal(r.saved, true, JSON.stringify(r.error || r.validation));
+  const saved = h.state.forms[id];
+  const row = saved.formulaire.find(f => f.name === 'rangee_code');
+  assert.deepEqual(r.changed.components.added.map(c => [c.id, c.name, c.type, c.page, c.after]), [[String(row.id), 'rangee_code', 'layout', 'Rayon 2', 'intro_2']]);
+  assert.deepEqual(r.changed.components.moved.map(c => [c.name, c.container, c.position, c.after]).sort((a, b) => a[2].localeCompare(b[2])),
+    [['code_2', 'rangee_code', '1 of 2', undefined], ['chercher_2', 'rangee_code', '2 of 2', 'code_2']]);
+  assert.deepEqual(r.changed.components.removed.map(c => c.name), ['vide_2']);
+  assert.equal(r.changed.components.updated, undefined, 'the container of a moved component is not listed as changed: ' + JSON.stringify(r.changed.components.updated));
+  const flow = saved.flows.find(f => f.id === 'prevenir');
+  assert.deepEqual(r.changed.flows.added, [{ id: 'prevenir', name: 'Prévenir', steps: [{ id: String(flow.elements[0].id), type: 'toast' }] }]);
+  assert.deepEqual(r.changed.flows.updated.map(f => [f.id, f.stepsAdded.map(s => s.type)]), [['chercher_2', ['toast']]]);
+  assert.deepEqual(r.changed.pages.added.map(p => p.name), ['Aide']);
+  assert.equal(r.changed.pages.added[0].pageTechName, saved.pages.find(p => p.name === 'Aide').pageTechName);
+  assert.ok(r.operations.length === 7, 'the operations applied are answered as before');
+});
+
+test('an update answers what it changed too; an edit nothing was saved for answers its issues by name, not the form', () => {
+  const h = harness();
+  const weigh = pagesApi();
+  const { id } = largeForm(h);
+  const u = clone(h.client.update(id, { name: 'Bibliothèque de quartier' }, h.auth));
+  assert.equal(u.saved, true);
+  assert.deepEqual(u.form, { _id: id, _rev: h.state.forms[id]._rev, name: 'Bibliothèque de quartier' });
+  assert.ok(u.changed.form.includes('name'), JSON.stringify(u.changed));
+  assert.equal(weigh('tools_nocode_form_update', u).pages, 1);
+  const whole = clone(h.client.update(id, { name: 'Bibliothèque' }, Object.assign({ whole: true }, h.auth)));
+  assert.ok(Array.isArray(whole.form.formulaire), 'whole:true answers the saved form');
+
+  const refused = clone(h.client.edit(id, [{ action: 'add_flow', flowData: { id: 'aller', name: 'Aller', elements: [{ type: 'push_page', targetPage: 'Page absente' }] } },
+    { action: 'update_field', fieldName: 'chercher_1', patch: { flow: 'aller' } }], h.auth));
+  assert.equal(refused.saved, false);
+  assert.equal(refused.form.formulaire, undefined, 'no form in a refusal');
+  assert.match(refused.formNotAnswered, /Nothing was saved/);
+  assert.equal(refused.changed, undefined);
+  assert.ok(refused.validation.issues.some(issue => issue.code === 'unknown_navigation_target' && issue.flow === 'Aller'), JSON.stringify(refused.validation.issues));
+  assert.equal(weigh('tools_nocode_form_edit', refused).pages, 1);
+});
+
+test('a write that changes hundreds of components still answers in one page, with the count of those not listed', () => {
+  const h = harness();
+  const weigh = pagesApi();
+  const { id } = largeForm(h);
+  const names = h.state.forms[id].formulaire.filter(f => f.type === 'text').map(f => f.name);
+  assert.ok(names.length > 100);
+  const r = clone(h.client.edit(id, names.map(name => ({ action: 'update_field', fieldName: name, patch: { config: { placeholder: 'Nouveau texte' } } })), h.auth));
+  assert.equal(r.saved, true);
+  const listed = r.changed.components.updated;
+  const last = listed[listed.length - 1];
+  assert.equal(listed.length - 1 + last.more, names.length, 'every changed component is listed or counted');
+  assert.match(last.note, /outline:true/);
+  const more = r.operations[r.operations.length - 1];
+  assert.equal(r.operations.length - 1 + more.more, names.length, 'the operations applied: the first ones and the count of the others');
+  assert.equal(weigh('tools_nocode_form_edit', r).pages, 1);
+});
+
+test('the tools take whole, and the sequences give it to the write', () => {
+  const ctx = { C8O: {} };
+  ctx.include = file => vm.runInContext(read(file), ctx, { filename: file });
+  vm.createContext(ctx);
+  vm.runInContext(read('js/schema_overrides.js'), ctx, { filename: 'js/schema_overrides.js' });
+  for (const name of ['edit', 'update']) {
+    const sequence = read('_c8oProject/sequences/tools_nocode_form_' + name + '.yaml');
+    assert.match(sequence, /writeOptions\.whole = \(typeof whole !== "undefined"\) \? whole : false;/);
+    assert.match(sequence, /\n↓whole \[variables\.RequestableVariable-\d+\]: \n/, 'the variable, its line ending with a space');
+    const schema = ctx.C8O.schemaOverrides.applyInput('tools_nocode_form_' + name, { type: 'object', properties: {} }, null);
+    assert.equal(schema.properties.whole.type, 'boolean');
+    assert.match(schema.properties.whole.description, /what the write changed/);
+  }
+  // the quick reference of the contract says what each write answers
+  assert.match(JSON.stringify(harness().client.contract({})), /r\.form after a create, r\.changed after an edit/);
+});

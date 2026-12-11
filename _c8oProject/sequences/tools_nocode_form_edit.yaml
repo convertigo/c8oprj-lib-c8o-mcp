@@ -1,7 +1,7 @@
 accessibility: Private
 comment: |
   'Edit a No Code form through C8Oforms APIs
-  Use this for incremental edits to an existing form when the user asks to add, update, delete, or move pages, components, flows, or flow elements. It is safer than nocode-form-update for structural edits because it applies semantic operations and repairs C8Oforms references such as childrenRefs and parentRef. The tool fetches the form through C8Oforms.APIV2_getDocument, applies operations in order, validates it, then persists only through C8Oforms.APIV2_updateFormulaireDocument.
+  Use this for incremental edits to an existing form when the user asks to add, update, delete, or move pages, components, flows, or flow elements. It is safer than nocode-form-update for structural edits because it applies semantic operations and repairs C8Oforms references such as childrenRefs and parentRef. The tool fetches the form through C8Oforms.APIV2_getDocument, applies operations in order, validates it, then persists only through C8Oforms.APIV2_updateFormulaireDocument. It answers what it changed (changed: the components, pages and flows added, moved, updated and removed, with ids, names and places), the new rev and the validation, not the form (whole:true adds the saved form).
   Typical operations: 
   - add_page: {action:"add_page", name:"Details", index:1, navigationMode:"tabs"}
   - update_page: {action:"update_page", pageName:"Details", patch:{iconName:"people", enabledTab:true}}
@@ -31,6 +31,8 @@ responseTimeout: 300
       var askedEditId = writeJob.jobIdOf(typeof editId !== "undefined" ? editId : null);
       var operationsArray = askedEditId.length && writeJob.empty(rawOperations) ? [] : C8O.nocodeForms.parseOperations(rawOperations, "operations", []);
       var writeOptions = { project: project, rev: rev, token: C8O.nocodeForms.callerToken({ token: token }) };
+      // the saved form whole in the answer only when asked: a write answers what it changed (js/nocode_forms.js describeWrite)
+      writeOptions.whole = (typeof whole !== "undefined") ? whole : false;
       // a thumbnail named by an attachment of the user is read with the key of this request (js/nocode_forms.js)
       writeOptions.readAttachment = C8O.nocodeForms.attachmentReader();
       var writeOwner = writeJob.owner(writeOptions.token);
@@ -86,6 +88,10 @@ responseTimeout: 300
 ↓editId [variables.RequestableVariable-1795430000601]: 
   comment: Id of an edit that answered status running. Given alone (no operations), the call waits for that same edit and answers its result.
   description: Id of an edit that answered status running. Given alone (no operations), the call waits for that same edit and answers its result.
+↓whole [variables.RequestableVariable-1797100000601]: 
+  comment: Set true to also answer the saved form whole. By default the answer says what the write changed, not the form.
+  description: Set true to also answer the saved form whole. By default the answer says what the write changed, not the form.
+  value: false
 ↓reveal [variables.RequestableVariable-1782955200601]: 
   comment: Set true to request visible No Code Studio reveal after the form is edited.
   description: Set true to request visible No Code Studio reveal after the form is edited.
