@@ -1895,6 +1895,34 @@ test('nocode-app-create: the filters of the search bar are optional, written ifE
   assert.equal(older.length, 3);
   assert.ok(older.every(c => !('ifEmpty' in c)), JSON.stringify(older));
 });
+test('validate tells a data view whose filter reads no row while an optional input of its page is empty', () => {
+  const code = 'filter_none_on_optional_input';
+  const found = form => clone(api().validate(clone(form)).validation.warnings.filter(w => w.code === code));
+  // the filters as they were written before: no ifEmpty, compiled "none" for the equality by a contract v107 or later
+  const { form } = planApp(ticketsSpec(), [TICKETS], { features: { columnFormats: true } });
+  assert.deepEqual(nativeConditions(listFilter(form)).map(c => [c.val1.name, c.ifEmpty]), [['Priorité', 'none'], ['Titre', undefined], ['Description', undefined]]);
+  const warnings = found(form);
+  assert.equal(warnings.length, 1, JSON.stringify(warnings));
+  assert.deepEqual([warnings[0].fields, warnings[0].columns], [['ticket_filter_priorite'], ['Priorité']]);
+  assert.equal(warnings[0].path, '/formulaire/' + form.formulaire.indexOf(byName(form, 'ticket_list')));
+  assert.match(warnings[0].message, /^ticket_list \(grid, page Tickets\) reads no row while ticket_filter_priorite is empty/);
+  assert.match(warnings[0].message, /ifEmpty: "ignore"/);
+  // the list the tool writes now says nothing
+  assert.deepEqual(found(planApp(ticketsSpec()).form), []);
+  // a key is not an optional filter: a required input, a disabled one, an input of another page, a column of a selected row
+  const changed = change => { const copy = clone(form); change(copy); return found(copy); };
+  assert.deepEqual(changed(copy => { byName(copy, 'ticket_filter_priorite').config.required = true; }), []);
+  assert.deepEqual(changed(copy => { byName(copy, 'ticket_filter_priorite').config.disabled = true; }), []);
+  assert.deepEqual(changed(copy => {
+    const choice = byName(copy, 'ticket_filter_priorite');
+    delete choice.parentRef;
+    choice.config.page = copy.pages[1].pageTechName;
+  }), []);
+  assert.deepEqual(changed(copy => {
+    const condition = listFilter(copy).conds[0];
+    condition.val2.str = condition.val2.str.replace('"c8opath":"ticket_filter_priorite"', '"c8opath":"ticket_filter_priorite.id.value"');
+  }), []);
+});
 test('nocode-app-create: a ticket list with search OR, a choice filter, a detail and an entry form (S11)', () => {
   const { result, form, validation } = planApp(ticketsSpec());
   assert.equal(result.status, 'ok', JSON.stringify(result));

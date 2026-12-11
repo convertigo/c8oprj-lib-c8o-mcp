@@ -709,6 +709,76 @@ C8O.nocodeForms = C8O.nocodeForms || {};
         count: count
       });
     });
+    optionalFilterWarnings(form, byId, indexOf, pageNames).forEach(function (warning) { warnings.push(warning); });
+    return warnings;
+  }
+
+  // ---- a list that opens empty behind its own filters (usage feedback 10/12) -----------------------------------------
+  // Since C8Oforms contract v107 a filter condition says what it does while the field it reads is empty: ifEmpty "none"
+  // reads no row (the default of an equality on a field: the row of a key, of a request), its absence leaves the
+  // condition out. A list created with two choice filters written without ifEmpty opened empty on a table holding rows,
+  // and stayed so until both choices were made. A data view whose condition "none" reads an input of its own page that
+  // the user may leave empty (enabled, not required: a choice or a text of a search bar) is told so, with the way to
+  // write the condition again. A required input, a disabled or computed field, a field of another page and the selected
+  // row of another view are keys: nothing is said of them.
+  var FILTER_INPUT_TYPES = { text: 1, textarea: 1, select: 1, radio: 1, radio_group: 1, checkbox: 1, checkbox_group: 1, datetime: 1, time: 1, slider: 1,
+    rating: 1, barcode: 1 };
+  var FIELD_REFERENCE = /^\$\$START(\d+)(\{[\s\S]*\})END\1\$\$$/;
+  function optionalFilterWarnings(form, byId, indexOf, pageNames) {
+    var warnings = [];
+    // the component a condition value reads whole (a reference to a column of a selected row has a longer path)
+    function fieldRead(condition) {
+      var match = FIELD_REFERENCE.exec(trimmed(condition && condition.val2 && condition.val2.str));
+      if (!match) { return null; }
+      var target = byId[match[1]];
+      var path = "";
+      try { path = trimmed(JSON.parse(match[2]).c8opath); } catch (_unreadable) { return null; }
+      return target && path.indexOf(".") < 0 ? target : null;
+    }
+    function conditionsOf(filter, depth, out) {
+      if (!filter || typeof filter !== "object" || depth > 6) { return out; }
+      ensureArray(filter.conds).forEach(function (condition) { if (condition && condition.ifEmpty === "none") { out.push(condition); } });
+      ensureArray(filter.groups).forEach(function (group) { conditionsOf(group, depth + 1, out); });
+      return out;
+    }
+    ensureArray(form.formulaire).forEach(function (item) {
+      if (!item || item.id == null) { return; }
+      var page = rootPageOf(byId, item);
+      var columns = [];
+      var fields = [];
+      [item.sources, item.sourcesMarkers].forEach(function (sources) {
+        if (!sources || typeof sources !== "object") { return; }
+        Object.keys(sources).forEach(function (key) {
+          var vars = sources[key] && sources[key].vars;
+          if (!vars || typeof vars !== "object") { return; }
+          Object.keys(vars).forEach(function (name) {
+            var filter = vars[name];
+            if (!filter || typeof filter !== "object" || (filter.type !== "filter" && !Array.isArray(filter.conds))) { return; }
+            conditionsOf(filter, 0, []).forEach(function (condition) {
+              var target = fieldRead(condition);
+              if (!target || target === item || !FILTER_INPUT_TYPES[target.type]) { return; }
+              var config = target.config || {};
+              if (config.disabled === true || config.required === true || String(rootPageOf(byId, target)) !== String(page)) { return; }
+              var column = trimmed(condition.val1 && condition.val1.name);
+              if (columns.indexOf(column) < 0) { columns.push(column); }
+              if (fields.indexOf(target.name) < 0) { fields.push(target.name); }
+            });
+          });
+        });
+      });
+      if (!fields.length) { return; }
+      warnings.push({
+        code: "filter_none_on_optional_input",
+        message: item.name + " (" + item.type + ", page " + (pageNames[String(page)] || page) + ") reads no row while " + fields.join(" or ") + " is empty: its filter on " +
+          columns.join(", ") + " is written ifEmpty \"none\", and " + (fields.length > 1 ? "these inputs of the same page are" : "this input of the same page is") +
+          " not required. A list that shows every row until the user filters it needs ifEmpty: \"ignore\" on " + (fields.length > 1 ? "these conditions" : "this condition") +
+          ": write its source again (update_field with patch.source, the condition as { column, operator, value: { field }, ifEmpty: \"ignore\" }). " +
+          "Keep \"none\" where no row must show before a value is chosen.",
+        path: "/formulaire/" + indexOf[String(item.id)],
+        fields: fields,
+        columns: columns
+      });
+    });
     return warnings;
   }
   C8O.nocodeForms.structureWarnings = structureWarnings;

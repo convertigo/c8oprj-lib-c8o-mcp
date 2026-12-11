@@ -90,7 +90,9 @@ const DRAWER_BUDGET = 12000;
 // outline (SKILL.md tool order, workflow-existing.md step 4, the two bullets on reading merged to stay within budget).
 // Then the rows written by the agent and the installed application of a published form (10/12): nocode-baserow-rows-create
 // and -update, nocode-form-pwa-update, the drawer publishing.md and "Writing rows" in checks.md.
-const SKILL_TEXT_SHA256 = '249fdfa217019ebffe2fa365614c3301bde656c9b2f0d080982100f6e7472fca';
+// Then the optional filter of a list (11/12): a condition on a field of a search bar takes ifEmpty "ignore" where the
+// contract knows it, an equality written without it reads no row while the field is empty (readable-interface.md).
+const SKILL_TEXT_SHA256 = 'ca043cbb82477b7d8a0a0ac12e98b7c2b71a0babef1a44df4a2e63ea387ad32a';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);
