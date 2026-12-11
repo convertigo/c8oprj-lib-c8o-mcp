@@ -325,7 +325,7 @@ test('nocode-form-publish with the accessKey of the go: publishes only when the 
 });
 
 // ---- the lock of the go (contract 3.7) -------------------------------------------------------------------------------
-// The user decided (12/12) that a publication waits for their click on the go card. lib_ConvertigoAssistant writes the
+// The user decided (11/12) that a publication waits for their click on the go card. lib_ConvertigoAssistant writes the
 // pass at the click; nocode-form-publish only reads it and takes it off.
 
 const NOW = 1797000000000;

@@ -95,7 +95,7 @@ const DRAWER_BUDGET = 12000;
 // tools) and its drawer project-mode.md.
 // Its Project mode section then left the rules of the mode to the drawer, keeping in SKILL.md only that a card ends the
 // turn and what to do without the cards (the installed SKILL.md back to 14,299 characters).
-// Then the lock of the go (12/12, the user's decision): one sentence of Project mode says to publish only after the
+// Then the lock of the go (11/12, the user's decision): one sentence of Project mode says to publish only after the
 // user's go click, and project-mode.md what go_required means and that a refusal with card already shows the new go
 // (installed SKILL.md 14,376 characters).
 const SKILL_TEXT_SHA256 = '76933c88c2cec5852f6b59550546d7ee9d1742fe4cd1d02c08c1c8019b049109';
