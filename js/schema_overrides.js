@@ -1510,7 +1510,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         whole: {
           type: "boolean",
           default: false,
-          description: "Optional. The answer says what the write changed (changed: added, moved, updated, removed, with ids and names), not the form. true also answers the saved form whole: many answer pages on an application, rarely needed (read a part with nocode-form-get instead)."
+          description: "Optional. The answer says what the write changed (changed: added, moved, updated, removed, with ids and names) and, apart, what it took out of the application (removed), not the form. true also answers the saved form whole: many answer pages on an application, rarely needed (read a part with nocode-form-get instead)."
         },
         token: nocodeFormsTokenProperty(),
         reveal: {
@@ -2046,7 +2046,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
           type: "string",
           // The operations are those of the C8Oforms of the server (its contract, section editTool): no list here, a
           // newer C8Oforms may add one.
-          description: "Semantic edit action. finalize_baserow_bindings resumes an already saved creation, as the only operation, using real ids and the authenticated creator; never retry create. Other common choices: add_page, update_page, add_field, update_field, move_field, add_flow, add_flow_element."
+          description: "Semantic edit action. finalize_baserow_bindings resumes an already saved creation, as the only operation, using real ids and the authenticated creator; never retry create. Other common choices: add_page, update_page, add_field, update_field, move_field, add_flow, update_flow (completes a flow the form has, never add_flow with its id), add_flow_element."
         },
         page: { type: "string", description: "Page technical name or visible page name. Use pageName for clarity when matching by visible name." },
         pageTechName: { type: "string", description: "Target pageTechName." },
@@ -2084,7 +2084,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         navigationMode: { type: "string", enum: ["tabs", "buttons", "custom"], description: "Navigation used for an added page. Omit to inherit the adjacent page's navigation; custom disables automatic tabs/buttons." },
         pageObject: { type: "object", additionalProperties: true, description: "Page payload for add_page/update_page, for example {name:'Details', iconName:'people', enabledTab:true}." },
         fieldObject: { type: "object", additionalProperties: true, description: "Component payload for add_field/add_component. Use reduced component shape: {type:'text', name:'child_name', description:'Child name', mandatory:true} or {type:'layout', name:'row', children:[...]}." },
-        patch: { type: "object", additionalProperties: true, description: "JSON merge patch for set_root/update_page/update_field/update_flow/update_flow_element. For component config, patch under config, e.g. {config:{mandatory:false, label:'Name'}}." },
+        patch: { type: "object", additionalProperties: true, description: "JSON merge patch for set_root/update_page/update_field/update_flow/update_flow_element. For component config, patch under config, e.g. {config:{mandatory:false, label:'Name'}}. update_flow: {name, triggers, elements}, each list whole." },
         pageData: { type: "object", additionalProperties: true, description: "Page object for add_page/update_page." },
         flowData: { type: "object", additionalProperties: true, description: "Flow object for add_flow/update_flow." }
       },
@@ -2097,7 +2097,8 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         { action: "update_field", fieldName: "child_name", patch: { config: { mandatory: false } } },
         { action: "remove_field", fieldName: "child_name" },
         { action: "move_field", fieldName: "status", pageName: "Details", index: 0 },
-        { action: "add_flow_element", flowId: "flow_save", element: { type: "toast", message: "Saved" } }
+        { action: "add_flow_element", flowId: "flow_save", element: { type: "toast", message: "Saved" } },
+        { action: "update_flow", flowId: "flow_open", patch: { triggers: [{ on: "page_enter", page: "Details" }] } }
       ]
     };
   }
@@ -2136,7 +2137,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         whole: {
           type: "boolean",
           default: false,
-          description: "Optional. The answer says what the write changed (changed: added, moved, updated, removed, with ids and names), not the form. true also answers the saved form whole: many answer pages on an application, rarely needed (read a part with nocode-form-get instead)."
+          description: "Optional. The answer says what the write changed (changed: added, moved, updated, removed, with ids and names) and, apart, what it took out of the application (removed), not the form. true also answers the saved form whole: many answer pages on an application, rarely needed (read a part with nocode-form-get instead)."
         },
         token: nocodeFormsTokenProperty(),
         reveal: {

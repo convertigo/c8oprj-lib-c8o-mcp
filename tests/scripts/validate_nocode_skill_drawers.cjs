@@ -112,7 +112,12 @@ const DRAWER_BUDGET = 12000;
 // note the requests before building; a question to the user is a decision card, never a question tool of the harness.
 // Then the second real-model trial of 11/12, where both models took a typed "publie" for the go: a message asking to
 // publish while the go card is open is not the go; the agent says the card waits for the click (project-mode.md).
-const SKILL_TEXT_SHA256 = 'f99bcb820c2bd9ea82daf8cd05ee545f132f0a997af032852e87d0e762f54b28';
+// Then update_flow, which completes a flow the form has (readable-interface.md) (11/12).
+// Then removed, what a write took out of the application, in what a script returns (SKILL.md) (11/12).
+// Then how a click in a description is wired, and its warnings (readable-interface.md) (11/12).
+// Then the user's request and work: answer a question, complete what the user made, ask before a removal, keep a path that
+// works until its replacement is checked (SKILL.md) (11/12).
+const SKILL_TEXT_SHA256 = 'd233e97742c88a1383f7ac3d1308cfbbc422b7ae481892b0fbfbbf3d57730973';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);
@@ -187,7 +192,7 @@ test('a write is told with the names No Code Studio shows, never an id, a rev, a
   assert.match(readSkillFile('workflow-new.md'), /tell the user what it made with the names they will see \(`form-rules\.md`\), keep the id for your calls/);
   // a script returns next with the fields it reads, so the words of the answer reach the agent (bench run 04/12: an edit
   // told « page_test » and « reset_fields » while its script returned { status, saved, id, rev, validation })
-  assert.match(summary, /return `\{ status, saved, id, rev, changed, validation, next \}` and what you check/);
+  assert.match(summary, /return `\{ status, saved, id, rev, removed, changed, validation, next \}` and what you check/);
   assert.match(readSkillFile('workflow-new.md'), /Then read `status`, `saved`, `id`, `rev`, `validation` and `next` after a create or an edit/);
   assert.doesNotMatch(readSkillFile('workflow-new.md'), /bindings\): report it,/);
   const app = fs.readFileSync(path.join(root, 'js/nocode_app.js'), 'utf8');

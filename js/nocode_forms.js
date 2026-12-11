@@ -617,6 +617,116 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   function namesSample(names) {
     return names.length > 4 ? names.slice(0, 3).join(", ") + " … " + names[names.length - 1] : names.join(", ");
   }
+  // ---- a click in a description (usage feedback 11/12) ------------------------------------------------------------------
+  // A flow with the trigger content_click runs when the respondent clicks an element of the HTML of that description
+  // marked data-c8o-click="<value>" (optionally data-c8o-action="<name>"), written in its HTML or returned by a formula it
+  // shows (api.clickable(value, "action")): the viewer of C8Oforms makes those marks buttons, and nothing else (checked on
+  // a bench, C8Oforms 52fea93c0: a click on a description without a mark does nothing). The validation of C8Oforms checks
+  // that the trigger names a description, not that the description can be clicked; its health check reports the reverse
+  // (CONTENT_CLICK_NO_FLOW), which the tools do not answer. Both are told here, read as the health check of C8Oforms
+  // reads them: content_click_unmarked when nothing in the description can raise the trigger (no mark, or only marks the
+  // viewer removes, or no mark of the action the trigger listens to), content_click_unheard when its marks run no flow.
+  // A description that shows a formula whose marks cannot be read (it calls other formulas, or names its action in a
+  // variable) is not told.
+  var CLICK_ACTION_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
+  var CLICK_RECIPE = "Only an element marked data-c8o-click=\"<value>\" (data-c8o-action=\"<action>\" for a trigger with that action) in its HTML, or in the HTML of a formula it shows " +
+    "(api.clickable(value, \"<action>\")), raises { on: \"content_click\", field: \"<description>\" } (clickableDrawing of nocode-form-contract-get)";
+  function htmlAttributes(html, name) {
+    var out = [];
+    var pattern = new RegExp("\\s" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", "gi");
+    var match;
+    while ((match = pattern.exec(html)) !== null) { out.push(match[1] != null ? match[1] : match[2] != null ? match[2] : match[3]); }
+    return out;
+  }
+  // { honored, removed, actions, unknown } of the marks of a description: the marks the viewer keeps, those it removes
+  // (a value of more than 256 characters, an action that is no name), their actions, unknown when a formula it shows
+  // cannot be read
+  function clickMarks(item, formulas) {
+    var config = item && isPlainObjectValue(item.config) ? item.config : {};
+    var html = typeof config.html === "string" ? config.html : "";
+    var found = { honored: 0, removed: 0, actions: [], bare: false, unknown: false };
+    function action(name) { if (name && found.actions.indexOf(name) < 0) { found.actions.push(name); } }
+    var tags = html.match(/<[a-zA-Z][^<>]*\sdata-c8o-click\s*=[^<>]*>/g) || [];
+    tags.forEach(function (tag) {
+      var value = htmlAttributes(tag, "data-c8o-click")[0];
+      var named = htmlAttributes(tag, "data-c8o-action")[0];
+      if (value == null || value.length > 256 || (named != null && !CLICK_ACTION_NAME.test(named))) { found.removed++; return; }
+      found.honored++;
+      if (named == null || named === "") { found.bare = true; } else { action(named); }
+    });
+    // the formulas the description shows: {{ name }} or {{ name(...) }}, and the $$START<id>...END<id>$$ of No Code Studio
+    var shown = [];
+    html.replace(/\{\{\s*([A-Za-z_$][\w$]*)/g, function (all, name) { if (formulas.byName[name]) { shown.push(formulas.byName[name]); } return all; });
+    html.replace(/\$\$START(\d+)/g, function (all, id) { if (formulas.byId[id]) { shown.push(formulas.byId[id]); } return all; });
+    shown.forEach(function (formula) {
+      var script = JSON.stringify(formula.sources || formula.expression || "");
+      var calls = script.match(/api\.clickable\s*\(/g) || [];
+      var literal = [];
+      script.replace(/api\.clickable\s*\(\s*[^,()]*,\s*\\?["'`]([A-Za-z][A-Za-z0-9_-]{0,39})\\?["'`]\s*\)/g, function (all, name) { literal.push(name); return all; });
+      var single = (script.match(/api\.clickable\s*\(\s*[^,()]*\)/g) || []).length;
+      if (/\bactions\.[A-Za-z_$]/.test(script) || literal.length + single < calls.length || /data-c8o-click/.test(script)) { found.unknown = true; }
+      if (calls.length) { found.honored += calls.length; }
+      if (single) { found.bare = true; }
+      literal.forEach(action);
+    });
+    return found;
+  }
+  function clickWarnings(form, byId, indexOf) {
+    var warnings = [];
+    var formulas = { byName: {}, byId: {} };
+    ensureArray(form.flows).forEach(function (flow) {
+      flowSteps(flow && flow.elements, [], 0).forEach(function (step) {
+        if (step.type !== "business_logic") { return; }
+        if (step.name != null) { formulas.byName[String(step.name)] = step; }
+        formulas.byId[String(step.id)] = step;
+      });
+    });
+    var heard = {};
+    ensureArray(form.flows).forEach(function (flow, flowIndex) {
+      ensureArray(flow && flow.triggers).forEach(function (trigger, triggerIndex) {
+        if (!isPlainObjectValue(trigger) || trigger.type !== "content_click" || trigger.element == null) { return; }
+        var item = byId[String(trigger.element)];
+        if (!item || item.type !== "description") { return; }
+        var listen = heard[String(item.id)] = heard[String(item.id)] || { any: false, actions: [] };
+        var asked = trimmed(trigger.action);
+        if (asked.length) { if (listen.actions.indexOf(asked) < 0) { listen.actions.push(asked); } } else { listen.any = true; }
+        var marks = clickMarks(item, formulas);
+        if (marks.unknown) { return; }
+        var flowName = trimmed(flow.name) || String(flow.id);
+        var problem = !marks.honored
+          ? (marks.removed ? "its marks of a click are removed by the viewer (a data-c8o-click value of more than 256 characters, or a data-c8o-action that is no name: a letter, then letters, digits, _ or -)" :
+            "its HTML has no mark of a click (data-c8o-click), and no formula it shows marks one (api.clickable)")
+          : asked.length && marks.actions.indexOf(asked) < 0
+            ? "the trigger listens to the action " + JSON.stringify(asked) + " and its marks name " + (marks.actions.length ? marks.actions.map(function (name) { return JSON.stringify(name); }).join(", ") +
+              (marks.bare ? " or no action" : "") : "no action")
+            : null;
+        if (!problem) { return; }
+        warnings.push({
+          code: "content_click_unmarked",
+          message: "The flow " + JSON.stringify(flowName) + " runs on a click in the description " + item.name + ", but " + problem + ": a click there does nothing. " + CLICK_RECIPE + ".",
+          path: "/flows/" + flowIndex + "/triggers/" + triggerIndex
+        });
+      });
+    });
+    ensureArray(form.formulaire).forEach(function (item) {
+      if (!item || item.type !== "description" || item.id == null) { return; }
+      var marks = clickMarks(item, formulas);
+      if (!marks.honored || marks.unknown) { return; }
+      var listen = heard[String(item.id)];
+      if (listen && listen.any) { return; }
+      var unheard = !listen ? marks.actions : marks.actions.filter(function (name) { return listen.actions.indexOf(name) < 0; });
+      if (listen && !unheard.length && !marks.bare) { return; }
+      warnings.push({
+        code: "content_click_unheard",
+        message: "The description " + item.name + " has elements to click (data-c8o-click" + (unheard.length ? ", action " + unheard.join(", ") : "") + (listen && marks.bare ? ", marks without action" : "") + "), but no flow listens to " +
+          (listen ? "these marks" : "a click in it") + ": a click there does nothing. " + CLICK_RECIPE + ".",
+        path: "/formulaire/" + indexOf[String(item.id)]
+      });
+    });
+    return warnings;
+  }
+  C8O.nocodeForms.clickWarnings = clickWarnings;
+
   function structureWarnings(form) {
     var warnings = [];
     if (!form || typeof form !== "object") { return warnings; }
@@ -710,6 +820,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       });
     });
     optionalFilterWarnings(form, byId, indexOf, pageNames).forEach(function (warning) { warnings.push(warning); });
+    clickWarnings(form, byId, indexOf).forEach(function (warning) { warnings.push(warning); });
     return warnings;
   }
 
@@ -809,6 +920,17 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   // Seen on an 8.5 engine with lib_HttpAction 1.0.0 against a local API (11/12): a JSON object, a JSON array, a text, a 404
   // with a JSON body, a 500 with a text, a closed port.
   var HTTP_CALL_RESULT = "actions.<step name>.value.document holds the answer: a JSON object under object (a JSON array under array), read as value.document.object.<key>; an answer that is not JSON as its text under HttpInfo.puredata, without object; the status under HttpInfo.status.attr.code, a text (\"200\", \"404\"). An HTTP error status (404, 500) does not stop the flow, and its JSON body comes under object like any other: test HttpInfo.status.attr.code before using the answer. A server that cannot be reached stops the flow with a message of the viewer.";
+  // update_flow completes or changes a flow that exists: the operation of every C8Oforms that has flows, which its
+  // lists of operations (editOperations, the edit line of the quick reference) did not name until one of them does. An
+  // agent that did not know it removed the flow a user had made and added its own (usage feedback 11/12).
+  var UPDATE_FLOW_OPERATION = {
+    action: "update_flow", requiredOneOf: ["flowId", "flowName"], required: ["patch"],
+    note: "Completes a flow the form has, one the user made in No Code Studio included: never add_flow with its id (duplicate_flow_id), never remove it to add another one. patch merges name, triggers (the whole list, as flowAuthoring.triggers) and elements (the whole list: reduced steps on a flow without steps, else add_flow_element, update_flow_element, remove_flow_element).",
+    example: { action: "update_flow", flowId: "flow_1797000000000", patch: { triggers: [{ on: "page_enter", page: "Details" }], elements: [{ type: "toast", message: "Loaded", color: "success" }] } }
+  };
+  function listsUpdateFlow(operations) {
+    return ensureArray(operations).some(function (operation) { return operation && operation.action === "update_flow"; });
+  }
   function guidanceSections(forms) {
     // what the served contract of C8Oforms offers: the text styles of the theme and the warnings of the styles written by
     // hand (contract v99, C8Oforms 2.4), the styles of the product (v95), the header a page draws (v94)
@@ -972,8 +1094,8 @@ C8O.nocodeForms = C8O.nocodeForms || {};
         commonOperations: [
           { action: "finalize_baserow_bindings", note: "Only operation in the call. Resume an already saved creation by returned id; do not manually patch identity fields or recreate the form." },
           { action: "update_field", note: "A part of a long defaultFrom expression: defaultFromEdit, each find once in the declared expression; the tools compile the result. Refused when No Code Studio changed the expression that runs: send defaultFrom whole. A part of the card template of a card list: galleryTemplateEdit; of the HTML of a description: htmlEdit; when the operations of this C8Oforms below list them.", example: { action: "update_field", fieldName: "total", patch: { defaultFromEdit: [{ find: "* 1.2", replace: "* 1.055" }] } } }
-          // the operations of the C8Oforms of the server follow (forms.editOperations)
-        ].concat(ensureArray(forms.editOperations)),
+          // the operations of the C8Oforms of the server follow (forms.editOperations), update_flow first while it lists none
+        ].concat(listsUpdateFlow(forms && forms.editOperations) ? [] : [UPDATE_FLOW_OPERATION]).concat(ensureArray(forms && forms.editOperations)),
         notes: [
           "Use fieldObject with the same reduced component shape accepted by nocode-form-compile.",
           "Use patch for updates; component settings usually live under config.",
@@ -993,6 +1115,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       ]
     };
   }
+  C8O.nocodeForms.guidanceSections = guidanceSections;
   // What the core of the contract says about the tools themselves; the C8Oforms of the server adds what describes the
   // reduced JSON (forms.quickReference).
   function quickReferenceContract(forms) {
@@ -1000,10 +1123,15 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     var out = {};
     out.use = "Write reduced JSON: nocode-form-create, -edit and -compile compile it to C8Oforms JSON, validate it and save it. This core covers usual forms and applications; sectionIndex names the section to ask for details.";
     Object.keys(described).forEach(function (key) { out[key] = described[key]; });
-    out.answers = "From run_typescript a tool resolves to its answer itself: r.status, r.id, r.rev (no r.result), r.form after a create, r.changed after an edit (what it added, moved, updated and removed, with ids); a refused call has saved:false with validation.issues or error. A saved form: form.formulaire (components: type, name, config.label, config.page; choice options in children), form.pages, form.flows.";
+    // the edit line of a C8Oforms that names add_flow and not update_flow (UPDATE_FLOW_OPERATION)
+    if (typeof out.edit === "string" && !/\bupdate_flow\b(?!_)/.test(out.edit) && /\badd_flow,/.test(out.edit)) {
+      out.edit = out.edit.replace(/\badd_flow,/, "add_flow, update_flow (completes a flow the form has),");
+    }
+    out.answers = "From run_typescript a tool resolves to its answer itself: r.status, r.id, r.rev (no r.result), r.form after a create, r.changed after an edit (what it added, moved, updated and removed, with ids) and r.removed when it took something out of the application (the names to tell the user); a refused call has saved:false with validation.issues or error. A saved form: form.formulaire (components: type, name, config.label, config.page; choice options in children), form.pages, form.flows.";
     out.lifecycle = "Create once. saved=true with bindingFinalization.status=ready ends a creation; status partial means the form exists: follow bindingFinalization.recovery, never create again. A refused call saves nothing: fix what it names and call again. Fix every design warning with nocode-form-edit before delivery; validation does not run the business flow nor test Baserow permissions.";
     return out;
   }
+  C8O.nocodeForms.quickReferenceContract = quickReferenceContract;
   function callC8oSequence(project, sequence, variables) {
     var params = new HashMap();
     var projectArray = java.lang.reflect.Array.newInstance(java.lang.String, 1);
@@ -2052,6 +2180,82 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     return validation;
   }
 
+  // ---- a flow that exists is completed, never added again (usage feedback 11/12) -------------------------------------
+  // The user had made an empty flow with its trigger in No Code Studio and asked the agent to wire it. add_flow with the
+  // id of that flow answered "Duplicate flow id: <id>" and nothing else: the agent concluded that the tools cannot
+  // complete a flow, added one of its own under another id and removed the user's. The refusal now names the flow the
+  // form has and the operation that completes it.
+  function flowTriggerWords(flow) {
+    var types = [];
+    ensureArray(flow && flow.triggers).forEach(function (trigger) {
+      var type = trimmed(typeof trigger === "string" ? trigger : trigger && (trigger.type || trigger.on));
+      if (type.length && types.indexOf(type) < 0) { types.push(type); }
+    });
+    return types;
+  }
+  function explainDuplicateFlows(validation, form, current) {
+    ensureArray(validation && validation.issues).forEach(function (issue) {
+      if (!issue || issue.code !== "duplicate_flow_id" || issue.way != null) { return; }
+      var at = /^\/flows\/(\d+)$/.exec(String(issue.path || ""));
+      var added = at ? ensureArray(form && form.flows)[Number(at[1])] : null;
+      var id = added && added.id != null ? trimmed(added.id) : trimmed(String(issue.message || "").replace(/^Duplicate flow id:\s*/, ""));
+      var existing = ensureArray(current && current.flows).filter(function (flow) { return flow && id.length && trimmed(flow.id) === id; })[0];
+      if (!existing) { return; }
+      var steps = flowSteps(existing.elements, [], 0).length;
+      var triggers = flowTriggerWords(existing);
+      issue.way = "The form already has the flow " + JSON.stringify(trimmed(existing.name) || id) + " with this id (" +
+        (steps ? steps + " step" + (steps > 1 ? "s" : "") : "no step yet") + (triggers.length ? ", triggers: " + triggers.join(", ") : ", no trigger") +
+        "): add_flow never replaces a flow. Complete that flow where it is: update_flow { flowId: " + JSON.stringify(id) +
+        ", patch: { triggers: [...], elements: [...], name } } (patch.triggers is the whole list of its triggers, patch.elements the whole list of its steps), " +
+        "or add_flow_element { flowId, element } for one more step. Never remove it to add another one in its place: its id and its name stay.";
+    });
+    return validation;
+  }
+
+  // update_flow merges its patch as C8Oforms stores it: steps written in the reduced shape ({ type: "push_page",
+  // targetPage: "<page name>" }) were stored as given, then refused (invalid_flow_element_id, a navigation to ""). On a
+  // flow without steps (the one a user just made in No Code Studio) the reduced steps of patch.elements are added
+  // with add_flow_element, which compiles them; on a flow that has steps they are refused before anything is saved,
+  // with the operations that change one step, since patch.elements replaces them all.
+  function flowOfOperation(form, op) {
+    var asked = [trimmed(op.flowId || op.id || (typeof op.flow === "string" ? op.flow : "")), trimmed(op.flowName || op.name)].filter(function (text) { return text.length > 0; });
+    if (!asked.length) { return null; }
+    var flows = ensureArray(form && form.flows).filter(function (flow) { return flow && typeof flow === "object"; });
+    return flows.filter(function (flow) { return flow.id != null && asked.indexOf(trimmed(flow.id)) >= 0; })[0] ||
+      flows.filter(function (flow) { return flow.name != null && asked.indexOf(trimmed(flow.name)) >= 0; })[0] || null;
+  }
+  function isSavedStep(step) {
+    return isPlainObject(step) && step.id != null && isPlainObject(step.config);
+  }
+  function expandFlowUpdates(operations, current, repairs) {
+    var out = [];
+    ensureArray(operations).forEach(function (op, index) {
+      if (!isPlainObject(op) || operationActionOf(op) !== "update_flow") { out.push(op); return; }
+      var carrier = isPlainObject(op.patch) ? "patch" : isPlainObject(op.flowData) ? "flowData" : isPlainObject(op.flow) ? "flow" : null;
+      var steps = carrier && Array.isArray(op[carrier].elements) ? op[carrier].elements : null;
+      if (!steps || !steps.length || steps.every(isSavedStep)) { out.push(op); return; }
+      var flow = flowOfOperation(current, op);
+      if (!flow) { out.push(op); return; }
+      var at = "operations[" + index + "] (update_flow)";
+      var label = JSON.stringify(trimmed(flow.name) || trimmed(flow.id));
+      var had = ensureArray(flow.elements).length;
+      if (had || !steps.every(function (step) { return isPlainObject(step) && !isSavedStep(step); })) {
+        throw formsError("reduced_flow_elements", "Nothing was saved: " + at + ": " + carrier + ".elements replaces every step of the flow " + label +
+          (had ? ", which has " + flowSteps(flow.elements, [], 0).length + " of them," : "") + " and takes steps as saved (with id and config, as nocode-form-get flow shows them). " +
+          "Keep its steps and change one at a time: add_flow_element { flowId, element } adds a step written in the reduced shape, update_flow_element changes one, remove_flow_element removes one. " +
+          "update_flow still takes " + carrier + ".triggers and " + carrier + ".name.");
+      }
+      var rest = clone(op, {});
+      delete rest[carrier].elements;
+      if (Object.keys(rest[carrier]).length) { out.push(rest); }
+      steps.forEach(function (step) { out.push({ action: "add_flow_element", flowId: String(flow.id), element: step }); });
+      repairs.push({ code: "operation_rewritten", at: "operations[" + index + "]", message: "update_flow: the " + steps.length + " reduced step" + (steps.length > 1 ? "s" : "") + " of " + carrier +
+        ".elements " + (steps.length > 1 ? "were" : "was") + " added to the flow " + label + ", which had none, with add_flow_element (update_flow stores steps as saved, add_flow_element compiles them)" });
+    });
+    return out;
+  }
+  C8O.nocodeForms.expandFlowUpdates = expandFlowUpdates;
+
   // ---- flow steps written in No Code Studio (usage feedback 18/11 and 24/11) -----------------------------------------
   // C8Oforms answers unsupported_flow_element for the steps its reduced contract does not write (unwrittenSteps: properties
   // set at run time; before contract v32, a modal or a side panel opened or closed), wherever they come from: one such step, added in No Code Studio,
@@ -2231,6 +2435,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     if (!validation || !Array.isArray(validation.issues) || !validation.issues.length) { return validation; }
     // every validation a tool answers passes here: the refusal of a style value gets its way too
     explainStyleIssues(validation);
+    explainDuplicateFlows(validation, form, current);
     var before = current ? flowElementsById(current) : {};
     var kept = [];
     var refused = [];
@@ -2795,6 +3000,105 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   }
   C8O.nocodeForms.changeSummary = changeSummary;
 
+  // ---- what a write removed, apart (usage feedback 11/12) --------------------------------------------------------------
+  // An edit removed the flow a user had made and five buttons; changed listed them among what it added and updated, by
+  // technical name, and the agent's answer to the user buried them. removed lists what left the application, by the names
+  // No Code Studio shows (the label of a component, the title of a page, the name of a flow), with the revision that
+  // still holds them, and says what to tell the user. A container counts once, with what it held; the components of a
+  // removed page come with their page; a step removed from a flow that stays is named with its flow.
+  var REMOVED_LIST_MAX = 12;
+  var REMOVED_INSIDE_MAX = 6;
+  var REMOVED_SAY = "This write took these out of the application. Name each one to the user, by these names, at the start of your answer, apart from the other changes. " +
+    "One the user did not ask in so many words to remove: say so and offer to put it back";
+  function shownLabel(item) {
+    var config = item && isPlainObjectValue(item.config) ? item.config : {};
+    var label = trimmed(typeof config.label === "string" ? config.label : "").replace(/\s+/g, " ");
+    if (!label.length) { return partName(item); }
+    return label.length > 60 ? label.substring(0, 59) + "…" : label;
+  }
+  function shortList(list, max, what) {
+    if (list.length <= max) { return list; }
+    var kept = list.slice(0, max);
+    kept.push({ more: list.length - max, note: what + " removed too: changed lists them" });
+    return kept;
+  }
+  function removalSummary(before, after) {
+    if (!before || !after) { return null; }
+    var oldById = componentsById(before);
+    var newById = componentsById(after);
+    var oldPages = {};
+    var newPages = {};
+    ensureArray(before.pages).forEach(function (page) { if (page && page.pageTechName != null) { oldPages[String(page.pageTechName)] = page; } });
+    ensureArray(after.pages).forEach(function (page) { if (page && page.pageTechName != null) { newPages[String(page.pageTechName)] = page; } });
+    function gone(id) { return id != null && !!oldById[String(id)] && !newById[String(id)]; }
+    function pageOf(item) { var tech = rootPageOf(oldById, item); return tech == null ? null : String(tech); }
+    function heldBy(item, out, depth) {
+      if (depth > 12) { return out; }
+      ensureArray(item.childrenRefs).forEach(function (ref) {
+        var child = oldById[String(ref)];
+        if (!child || !gone(child.id)) { return; }
+        // a layout without a label of its own is named by what it holds
+        if (isPlainObjectValue(child.config) && trimmed(child.config.label).length) { out.push(shownLabel(child)); }
+        heldBy(child, out, depth + 1);
+      });
+      return out;
+    }
+    var removed = {};
+    var pages = [];
+    Object.keys(oldPages).forEach(function (tech) {
+      if (newPages[tech]) { return; }
+      var count = ensureArray(before.formulaire).filter(function (item) { return item && gone(item.id) && pageOf(item) === tech; }).length;
+      var view = { name: trimmed(oldPages[tech].name) || tech };
+      if (count) { view.components = count; }
+      pages.push(view);
+    });
+    var components = [];
+    ensureArray(before.formulaire).forEach(function (item) {
+      if (!item || !gone(item.id)) { return; }
+      // with its container or its page: named there
+      if (item.parentRef != null && gone(item.parentRef)) { return; }
+      var tech = pageOf(item);
+      if (tech != null && oldPages[tech] && !newPages[tech]) { return; }
+      var view = { label: shownLabel(item), type: item.type };
+      if (tech != null && oldPages[tech]) { view.page = trimmed(oldPages[tech].name) || tech; }
+      var inside = heldBy(item, [], 0);
+      if (inside.length) { view.held = inside.length > REMOVED_INSIDE_MAX ? inside.slice(0, REMOVED_INSIDE_MAX).concat(["… " + (inside.length - REMOVED_INSIDE_MAX) + " more"]) : inside; }
+      components.push(view);
+    });
+    var flows = [];
+    var steps = [];
+    var newFlows = {};
+    ensureArray(after.flows).forEach(function (flow) { if (flow && flow.id != null) { newFlows[String(flow.id)] = flow; } });
+    ensureArray(before.flows).forEach(function (flow) {
+      if (!flow || flow.id == null) { return; }
+      var had = flowSteps(flow.elements, [], 0);
+      var kept = newFlows[String(flow.id)];
+      if (!kept) {
+        var view = { name: trimmed(flow.name) || String(flow.id), steps: had.length };
+        var triggers = flowTriggerWords(flow);
+        if (triggers.length) { view.triggers = triggers; }
+        flows.push(view);
+        return;
+      }
+      var has = {};
+      flowSteps(kept.elements, [], 0).forEach(function (step) { has[String(step.id)] = true; });
+      had.forEach(function (step) {
+        if (has[String(step.id)]) { return; }
+        var named = stepView(step);
+        steps.push({ flow: trimmed(kept.name) || String(kept.id), step: named.name ? named.name + " (" + named.type + ")" : named.type });
+      });
+    });
+    if (components.length) { removed.components = shortList(components, REMOVED_LIST_MAX, "components"); }
+    if (flows.length) { removed.flows = shortList(flows, REMOVED_LIST_MAX, "flows"); }
+    if (pages.length) { removed.pages = shortList(pages, REMOVED_LIST_MAX, "pages"); }
+    if (steps.length) { removed.steps = shortList(steps, REMOVED_LIST_MAX, "steps"); }
+    if (!Object.keys(removed).length) { return null; }
+    var previous = trimmed(before._rev);
+    removed.say = REMOVED_SAY + (previous.length ? " (nocode-form-get with rev \"" + previous + "\" still reads it, by component, page or flow)." : ".");
+    return removed;
+  }
+  C8O.nocodeForms.removalSummary = removalSummary;
+
   // The component, flow or page of each issue and warning, by name: its path (/formulaire/12/...) is a place in a form
   // the answer no longer carries.
   function nameValidationOwners(validation, form) {
@@ -2905,6 +3209,13 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   // The answer of an edit or an update: what it changed, and the saved form whole only when asked (options.whole).
   function describeWrite(saved, before, options) {
     if (!saved || typeof saved !== "object") { return saved; }
+    // what left the application is answered with the form whole too
+    if (saved.saved === true && saved.form && before) {
+      try {
+        var removed = removalSummary(before, saved.form);
+        if (removed) { saved.removed = removed; }
+      } catch (_noRemovals) {}
+    }
     if (flag(options && options.whole)) { return saved; }
     saved.__lightAnswer = true;
     if (saved.operations) { saved.operations = shortOperations(saved.operations); }
@@ -3133,7 +3444,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       resolveAttachmentImages(requestedOperations, options);
       var keyRepairs = [];
       repairStyleWords(requestedOperations, keyRepairs, "operations");
-      var checkedOperations = checkEditOperations(expandExpressionEdits(requestedOperations, currentForm), keyRepairs);
+      var checkedOperations = checkEditOperations(expandFlowUpdates(expandExpressionEdits(requestedOperations, currentForm), currentForm, keyRepairs), keyRepairs);
       var applied = formsRun("edit", { form: currentForm, operations: checkedOperations, options: formsOptions(options) }, options);
       var unread = unreadRootKeys(currentForm, applied.form, options);
       if (unread.length) {
@@ -3227,6 +3538,9 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     var savedRev = (result.response && result.response.rev) || (result.form && result.form._rev);
     if (savedId != null) { out.id = String(savedId); }
     if (savedRev != null) { out.rev = String(savedRev); }
+    // then what the write took out of the application (describeWrite), before the rest: an agent that reads the start of
+    // a long answer reads it
+    ["status", "saved", "removed"].forEach(function (key) { if (hasOwn(result, key)) { out[key] = result[key]; } });
     Object.keys(result).forEach(function (key) { if (!hasOwn(out, key)) { out[key] = result[key]; } });
     if (out.validation && typeof out.validation === "object") { groupWarnings(out.validation, result.form); }
     // an edit or an update answers what it changed, not the form (describeWrite): its id, revision and name, as a form

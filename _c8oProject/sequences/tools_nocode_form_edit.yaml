@@ -1,7 +1,7 @@
 accessibility: Private
 comment: |
   'Edit a No Code form through C8Oforms APIs
-  Use this for incremental edits to an existing form when the user asks to add, update, delete, or move pages, components, flows, or flow elements. It is safer than nocode-form-update for structural edits because it applies semantic operations and repairs C8Oforms references such as childrenRefs and parentRef. The tool fetches the form through C8Oforms.APIV2_getDocument, applies operations in order, validates it, then persists only through C8Oforms.APIV2_updateFormulaireDocument. It answers what it changed (changed: the components, pages and flows added, moved, updated and removed, with ids, names and places), the new rev and the validation, not the form (whole:true adds the saved form).
+  Use this for incremental edits to an existing form when the user asks to add, update, delete, or move pages, components, flows, or flow elements. It is safer than nocode-form-update for structural edits because it applies semantic operations and repairs C8Oforms references such as childrenRefs and parentRef. The tool fetches the form through C8Oforms.APIV2_getDocument, applies operations in order, validates it, then persists only through C8Oforms.APIV2_updateFormulaireDocument. It answers what it changed (changed: the components, pages and flows added, moved, updated and removed, with ids, names and places), apart what it took out of the application (removed: the components, flows and pages by the names the user sees, to tell them), the new rev and the validation, not the form (whole:true adds the saved form).
   Typical operations: 
   - add_page: {action:"add_page", name:"Details", index:1, navigationMode:"tabs"}
   - update_page: {action:"update_page", pageName:"Details", patch:{iconName:"people", enabledTab:true}}
@@ -11,6 +11,7 @@ comment: |
   - remove_field: {action:"remove_field", fieldName:"child_name"}
   - move_field: {action:"move_field", fieldName:"status", pageName:"Details", index:0}
   - add_flow_element: {action:"add_flow_element", flowId:"flow_save", element:{type:"toast", message:"Saved"}}
+  - update_flow, to complete a flow the form has (never add_flow with its id): {action:"update_flow", flowId:"flow_open", patch:{triggers:[{on:"page_enter", page:"Details"}], elements:[{type:"toast", message:"Loaded"}]}}
   Pass operations as an array for multiple edits, or as one operation object for a single edit. Requires a No Code Studio bearer token.'
 responseTimeout: 300
 ↓Run [steps.SimpleStep-1780100000601]: 
