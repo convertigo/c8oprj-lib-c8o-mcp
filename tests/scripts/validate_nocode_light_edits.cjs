@@ -242,6 +242,65 @@ test('a write that changes hundreds of components still answers in one page, wit
   assert.equal(weigh('tools_nocode_form_edit', r).pages, 1);
 });
 
+// ---- 2. the warnings of an edit ---------------------------------------------------------------------------------------
+
+// An application with a handful of warnings, as No Code Studio leaves them: buttons without a flow and computed fields.
+function fewWarnings(h) {
+  const id = created(h, { name: 'Boîtes', navigationMode: 'custom', pages: [
+    { name: 'Carte', fields: [
+      { type: 'text', name: 'recherche', label: 'Rechercher' },
+      { type: 'text', name: 'compte', label: 'Compte', defaultFrom: { source: 'expression', expression: "String((fields.recherche || '').length)", mode: 'reactive' } },
+      { type: 'text', name: 'resume', label: 'Résumé', defaultFrom: { source: 'expression', expression: "'Recherche : ' + (fields.recherche || '')", mode: 'reactive' } },
+      { type: 'button', name: 'ajouter', label: 'Ajouter', flow: 'aller' },
+      { type: 'button', name: 'plus_tard', label: 'Plus tard', flow: 'aller' }
+    ] },
+    { name: 'Ajout', fields: [{ type: 'text', name: 'titre', label: 'Titre' }, { type: 'button', name: 'retour', label: 'Retour', flow: 'revenir' }] }
+  ], flows: [
+    { id: 'aller', name: 'Aller', elements: [{ type: 'push_page', targetPage: 'Ajout' }] },
+    { id: 'revenir', name: 'Revenir', elements: [{ type: 'push_page', targetPage: 'Carte' }] }
+  ] });
+  // as No Code Studio saves a button dropped on a page: a flow of its own, without any step yet
+  const form = h.state.forms[id];
+  form.flows.push(Object.assign(clone(form.flows[0]), { id: 'flow_plus_tard', name: 'Flow button1', elements: [] }));
+  form.formulaire.find(f => f.name === 'plus_tard').flow = 'flow_plus_tard';
+  return id;
+}
+
+test('an edit answers only the warnings it brought or touched, even when the form has a few, and counts the others', () => {
+  const h = harness();
+  const id = fewWarnings(h);
+  const all = clone(h.client.read(id, { warnings: true }, h.auth)).validation;
+  assert.ok(all.warningCount >= 3 && all.warningCount <= 10, 'a form with a few warnings: ' + all.warningCount + ' ' + all.warnings.map(w => w.code));
+  assert.ok(all.warnings.some(w => w.code === 'empty_button_flow'));
+
+  // a change of one label, unrelated to every warning: none is repeated
+  const label = clone(h.client.edit(id, [{ action: 'update_field', fieldName: 'titre', patch: { config: { label: 'Titre du livre' } } }], h.auth));
+  assert.equal(label.saved, true);
+  assert.deepEqual(label.validation.warnings, [], JSON.stringify(label.validation.warnings));
+  assert.equal(label.validation.warningCount, 0);
+  assert.equal(label.validation.otherWarnings.count, all.warningCount, 'the others, as one number');
+  assert.ok(label.validation.otherWarnings.byCode.empty_button_flow >= 1);
+  assert.match(label.validation.otherWarnings.note, /nocode-form-get warnings:true/);
+  assert.match(label.validation.otherWarnings.note, /nothing to do about them for this write/);
+
+  // a warning the edit brings is answered, with the component it is on; so are those of a component it changed
+  const brought = clone(h.client.edit(id, [
+    { action: 'add_field', pageName: 'Ajout', fieldObject: { type: 'text', name: 'longueur', label: 'Longueur', defaultFrom: { source: 'expression', expression: "String((fields.titre || '').length)", mode: 'reactive' } } },
+    { action: 'update_field', fieldName: 'plus_tard', patch: { config: { label: 'Plus tard !' } } }
+  ], h.auth));
+  assert.equal(brought.saved, true);
+  const on = brought.validation.warnings.map(w => w.component).filter(Boolean);
+  assert.ok(on.includes('longueur'), 'the warning of the new field: ' + JSON.stringify(brought.validation.warnings));
+  assert.ok(brought.validation.warnings.some(w => w.code === 'empty_button_flow' && w.component === 'plus_tard'), 'the warning of the changed button');
+  assert.ok(!on.includes('compte') && !on.includes('resume'), 'not those of the fields it did not touch');
+  assert.ok(brought.validation.otherWarnings.count >= 2);
+
+  // the same for an update
+  const updated = clone(h.client.update(id, { name: 'Boîtes à lire' }, h.auth));
+  assert.ok(!updated.validation.warnings.some(w => w.code === 'empty_button_flow'));
+  assert.ok(updated.validation.otherWarnings.count >= 3);
+});
+
 test('the tools take whole, and the sequences give it to the write', () => {
   const ctx = { C8O: {} };
   ctx.include = file => vm.runInContext(read(file), ctx, { filename: file });

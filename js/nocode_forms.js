@@ -2129,7 +2129,8 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   // Each edit of a large application answered its 69 to 95 warnings, nearly all the same (a runtime check of each computed
   // field, a submit without a required check on each button): the one the edit had just brought was lost among them. An
   // edit answers the warnings it brought and those of what it changed, with the count of the others by code.
-  var WARNINGS_ANSWERED_WHOLE = 10;
+  // Whatever their number (11/12): under 10 warnings an edit still answered them all, and each of 7 edits of one turn
+  // repeated the same 8 warnings of buttons and fields it had not touched (test-nocode).
   var WARNING_GROUP_FROM = 6;
   // A warning's place by the id of its component, flow or page, the same in the form before and after the edit (an
   // index moves when a component is added before it).
@@ -2164,14 +2165,16 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   function focusWarnings(saved, before, options) {
     var validation = saved && saved.validation;
     var after = saved && saved.form;
-    if (!validation || !Array.isArray(validation.warnings) || validation.warnings.length <= WARNINGS_ANSWERED_WHOLE || !before || !after) { return saved; }
+    if (!validation || !Array.isArray(validation.warnings) || !validation.warnings.length || !before || !after) { return saved; }
+    var changed = changedOwners(before, after);
+    // every warning is on what the write changed, or about the save itself: nothing to compare with
+    if (validation.warnings.every(function (item) { return !item || changed[warningAnchor(after, item.path).owner] || SAVE_TIME_WARNING_CODES.indexOf(item.code) >= 0; })) { return saved; }
     var previous = {};
     try {
       ensureArray(validateForm(before, withOption(withoutKey(options, "currentForm"), "stored", before)).validation.warnings).forEach(function (item) { if (item) { previous[warningKey(before, item)] = true; } });
     } catch (_noPreviousWarnings) {
       return saved;
     }
-    var changed = changedOwners(before, after);
     var shown = [];
     var others = {};
     var otherCount = 0;
@@ -2190,7 +2193,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     validation.otherWarnings = {
       count: otherCount,
       byCode: others,
-      note: "Warnings the form already had, on components, flows and pages this write did not change: not listed. nocode-form-get warnings:true lists them all (with component, page or flow: those of these parts)."
+      note: "Warnings the form already had, on components, flows and pages this write did not change: not listed, nothing to do about them for this write. nocode-form-get warnings:true lists them all (with component, page or flow: those of these parts)."
     };
     return saved;
   }

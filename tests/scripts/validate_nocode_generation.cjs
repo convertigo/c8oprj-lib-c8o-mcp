@@ -1701,7 +1701,8 @@ test('an edit adds the missing values to the columns of a select it changes and 
   const unrelated = h.client.edit(id, [{ action: 'set_root', patch: { name: 'Historiques du jeu' } }], h.auth);
   assert.equal(unrelated.saved, true, JSON.stringify(unrelated.validation || unrelated.error));
   assert.deepEqual(histoConfig(h.state.forms[id]).columns, ['Nom'], 'a select the edit did not change keeps its columns');
-  assert.ok(unrelated.validation.warnings.some(w => w.code === 'baserow_select_columns'));
+  // reported as a warning the form already had, on a select this edit did not change: counted, not listed
+  assert.equal(unrelated.validation.otherWarnings.byCode.baserow_select_columns, 1, JSON.stringify(unrelated.validation));
   assert.ok(!unrelated.validation.warnings.some(w => w.code === 'select_columns_completed'));
   const changed = h.client.edit(id, [{ action: 'update_field', fieldName: 'joueur_histo', patch: { sources: { 'lib_BaseRow.formssource_GetSelectData': { vars: { forms_tableSort: { str: '', html: false, type: 'sort', conds: [{ name: 'Nom', order: 'asc' }] } } } } } }], h.auth);
   assert.equal(changed.saved, true, JSON.stringify(changed.validation || changed.error));
