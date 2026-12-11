@@ -912,6 +912,72 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     return warnings;
   }
   C8O.nocodeForms.flowValueWarnings = flowValueWarnings;
+
+  // A step read in the code of a flow, written as No Code Studio writes it (test-nocode, C8Oforms 2.4.0-beta23, 11/12):
+  // its formula editor saves actions.<x>.<rest> as a reference { c8opath: "<x>.<rest>", pathPrefix: "actions" }, which
+  // the viewer reads as the VALUE of x then <rest>. Code saved raw as actions.<x>.value worked until the user opened the
+  // step in the editor: it became value.value, empty, and a cached row was never found again. The tools now save
+  // actions.<x>.value[.<path>] of a step or a formula of the form as that reference ("" for the value itself), so that
+  // opening it in No Code Studio changes nothing; the minimal references of saveTo.values { formula | step } take the
+  // same shape. A name two steps share is left as written (step_name_reused).
+  var RAW_STEP_VALUE = /\bactions\s*\.\s*([A-Za-z_$][\w$]*)\s*\.\s*value\b((?:\s*\.\s*[A-Za-z_$][\w$]*)*)/g;
+  var MINIMAL_REFERENCE = /\$\$START(\d+)\{"c8otype":"path","c8opath":"([^"\\]*)"\}END\1\$\$/g;
+  function studioActionReference(step, path) {
+    var id = String(step.id);
+    var numeric = /^\d+$/.test(id) ? Number(id) : id;
+    return "$$START" + id + JSON.stringify({ c8otype: "path", c8opath: path.length ? trimmed(step.name) + "." + path : "", c8oPrettyPath: null,
+      c8obuiltin: "false", id: numeric, pathPrefix: "actions", nested: null, name: trimmed(step.name) }) + "END" + id + "$$";
+  }
+  function writeStudioActionReferences(form) {
+    if (!form || typeof form !== "object") { return 0; }
+    var byName = {};
+    var byId = {};
+    ensureArray(form.flows).forEach(function (flow) {
+      ensureArray(flow && flow.elements).forEach(function (element) {
+        if (!element || element.id == null || (element.type !== "submit" && element.type !== "business_logic") || !trimmed(element.name).length) { return; }
+        (byName[trimmed(element.name)] = byName[trimmed(element.name)] || []).push(element);
+        byId[String(element.id)] = element;
+      });
+    });
+    var written = 0;
+    function rewriteCode(text) {
+      return text.replace(RAW_STEP_VALUE, function (all, name, rest, offset, whole) {
+        var steps = byName[name] || [];
+        if (steps.length !== 1) { return all; }
+        var segments = rest.replace(/\s+/g, "").split(".").filter(function (part) { return part.length; });
+        var tail = "";
+        // a method called on the value (.toString(), .map(...)) stays code after the reference
+        if (segments.length && /^\s*\(/.test(whole.slice(offset + all.length))) { tail = "." + segments.pop(); }
+        written++;
+        return studioActionReference(steps[0], segments.join(".")) + tail;
+      });
+    }
+    ensureArray(form.flows).forEach(function (flow) {
+      ensureArray(flow && flow.elements).forEach(function (element) {
+        var self = element && element.sources && element.sources.self;
+        var value = self && self.vars && self.vars.selfVar;
+        if (value && value.type === "ts" && typeof value.str === "string" && RAW_STEP_VALUE.test(value.str)) {
+          RAW_STEP_VALUE.lastIndex = 0;
+          value.str = rewriteCode(value.str);
+        }
+        RAW_STEP_VALUE.lastIndex = 0;
+        var actions = element && element.type === "submit" && element.actions && typeof element.actions === "object" ? element.actions : {};
+        Object.keys(actions).forEach(function (key) {
+          ensureArray(actions[key] && actions[key].vars && actions[key].vars.forms_freeVars).forEach(function (entry) {
+            if (!entry || typeof entry.str !== "string") { return; }
+            entry.str = entry.str.replace(MINIMAL_REFERENCE, function (all, id, path) {
+              var step = byId[id];
+              if (!step || (byName[trimmed(step.name)] || []).length !== 1 || !/^(value(\.|$)|$)/.test(path)) { return all; }
+              written++;
+              return studioActionReference(step, path.replace(/^value\.?/, ""));
+            });
+          });
+        });
+      });
+    });
+    return written;
+  }
+  C8O.nocodeForms.writeStudioActionReferences = writeStudioActionReferences;
   C8O.nocodeForms.structureWarnings = structureWarnings;
   C8O.nocodeForms.REPEATED_BLOCK_MIN = REPEATED_BLOCK_MIN;
   C8O.nocodeForms.HEAVY_PAGE_COMPONENTS = HEAVY_PAGE_COMPONENTS;
@@ -1320,6 +1386,8 @@ C8O.nocodeForms = C8O.nocodeForms || {};
         }
       };
     }
+    // a step read in the code of a flow is saved as No Code Studio writes it (writeStudioActionReferences)
+    try { writeStudioActionReferences(form); } catch (_referencesKeptAsWritten) {}
     var prepared = formsRun("prepareSave", {
       form: form,
       thumbnail: thumbnailImage.media ? { enabled: true, index: 0, type: "custom" } : null,

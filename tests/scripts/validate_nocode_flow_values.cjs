@@ -181,3 +181,28 @@ test('saveTo.values takes { formula, path } and { step, path }, written as the r
     assert.ok(source.includes(call), call);
   }
 });
+
+// test-nocode, C8Oforms 2.4.0-beta23 (11/12): the formula editor of No Code Studio saves actions.<x>.<rest> as a reference
+// { c8opath: "<x>.<rest>", pathPrefix: "actions" }, read as the value of x then <rest>; code saved raw as actions.x.value
+// became value.value once the user opened it there. The tools save it as that reference (bench: formula, set_value,
+// if_else, a method after the reference, saveTo, all read right).
+test('a step read in the code of a flow is saved as No Code Studio writes it, so that opening it in the Studio changes nothing', () => {
+  const lookup = call('lookup');
+  const total = formula('total', '3');
+  const keep = save('keep', [['Title', '$$START' + lookup.id + '{"c8otype":"path","c8opath":"value.document.object.title"}END' + lookup.id + '$$'], ['Total', '$$START' + total.id + '{"c8otype":"path","c8opath":""}END' + total.id + '$$'], ['Key', '$$START1{"c8otype":"path","c8opath":"key"}END1$$']]);
+  const condition = ifElse("actions.lookup.value.document.object.n > 0 && actions.lookup.value.document.object.title.trim() != '' && actions.total.value == 3 && actions.lookup && actions.other.value");
+  const form = app({ formulas: [total], flows: [['search', [lookup, condition, keep]]] });
+  const pill = (step, p) => '$$START' + step.id + JSON.stringify({ c8otype: 'path', c8opath: p, c8oPrettyPath: null, c8obuiltin: 'false', id: step.id, pathPrefix: 'actions', nested: null, name: step.name }) + 'END' + step.id + '$$';
+  assert.equal(F.writeStudioActionReferences(form), 5);
+  assert.equal(condition.sources.self.vars.selfVar.str, pill(lookup, 'lookup.document.object.n') + " > 0 && " + pill(lookup, 'lookup.document.object.title') + ".trim() != '' && " +
+    pill(total, '') + " == 3 && actions.lookup && actions.other.value");
+  assert.deepEqual(plain(keep.actions['lib_BaseRow.forms_AddRowFromData'].vars.forms_freeVars), [
+    { name: 'Title', str: pill(lookup, 'lookup.document.object.title') }, { name: 'Total', str: pill(total, '') }, { name: 'Key', str: '$$START1{"c8otype":"path","c8opath":"key"}END1$$' }]);
+  assert.equal(F.writeStudioActionReferences(form), 0, 'written once');
+  // two steps of one name: left as written (step_name_reused tells it)
+  const twice = app({ flows: [['a', [call('lookup'), setValue('actions.lookup.value.n')]], ['b', [call('lookup')]]] });
+  assert.equal(F.writeStudioActionReferences(twice), 0);
+  const source = fs.readFileSync(path.join(root, 'js/nocode_forms.js'), 'utf8');
+  const saveForm = source.slice(source.indexOf('function saveForm(form, options)'), source.indexOf('formsRun("prepareSave"'));
+  assert.match(saveForm, /writeStudioActionReferences\(form\)/);
+});
