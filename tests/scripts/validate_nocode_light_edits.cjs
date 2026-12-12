@@ -590,6 +590,66 @@ test('reset_fields: some fields of a page are one step each, or the page with ex
   assert.deepEqual(step.config.except.map(String).sort(), [id('service'), id('valider')].map(String).sort());
 });
 
+// update_flow_element { patch: { value: "{{ api.event.value }}" } } on a set_value or a switch answered saved, and the
+// value stayed the old one: the reduced key was merged beside the step, read by nothing (test-nocode, C8Oforms
+// 2.4.0-beta26, 11/12). The keys a step as saved does not have are read as add_flow_element reads them; a key that changes
+// nothing or adds steps is refused; a write that leaves the application as it was is not saved.
+function clickFlowPage() {
+  return { name: 'Clic', navigationMode: 'custom', pages: [{ name: 'Accueil', fields: [
+    { type: 'text', name: 'choix', label: 'Choix' }, { type: 'text', name: 'autre', label: 'Autre' },
+    { type: 'description', name: 'zone', description: '<p data-c8o-click="a">A</p>' }] }],
+    flows: [{ id: 'clic', name: 'Clic', triggers: [{ on: 'content_click', field: 'zone' }], elements: [
+      { type: 'set_value', name: 'pose', targetField: 'choix', value: 'api.event.value' },
+      { type: 'switch', name: 'aiguille', value: 'api.event.value', cases: [{ equals: 'a', then: [{ type: 'toast', message: 'A' }] }] },
+      { type: 'toast', name: 'msg', message: 'Bonjour' }] }] };
+}
+test('update_flow_element reads a patch in the reduced shape as add_flow_element does, and says what it wrote', () => {
+  const h = harness();
+  const created = clone(h.client.create(clickFlowPage(), h.auth));
+  assert.equal(created.saved, true, JSON.stringify(created.validation || created.error));
+  const form = () => h.state.forms[created.id];
+  const step = name => form().flows.find(f => f.id === 'clic').elements.find(e => e.name === name);
+  const selfStr = name => step(name).sources.self.vars.selfVar.str;
+  const edit = (name, patch) => clone(h.client.edit(created.id, [{ action: 'update_flow_element', flowId: 'clic', elementName: name, patch }], h.auth));
+  for (const name of ['pose', 'aiguille']) {
+    const fixed = edit(name, { value: '{{ api.event.value }}' });
+    assert.equal(fixed.saved, true, JSON.stringify(fixed.error));
+    assert.equal(selfStr(name), '{{ api.event.value }}');
+    assert.equal(step(name).value, undefined, 'never merged beside the step');
+    assert.deepEqual(fixed.changed.flows.updated[0].stepsUpdated.map(s => s.name), [name]);
+    assert.match(fixed.repairs.find(r => r.code === 'step_patch_compiled').message, new RegExp('^update_flow_element: patch\\.value of the (set_value|switch) step "' + name + '" written as add_flow_element compiles it and No Code Studio stores it \\(.*sources\\.self\\.vars\\.selfVar\\.str'));
+  }
+  assert.equal(edit('msg', { message: 'Salut', color: 'danger' }).saved, true);
+  assert.deepEqual([selfStr('msg'), step('msg').config.color], ['Salut', 'danger']);
+  assert.equal(edit('pose', { targetField: 'autre' }).saved, true);
+  assert.equal(String(step('pose').config.targetElement), String(form().formulaire.find(f => f.name === 'autre').id));
+  assert.equal(edit('pose', { expression: 'api.event.value' }).saved, true);
+  assert.deepEqual(step('pose').sources.self.vars.selfVar, { str: 'api.event.value', type: 'ts' });
+});
+
+test('update_flow_element refuses a key that changes nothing or adds steps, and a write that changes nothing is not saved', () => {
+  const h = harness();
+  const created = clone(h.client.create(clickFlowPage(), h.auth));
+  const saves = () => h.state.saves;
+  const edit = (name, patch) => clone(h.client.edit(created.id, [{ action: 'update_flow_element', flowId: 'clic', elementName: name, patch }], h.auth));
+  let before = saves();
+  const unknown = edit('msg', { nope: 1 });
+  assert.deepEqual([unknown.saved, unknown.error.code], [false, 'unread_operation_key']);
+  assert.equal(unknown.error.message, 'Nothing was saved: operations[0] (update_flow_element): patch.nope changes nothing on the toast step "msg": it is neither a key of the step as saved (cat, type, sources, config) nor a key of the reduced toast step that add_flow_element takes (flowAuthoring of nocode-form-contract-get).');
+  const cases = edit('aiguille', { cases: [{ equals: 'b', then: [{ type: 'toast', message: 'B' }] }] });
+  assert.deepEqual([cases.saved, cases.error.code], [false, 'unread_operation_key']);
+  assert.match(cases.error.message, /patch\.cases adds steps under the switch step "aiguille": change them one at a time \(add_flow_element \{ flowId, parentId, element \}, update_flow_element, remove_flow_element\)/);
+  assert.equal(saves(), before, 'nothing saved');
+  // the value it already has: not saved, not answered as a change
+  const same = edit('msg', { message: 'Bonjour' });
+  assert.deepEqual([same.status, same.saved, same.error.code], ['error', false, 'no_change']);
+  assert.match(same.error.message, /^These operations leave the application as it was/);
+  assert.equal(saves(), before);
+  // native keys still merge as stored
+  assert.equal(edit('msg', { config: { duration: '5' } }).saved, true);
+  assert.equal(h.state.forms[created.id].flows.find(f => f.id === 'clic').elements.find(e => e.name === 'msg').config.duration, '5');
+});
+
 // ---- 6. a column that leaves a save by name --------------------------------------------------------------------------
 
 // An entry page saved by forms_AddRow: the inputs named like the columns of the table (Reference is one, Notes is not).

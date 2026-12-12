@@ -3416,7 +3416,9 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       if (other.length) { view.keys = other; }
       return view;
     }, 1);
-    var rootKeys = changedKeys(before || {}, after || {}, "", 2, { formulaire: true, pages: true, flows: true, _id: true, _rev: true, _c8oMeta: true, __c8oUser: true, __c8oRevision: true }, []);
+    // the bookkeeping of a save and of the history (C8Oforms js/form_content_change.js): never a change of the application
+    var rootKeys = changedKeys(before || {}, after || {}, "", 2, { formulaire: true, pages: true, flows: true, _id: true, _rev: true, _c8oMeta: true, __c8oUser: true, __c8oRevision: true,
+      _attachments: true, lastMofification: true, lastEdit: true, historyCheckpointAt: true, historyNextOrigin: true, historyAutoVersions: true }, []);
     var changed = {};
     function put(name, group) {
       var out = {};
@@ -3726,6 +3728,129 @@ C8O.nocodeForms = C8O.nocodeForms || {};
 
   // The operations as C8Oforms will read them (add_page keys moved into its pageObject), or an error naming each key an
   // operation would drop and where it goes. repairs: the moves made, answered to the agent.
+  // ---- the patch of a step written in the reduced shape (C8Oforms 2.4.0-beta26, 11/12) -------------------------------
+  // update_flow_element merges its patch into the step as C8Oforms stores it (its contract: « reduced shapes except
+  // update_flow_element (native) »). A patch in the reduced shape of add_flow_element ({ value }, { message },
+  // { targetField }) was merged beside the step, read by nothing, and answered saved: an agent that corrected the value
+  // a validation warned of (text_value_looks_like_code) with patch { value: "{{ api.event.value }}" } believed it done
+  // (test-nocode, 11/12). The keys of a patch that the step as saved does not have are read as add_flow_element reads
+  // them: C8Oforms compiles the step, in the application, without them and with them, and what they change is merged as
+  // stored. A key that changes nothing, or that adds steps (cases, then, else), is refused before anything is saved.
+  var STEP_NATIVE_KEYS = ["cat", "type", "id", "name", "sources", "config", "actions", "parentRef", "childrenRefs", "childrenRefsElse", "enabled"];
+  // the reduced keys C8Oforms itself reads in the patch of a step (update_flow_element of its contract)
+  var STEP_PATCH_READ_BY_FORMS = { for_loop: ["list", "steps"] };
+  var STEP_STRUCTURE_KEYS = { id: true, name: true, parentRef: true, childrenRefs: true, childrenRefsElse: true };
+  // what C8Oforms needs to compile a step of a type alone (a switch without a case is refused), given to every compile of
+  // the comparison, so that it never shows in what the patch changes
+  var STEP_COMPILE_SKELETON = { "switch": { cases: [{ equals: "0", then: [] }] } };
+  function reducedProbe(type, keys) {
+    var probe = clone(STEP_COMPILE_SKELETON[type] || {}, {});
+    Object.keys(keys || {}).forEach(function (key) { probe[key] = keys[key]; });
+    probe.type = type;
+    return probe;
+  }
+  function stepOfOperation(flow, op) {
+    var steps = flowSteps(flow && flow.elements, [], 0);
+    var asked = [op.elementId, op.id, typeof op.element === "string" ? op.element : null].filter(function (value) { return value != null && trimmed(value).length; }).map(trimmed);
+    var named = [op.elementName, op.name, op.elementId].filter(function (value) { return value != null && trimmed(value).length; }).map(trimmed);
+    return steps.filter(function (step) { return asked.indexOf(trimmed(step.id)) >= 0; })[0] ||
+      steps.filter(function (step) { return step.name != null && named.indexOf(trimmed(step.name)) >= 0; })[0] || null;
+  }
+  // The steps add_flow_element compiles from a reduced step in the application (the first, then those it adds under it).
+  function compiledSteps(current, flowId, element, options) {
+    var form = clone(current, {});
+    var flow = ensureArray(form.flows).filter(function (item) { return item && trimmed(item.id) === trimmed(flowId); })[0];
+    var had = {};
+    flowSteps(flow && flow.elements, [], 0).forEach(function (step) { had[String(step.id)] = true; });
+    var applied = formsRun("edit", { form: form, operations: [{ action: "add_flow_element", flowId: String(flowId), element: element }], options: formsOptions(options) }, options);
+    var after = ensureArray(applied && applied.form && applied.form.flows).filter(function (item) { return item && trimmed(item.id) === trimmed(flowId); })[0];
+    return flowSteps(after && after.elements, [], 0).filter(function (step) { return !had[String(step.id)]; });
+  }
+  // What turns the step from into the step to, as a JSON merge patch, its own ids and links left out.
+  function stepMergePatch(from, to, top) {
+    var patch = {};
+    Object.keys(to || {}).forEach(function (key) {
+      if (top && STEP_STRUCTURE_KEYS[key]) { return; }
+      if (isPlainObjectValue(to[key]) && isPlainObjectValue(from && from[key])) {
+        var inner = stepMergePatch(from[key], to[key], false);
+        if (Object.keys(inner).length) { patch[key] = inner; }
+      } else if (!sameValue(from ? from[key] : undefined, to[key])) {
+        patch[key] = clone(to[key], to[key]);
+      }
+    });
+    Object.keys(from || {}).forEach(function (key) {
+      if (!(top && STEP_STRUCTURE_KEYS[key]) && !hasOwn(to || {}, key)) { patch[key] = null; }
+    });
+    return patch;
+  }
+  function mergeInto(target, patch) {
+    Object.keys(patch).forEach(function (key) {
+      if (isPlainObjectValue(patch[key]) && isPlainObjectValue(target[key])) { mergeInto(target[key], patch[key]); } else { target[key] = patch[key]; }
+    });
+    return target;
+  }
+  function patchPaths(patch, prefix, out) {
+    Object.keys(patch).forEach(function (key) {
+      if (isPlainObjectValue(patch[key]) && Object.keys(patch[key]).length) { patchPaths(patch[key], prefix + key + ".", out); } else { out.push(prefix + key); }
+    });
+    return out;
+  }
+  function expandStepPatches(operations, current, repairs, options) {
+    return ensureArray(operations).map(function (op, index) {
+      if (!isPlainObjectValue(op) || operationActionOf(op) !== "update_flow_element") { return op; }
+      var carrier = isPlainObjectValue(op.patch) ? "patch" : isPlainObjectValue(op.element) ? "element" : null;
+      if (!carrier) { return op; }
+      var flow = flowOfOperation(current, op.flowId != null || op.flowName != null || typeof op.flow === "string" ? { flowId: op.flowId, flowName: op.flowName, flow: op.flow } : {});
+      var flows = flow ? [flow] : ensureArray(current && current.flows).filter(function (item) { return item && stepOfOperation(item, op); });
+      if (flows.length !== 1) { return op; }
+      flow = flows[0];
+      var step = stepOfOperation(flow, op);
+      if (!step) { return op; }
+      var patch = op[carrier];
+      var readByForms = STEP_PATCH_READ_BY_FORMS[step.type] || [];
+      var reduced = Object.keys(patch).filter(function (key) { return !hasOwn(step, key) && STEP_NATIVE_KEYS.indexOf(key) < 0 && readByForms.indexOf(key) < 0; });
+      if (!reduced.length) { return op; }
+      var at = "operations[" + index + "] (update_flow_element)";
+      var label = "the " + step.type + " step " + JSON.stringify(trimmed(step.name) || trimmed(step.id));
+      var base = compiledSteps(current, flow.id, reducedProbe(step.type, {}), options);
+      var problems = [];
+      reduced.forEach(function (key) {
+        var one = {};
+        one[key] = patch[key];
+        var compiled;
+        try { compiled = compiledSteps(current, flow.id, reducedProbe(step.type, one), options); } catch (e) {
+          problems.push("patch." + key + " is not read by " + label + ": " + String(e && e.message ? e.message : e));
+          return;
+        }
+        if (compiled.length > base.length) {
+          problems.push("patch." + key + " adds steps under " + label + ": change them one at a time (add_flow_element { flowId, parentId, element }, update_flow_element, remove_flow_element)");
+        } else if (!compiled.length || !Object.keys(stepMergePatch(base[0], compiled[0], true)).length) {
+          problems.push("patch." + key + " changes nothing on " + label + ": it is neither a key of the step as saved (" +
+            Object.keys(step).filter(function (name) { return !STEP_STRUCTURE_KEYS[name]; }).join(", ") +
+            ") nor a key of the reduced " + step.type + " step that add_flow_element takes (flowAuthoring of nocode-form-contract-get)");
+        }
+      });
+      if (problems.length) {
+        var error = formsError("unread_operation_key", "Nothing was saved: " + at + ": " + problems.join("; ") + ".");
+        error.keys = reduced;
+        throw error;
+      }
+      var all = {};
+      reduced.forEach(function (key) { all[key] = patch[key]; });
+      var translated = stepMergePatch(base[0], compiledSteps(current, flow.id, reducedProbe(step.type, all), options)[0], true);
+      var native = clone(patch, {});
+      reduced.forEach(function (key) { delete native[key]; });
+      var written = patchPaths(translated, "", []);
+      var rewritten = clone(op, {});
+      rewritten[carrier] = mergeInto(translated, native);
+      repairs.push({ code: "step_patch_compiled", at: "operations[" + index + "]", message: "update_flow_element: " + reduced.map(function (key) { return "patch." + key; }).join(", ") +
+        " of " + label + " written as add_flow_element compiles " + (reduced.length > 1 ? "them" : "it") + " and No Code Studio stores " + (reduced.length > 1 ? "them" : "it") +
+        " (" + written.join(", ") + ")" });
+      return rewritten;
+    });
+  }
+  C8O.nocodeForms.expandStepPatches = expandStepPatches;
+
   function checkEditOperations(operations, repairs) {
     var problems = [];
     function visit(op, at) {
@@ -3891,8 +4016,15 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       var keyRepairs = [];
       repairStyleWords(requestedOperations, keyRepairs, "operations");
       writeSaveReferences(requestedOperations, keyRepairs, "operations");
-      var checkedOperations = checkEditOperations(expandFlowUpdates(expandExpressionEdits(requestedOperations, currentForm), currentForm, keyRepairs), keyRepairs);
+      var checkedOperations = checkEditOperations(expandStepPatches(expandFlowUpdates(expandExpressionEdits(requestedOperations, currentForm), currentForm, keyRepairs), currentForm, keyRepairs, options), keyRepairs);
       var applied = formsRun("edit", { form: currentForm, operations: checkedOperations, options: formsOptions(options) }, options);
+      // a write that leaves the application as it was is not saved, and never answered as a change
+      var unchanged = changeSummary(currentForm, applied.form);
+      if (unchanged.nothing) {
+        var same = nothingToSave("no_change", "These operations leave the application as it was (each value they give is the one it already has)");
+        if (keyRepairs.length) { same.repairs = keyRepairs; }
+        return same;
+      }
       var unread = unreadRootKeys(currentForm, applied.form, options);
       if (unread.length) {
         return { status: "error", saved: false, error: { code: "unread_patch_key", message: "Nothing was saved: " + unread.join("; ") + "." } };

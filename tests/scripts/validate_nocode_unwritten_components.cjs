@@ -283,7 +283,7 @@ test('an edit keeps a modal and a setting No Code Studio wrote; a plain applicat
   // a plain application: no warning of these kinds
   const plain = harness();
   const pid = created(plain);
-  const edit = clone(plain.client.edit(pid, [{ action: 'update_field', fieldName: 'titre', patch: { label: 'Titre' } }], plain.auth));
+  const edit = clone(plain.client.edit(pid, [{ action: 'update_field', fieldName: 'titre', patch: { label: 'Titre du dossier' } }], plain.auth));
   assert.equal(edit.saved, true);
   assert.ok(!edit.validation.warnings.some(w => /^editor_/.test(w.code)), JSON.stringify(edit.validation.warnings.map(w => w.code)));
 });
@@ -327,7 +327,7 @@ test('C8Oforms gets the form as saved on an edit and an update, stored null on a
   h.client.compile({ name: 'X', pages: [{ name: 'P', fields: [{ type: 'text', name: 'a', label: 'A' }] }] }, h.auth);
   assert.ok(of('compile').length && of('compile').every(call => call.stored === null), JSON.stringify(seen));
   seen.length = 0;
-  const r = clone(h.client.edit(id, [{ action: 'update_field', fieldName: 'titre', patch: { label: 'Titre' } }], h.auth));
+  const r = clone(h.client.edit(id, [{ action: 'update_field', fieldName: 'titre', patch: { label: 'Titre du dossier' } }], h.auth));
   assert.equal(r.saved, true, JSON.stringify(r.validation && r.validation.issues));
   assert.ok(of('prepareSave').length && of('prepareSave').every(call => call.stored === id), JSON.stringify(seen));
   assert.ok(of('validate').length && of('validate').every(call => call.stored === id), JSON.stringify(seen));
