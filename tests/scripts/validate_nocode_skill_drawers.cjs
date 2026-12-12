@@ -132,7 +132,9 @@ const DRAWER_BUDGET = 12000;
 // without a reply template in English (test-nocode 11/12: a French request answered in English) (SKILL.md).
 // Then reset_fields aimed at some fields of a page, one step each or the page with except, never the whole page
 // (readable-interface.md; test-nocode 11/12).
-const SKILL_TEXT_SHA256 = '25b2cad9717f533b64f908a1896d07858a35727bcd5805eed723b9c68c617280';
+// Then a value that reads data written in {{ }}, text_value_looks_like_code named and a saved step corrected with
+// update_flow_element (flow-values.md, C8Oforms 2.4.0-beta26, 11/12); the web service lines of that drawer in fewer words.
+const SKILL_TEXT_SHA256 = '28acf4dd72ad8218e6cb6c3459e3f1cb583eac98940e8b1f2cb9917494518929';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

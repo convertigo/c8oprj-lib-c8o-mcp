@@ -1164,9 +1164,41 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   C8O.nocodeForms.REPEATED_BLOCK_MIN = REPEATED_BLOCK_MIN;
   C8O.nocodeForms.HEAVY_PAGE_COMPONENTS = HEAVY_PAGE_COMPONENTS;
   // The structure warnings added to a validation of C8Oforms ({ validation } of validate, or the validation itself).
+  // text_value_looks_like_code (C8Oforms 2.4.0-beta26, contract v125): a value of a set_value, a switch or a case written as
+  // an expression without {{ }} is read as its words. The warning says how to write it (value: "{{ … }}", or expression:
+  // when no {{ }} reads it, contract v127); a step already saved is corrected with update_flow_element, written here with
+  // its flow and step: patch { value } or { expression } (expandStepPatches), a case its config.values as stored. No way
+  // when the warning names no write the tools can make (an expression for the value of a case).
+  var TEXT_VALUE_AS_VALUE = /To read the data, write value: "\{\{ ([\s\S]*?) \}\}"/;
+  var TEXT_VALUE_AS_EXPRESSION = /To read the data, write expression: ("(?:[^"\\]|\\.)*")/;
+  function explainTextValues(validation, form) {
+    ensureArray(validation && validation.warnings).forEach(function (warning) {
+      if (!warning || warning.code !== "text_value_looks_like_code" || warning.way != null) { return; }
+      var at = /^\/flows\/(\d+)\/elements\/(\d+)\/(sources\/self\/vars\/selfVar|config\/values\/(\d+))$/.exec(String(warning.path || ""));
+      var flow = at ? ensureArray(form && form.flows)[Number(at[1])] : null;
+      var step = flow ? ensureArray(flow.elements)[Number(at[2])] : null;
+      if (!flow || !step || step.id == null) { return; }
+      var asValue = TEXT_VALUE_AS_VALUE.exec(String(warning.message || ""));
+      var asExpression = asValue ? null : TEXT_VALUE_AS_EXPRESSION.exec(String(warning.message || ""));
+      var patch = null;
+      if (at[4] == null) {
+        if (asValue) { patch = { value: "{{ " + asValue[1] + " }}" }; }
+        else if (asExpression) { try { patch = { expression: JSON.parse(asExpression[1]) }; } catch (_unreadExpression) { patch = null; } }
+      } else if (asValue && step.config && Array.isArray(step.config.values)) {
+        var values = step.config.values.slice(0);
+        values[Number(at[4])] = "{{ " + asValue[1] + " }}";
+        patch = { config: { values: values } };
+      }
+      if (!patch) { return; }
+      warning.way = "In the saved application: nocode-form-edit { operations: [{ action: \"update_flow_element\", flowId: " + JSON.stringify(String(flow.id)) +
+        ", elementId: " + JSON.stringify(String(step.id)) + ", patch: " + JSON.stringify(patch) + " }] }.";
+    });
+    return validation;
+  }
   function withStructureWarnings(result, form) {
     var validation = result && result.validation ? result.validation : result;
     if (!validation || typeof validation !== "object" || !Array.isArray(validation.warnings)) { return result; }
+    explainTextValues(validation, form);
     var found;
     try { found = structureWarnings(form); } catch (_noStructureCheck) { found = []; }
     try { found = found.concat(flowValueWarnings(form)); } catch (_noFlowValueCheck) {}

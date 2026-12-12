@@ -650,6 +650,39 @@ test('update_flow_element refuses a key that changes nothing or adds steps, and 
   assert.equal(h.state.forms[created.id].flows.find(f => f.id === 'clic').elements.find(e => e.name === 'msg').config.duration, '5');
 });
 
+test('text_value_looks_like_code names the saved step and the edit that corrects it, and goes once corrected', (t) => {
+  const h = harness();
+  const page = clickFlowPage();
+  // contract v127: a value no {{ }} reads is written as an expression, and the value of a case is warned too
+  page.flows[0].elements.push({ type: 'set_value', name: 'compte', targetField: 'autre', value: 'api.selectedTexts.length' },
+    { type: 'switch', name: 'cas', value: '{{ api.event.value }}', cases: [{ equals: 'api.event.value', then: [{ type: 'toast', message: 'C' }] }] });
+  const created = clone(h.client.create(page, h.auth));
+  const warned = (created.validation.warnings || []).filter(w => w.code === 'text_value_looks_like_code');
+  if (!warned.length) { t.skip('the C8Oforms of C8OFORMS_PROJECT_ROOT has no text_value_looks_like_code (contract v125)'); return; }
+  const flow = h.state.forms[created.id].flows.find(f => f.id === 'clic');
+  const id = name => String(flow.elements.find(e => e.name === name).id);
+  assert.ok(warned.every(w => typeof w.way === 'string'), JSON.stringify(warned));
+  assert.equal(warned.find(w => w.message.startsWith('pose:')).way, 'In the saved application: nocode-form-edit { operations: [{ action: "update_flow_element", flowId: "clic", elementId: "' +
+    id('pose') + '", patch: {"value":"{{ api.event.value }}"} }] }.');
+  // the edit each warning gives, sent as it is, corrects its step, and no warning is left
+  const ops = warned.map(w => {
+    const m = /flowId: ("[^"]*"), elementId: ("[^"]*"), patch: (\{.*\}) \}\] \}\.$/.exec(w.way);
+    return { action: 'update_flow_element', flowId: JSON.parse(m[1]), elementId: JSON.parse(m[2]), patch: JSON.parse(m[3]) };
+  });
+  const fixed = clone(h.client.edit(created.id, ops, h.auth));
+  assert.equal(fixed.saved, true, JSON.stringify(fixed.error));
+  const left = clone(h.client.validate(h.state.forms[created.id], h.auth));
+  assert.deepEqual(((left.validation || left).warnings || []).filter(w => w.code === 'text_value_looks_like_code'), []);
+  const step = name => h.state.forms[created.id].flows.find(f => f.id === 'clic').elements.find(e => e.name === name);
+  assert.equal(step('pose').sources.self.vars.selfVar.str, '{{ api.event.value }}');
+  const expression = warned.find(w => w.message.startsWith('compte:') && /write expression:/.test(w.message));
+  if (expression) { assert.deepEqual(step('compte').sources.self.vars.selfVar, { str: 'api.selectedTexts.length', type: 'ts' }); }
+  if (warned.some(w => /\/config\/values\/0$/.test(w.path))) {
+    const kase = h.state.forms[created.id].flows.find(f => f.id === 'clic').elements.find(e => e.type === 'switch_case' && String(e.parentRef) === id('cas'));
+    assert.deepEqual(kase.config.values, ['{{ api.event.value }}']);
+  }
+});
+
 // ---- 6. a column that leaves a save by name --------------------------------------------------------------------------
 
 // An entry page saved by forms_AddRow: the inputs named like the columns of the table (Reference is one, Notes is not).
