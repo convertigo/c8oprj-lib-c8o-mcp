@@ -264,12 +264,71 @@ C8O.imageDescribe = C8O.imageDescribe || {};
     return api.redact(message, key);
   }
 
+  // Who refused a request to the gateway: "rejected" (the key), "blocked" (the network in front of the gateway) or ""
+  // (not a refusal), by the rule of the Agent Bridge (gatewayAccessVerdict). The gateway is LiteLLM: it refuses a key
+  // with 401, and a model the key does not hold with 403, both with the JSON body {"error": {"message", "type", ...}}.
+  // A proxy that decrypts HTTPS or a firewall in front of it answers 403 with its own page (HTML, empty or another
+  // JSON), a proxy that asks for authentication 407: the key is not at fault then, and the page is not the gateway's.
+  api.gatewayAccessVerdict = function (status, bodyText) {
+    status = Number(status) || 0;
+    if (status === 401) { return "rejected"; }
+    if (status === 403) { return liteLlmErrorBody(bodyText) ? "rejected" : "blocked"; }
+    if (status === 407) { return "blocked"; }
+    return "";
+  };
+
+  // A LiteLLM error body: a JSON object whose error is an object with a message or a type.
+  function liteLlmErrorBody(bodyText) {
+    try {
+      var parsed = JSON.parse(String(bodyText || ""));
+      var error = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed.error : null;
+      return !!error && typeof error === "object" && !Array.isArray(error) &&
+        (typeof error.message === "string" || typeof error.type === "string");
+    } catch (_notLiteLlmJson) {
+      return false;
+    }
+  }
+
+  // The status a proxy refused the tunnel (CONNECT) to the https gateway with, read from the message of the HTTP
+  // client's failure, else 0: java.net.http says "Tunnel failed, got: 403", HttpURLConnection "Unable to tunnel through
+  // proxy. Proxy returns "HTTP/1.1 403 Forbidden"", the Apache client "CONNECT refused by proxy: HTTP/1.1 403 Forbidden".
+  api.tunnelRefusalStatus = function (message) {
+    var text = String(message == null ? "" : message);
+    var match = /Tunnel failed, got:?\s*([0-9]{3})/i.exec(text) ||
+      /tunnel through proxy[^0-9]*HTTP\/[0-9.]+\s+([0-9]{3})/i.exec(text) ||
+      /CONNECT refused by proxy:\s*HTTP\/[0-9.]+\s+([0-9]{3})/i.exec(text);
+    return match ? Number(match[1]) : 0;
+  };
+
+  function gatewayHost() {
+    var match = /^https?:\/\/([^\/:?#@]+)/i.exec(GATEWAY_URL);
+    return match ? match[1].toLowerCase() : "llm.convertigo.com";
+  }
+
+  // The network did not let the request through: the HTTP status and the gateway's host only, never the body (the
+  // proxy's page), a header or the url.
+  function blockedError(status) {
+    var host = gatewayHost();
+    var error = new Error(Number(status) === 407
+      ? "The Convertigo gateway " + host + " could not be reached through the network (HTTP 407: the proxy asks for " +
+        "authentication), so the image was not described. The agent key was not checked. Check the proxy settings of " +
+        "the Convertigo engine and that the proxy allows " + host + "."
+      : "The Convertigo gateway " + host + " could not be reached through the network (HTTP " + status + " from a proxy " +
+        "or firewall, not from the gateway), so the image was not described. The agent key was not checked: do not " +
+        "change it. Check that the proxy allows " + host + ".");
+    error.gatewayBlocked = { status: Number(status) || 0, host: host };
+    return error;
+  }
+
   function gatewayError(status, bodyText, key) {
+    if (api.gatewayAccessVerdict(status, bodyText) === "blocked") {
+      return blockedError(status);
+    }
     var message = gatewayMessage(bodyText, key);
     if (message.length > 600) {
       message = message.substring(0, 600) + "...";
     }
-    var hint = status === 401 || status === 403
+    var hint = api.gatewayAccessVerdict(status, bodyText) === "rejected"
       ? " Check the Convertigo agent key of this Studio (the same key Tigo uses)."
       : (/image input/i.test(message) ? " This model does not read images: use another model, for example " + DEFAULT_MODEL + "." : "");
     return new Error("The LLM gateway refused the image request (HTTP " + status + "): " + api.redact(message, key) + hint);
@@ -345,6 +404,10 @@ C8O.imageDescribe = C8O.imageDescribe || {};
         if ((e && e.timeout === true) || elapsed >= callBudgetMs) {
           throw deadlineError(model, Math.max(elapsed, timeoutMs), "the vision model did not answer the " + which + " in time.");
         }
+        var tunnelStatus = api.tunnelRefusalStatus(e && e.message ? e.message : e);
+        if (tunnelStatus > 0) {
+          throw blockedError(tunnelStatus);
+        }
         throw new Error("The LLM gateway could not be reached: " + api.redact(e && e.message ? e.message : e, key));
       }
     };
@@ -365,7 +428,9 @@ C8O.imageDescribe = C8O.imageDescribe || {};
     // within what is left of the call budget, with a request buildRequest makes for it (its rules per model apply) and the
     // same messages.
     var modelFallback = null;
-    if ((response.status < 200 || response.status >= 300) && chosen.fallbackModel.length && deadline - host.now() >= RETRY_MIN_MS) {
+    // Not when the network refused the request: another model goes through the same proxy.
+    if ((response.status < 200 || response.status >= 300) && chosen.fallbackModel.length && deadline - host.now() >= RETRY_MIN_MS &&
+        api.gatewayAccessVerdict(response.status, response.body) !== "blocked") {
       modelFallback = { from: model, to: chosen.fallbackModel, reason: "HTTP " + response.status + ": " + gatewayMessage(response.body, key).substring(0, 240) };
       model = chosen.fallbackModel;
       var again = api.buildRequest({ model: model, question: question, mimeType: image.mimeType, base64: "", maxTokens: request.max_tokens,

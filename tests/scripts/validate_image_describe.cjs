@@ -235,6 +235,61 @@ test('gateway errors never echo the key and point to a vision model', () => {
   assert.throws(() => api.run({ path: 'a.png' }, down.h), e => /could not be reached/.test(e.message) && !e.message.includes(KEY));
 });
 
+test('a 401, or a 403 with a LiteLLM error, is a refused key; another 403, a 407 or a refused tunnel is the network', () => {
+  const api = load();
+  const liteLlm403 = JSON.stringify({ error: { message: 'team not allowed to access model', type: 'team_model_access_denied', param: 'model', code: '403' } });
+  assert.equal(api.gatewayAccessVerdict(401, '<html>proxy</html>'), 'rejected');
+  assert.equal(api.gatewayAccessVerdict(403, liteLlm403), 'rejected');
+  assert.equal(api.gatewayAccessVerdict(403, JSON.stringify({ error: { type: 'auth_error' } })), 'rejected');
+  assert.equal(api.gatewayAccessVerdict(403, '<!DOCTYPE html><title>McAfee Web Gateway</title>'), 'blocked');
+  assert.equal(api.gatewayAccessVerdict(403, ''), 'blocked');
+  assert.equal(api.gatewayAccessVerdict(403, JSON.stringify({ message: 'Forbidden' })), 'blocked', 'another JSON is not LiteLLM');
+  assert.equal(api.gatewayAccessVerdict(403, JSON.stringify({ error: 'Forbidden' })), 'blocked', 'error must be an object');
+  assert.equal(api.gatewayAccessVerdict(407, ''), 'blocked');
+  assert.equal(api.gatewayAccessVerdict(500, ''), '');
+  assert.equal(api.tunnelRefusalStatus('Tunnel failed, got: 403'), 403);
+  assert.equal(api.tunnelRefusalStatus('Unable to tunnel through proxy. Proxy returns "HTTP/1.1 407 Proxy Authentication Required"'), 407);
+  assert.equal(api.tunnelRefusalStatus('CONNECT refused by proxy: HTTP/1.1 403 Forbidden'), 403);
+  assert.equal(api.tunnelRefusalStatus('connect timed out'), 0);
+});
+
+test('a proxy page in 403 says the network blocked the gateway, names only its host and status, and is not retried', () => {
+  const api = load();
+  const page = '<!DOCTYPE html><html><head><title>McAfee Web Gateway - Notification</title></head><body>URL blocked: ' +
+    'https://llm.convertigo.com/v1/chat/completions category Uncategorized. Contact it-support@example.com ' + KEY + '</body></html>';
+  const posts = [];
+  const blocked = host({ post: (url, key, body) => { posts.push(JSON.parse(body).model); return { status: 403, body: page, header: () => '' }; } });
+  try {
+    api.run({ path: 'a.png', conversationModel: 'mistral/zai-glm-5-3' }, blocked.h);
+    assert.fail('expected an error');
+  } catch (e) {
+    assert.match(e.message, /llm\.convertigo\.com could not be reached through the network \(HTTP 403 from a proxy or firewall/);
+    assert.match(e.message, /agent key was not checked/);
+    assert.doesNotMatch(e.message, /Check the Convertigo agent key/);
+    assert.doesNotMatch(e.message, /McAfee|URL blocked|it-support|<html|chat\/completions|sk-test/, 'nothing of the proxy page');
+    assert.deepEqual({ ...e.gatewayBlocked }, { status: 403, host: 'llm.convertigo.com' });
+  }
+  assert.equal(posts.length, 1, 'the default model goes through the same proxy: no fallback');
+
+  const auth407 = host({ post: () => ({ status: 407, body: '<html>Proxy Authentication Required</html>', header: () => '' }) });
+  assert.throws(() => api.run({ path: 'a.png' }, auth407.h), e => /HTTP 407: the proxy asks for authentication/.test(e.message) &&
+    /proxy settings of the Convertigo engine/.test(e.message) && !/Proxy Authentication Required|agent key of this Studio/.test(e.message));
+
+  const tunnel = host({ post: () => { throw new Error('Tunnel failed, got: 403'); } });
+  assert.throws(() => api.run({ path: 'a.png' }, tunnel.h), e => /through the network \(HTTP 403 from a proxy or firewall/.test(e.message) &&
+    !/could not be reached: /.test(e.message));
+});
+
+test('a LiteLLM 403 still points to the key and still tries the default model', () => {
+  const api = load();
+  const posts = [];
+  const denied = JSON.stringify({ error: { message: 'team not allowed to access model mistral/zai-glm-5-3', type: 'team_model_access_denied', param: 'model', code: '403' } });
+  const refused = host({ post: (url, key, body) => { posts.push(JSON.parse(body).model); return { status: 403, body: denied, header: () => '' }; } });
+  assert.throws(() => api.run({ path: 'a.png', conversationModel: 'mistral/zai-glm-5-3' }, refused.h),
+    e => /HTTP 403\): team not allowed/.test(e.message) && /Check the Convertigo agent key/.test(e.message) && !/through the network/.test(e.message));
+  assert.deepEqual(posts, ['mistral/zai-glm-5-3', 'mistral/mistral-large-4']);
+});
+
 test('a cut answer is flagged, and a missing cost stays null', () => {
   const api = load();
   const { h } = host({ post: () => ({ status: 200, body: gatewayBody({ choices: [{ finish_reason: 'length', message: { content: '' } }] }), header: () => '' }) });
