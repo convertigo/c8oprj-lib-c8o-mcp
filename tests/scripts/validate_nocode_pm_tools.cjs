@@ -487,9 +487,13 @@ test('go lock: a new go card for the application drops the pass of an earlier cl
   const kept = passStore({ 'ines|f1': passOf() });
   api.publishAsk({ id: 'f1' }, Object.assign(fresh(), { pm: false, user: 'ines' }), gateHost({ passes: kept }));
   assert.equal(kept.map.size, 1);
-  // run sets the project mode from a conversation whose panel declared it
+  // run sets the project mode from a conversation whose panel declared it; run reads the clock, so the declaration is
+  // a fresh one (a fixed NOW made this test fail from a day after NOW on)
   const viaRun = passStore({ 'ines|f1': passOf() });
-  assert.equal(api.run('tools_nocode_publish_ask', { id: 'f1' }, { conversationId: 'agent-1', random: draws(0.5) }, gateHost({ passes: viaRun })).status, 'ok');
+  const runHost = Object.assign(gateHost({ passes: viaRun }), {
+    store: name => (name === 'conversation:agent-1' ? JSON.stringify({ features: ['pm'], at: Date.now() }) : null)
+  });
+  assert.equal(api.run('tools_nocode_publish_ask', { id: 'f1' }, { conversationId: 'agent-1', random: draws(0.5) }, runHost).status, 'ok');
   assert.equal(viaRun.map.size, 0);
 });
 
