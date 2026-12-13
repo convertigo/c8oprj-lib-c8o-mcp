@@ -47,6 +47,31 @@ test('the recipes of flow values are a drawer the agent reads before writing a f
   assert.ok(text.length < 6000, 'flow-values.md stays short: ' + text.length);
 });
 
+// An agent asked to call a web service read neither drawer that describes the step and told the user that no form can
+// call one (test-nocode, 11/12): the drawer line, the limitation line of the core and the drawer name it.
+test('the call of a web service is named in the core of the skill and in the drawer read before it', () => {
+  const drawer = drawerLines().find(p => p.file === 'flow-values.md');
+  assert.equal(drawer.title, 'Flow values and web services');
+  assert.match(drawer.when, /, or a flow calls a web service \(an HTTP API\)$/);
+  assert.match(readSkillFile('SKILL.md'), /If the requested change cannot be completed with the allowed tools \(a flow does call web services: `flow-values\.md`\), stop and say exactly which no-code limitation blocks it\./);
+  const text = readSkillFile('flow-values.md');
+  assert.match(text, /A flow calls a web service \(an HTTP API, a URL answering JSON or text\) with a `submit` whose action is `lib_HttpAction\.forms_HttpCall`/);
+  assert.match(text, /It needs the library `lib_HttpAction` on the server: `nocode-form-contract-get` `flowAuthoring\.steps` says in `webService\.state` whether this server has it\./);
+  assert.match(text, /Never tell the user a form cannot call a web service; if the library is missing, say so: an administrator installs it\./);
+});
+
+// C8Oforms 2.4.0-beta26 warns text_value_looks_like_code on a value written as an expression without {{ }}; an agent that
+// corrected it with update_flow_element believed it done while nothing changed (test-nocode, 11/12).
+test('a value that reads data is written in {{ }}, and a saved step is corrected with update_flow_element', () => {
+  const text = readSkillFile('flow-values.md');
+  assert.match(text, /`placeholder_saved_as_text` and `text_value_looks_like_code` when one is broken\./);
+  assert.match(text, /^- A value reading data \(`api\.…`, `fields\.…`, `actions\.…`\) goes in `\{\{ \}\}` or `expression`, else it is that text: fix a saved step with the `update_flow_element` its warning gives\.$/m);
+  // no example of the guidance gives such a value without braces
+  for (const file of require('node:fs').readdirSync(require('node:path').join(__dirname, '../../resources/convertigo-nocode'))) {
+    assert.doesNotMatch(readSkillFile(file), /value: ["']?(api|fields|actions)\.[A-Za-z]/, file);
+  }
+});
+
 test('an "already exists" check is no longer told to use is_empty on a grid, which tests its selected row', () => {
   const quality = readSkillFile('generation-quality.md');
   assert.doesNotMatch(quality, /its emptiness \(`disabledIf`\/`visibleIf` `is_empty` on that grid\)/);

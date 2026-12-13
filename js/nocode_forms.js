@@ -1164,9 +1164,41 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   C8O.nocodeForms.REPEATED_BLOCK_MIN = REPEATED_BLOCK_MIN;
   C8O.nocodeForms.HEAVY_PAGE_COMPONENTS = HEAVY_PAGE_COMPONENTS;
   // The structure warnings added to a validation of C8Oforms ({ validation } of validate, or the validation itself).
+  // text_value_looks_like_code (C8Oforms 2.4.0-beta26, contract v125): a value of a set_value, a switch or a case written as
+  // an expression without {{ }} is read as its words. The warning says how to write it (value: "{{ … }}", or expression:
+  // when no {{ }} reads it, contract v127); a step already saved is corrected with update_flow_element, written here with
+  // its flow and step: patch { value } or { expression } (expandStepPatches), a case its config.values as stored. No way
+  // when the warning names no write the tools can make (an expression for the value of a case).
+  var TEXT_VALUE_AS_VALUE = /To read the data, write value: "\{\{ ([\s\S]*?) \}\}"/;
+  var TEXT_VALUE_AS_EXPRESSION = /To read the data, write expression: ("(?:[^"\\]|\\.)*")/;
+  function explainTextValues(validation, form) {
+    ensureArray(validation && validation.warnings).forEach(function (warning) {
+      if (!warning || warning.code !== "text_value_looks_like_code" || warning.way != null) { return; }
+      var at = /^\/flows\/(\d+)\/elements\/(\d+)\/(sources\/self\/vars\/selfVar|config\/values\/(\d+))$/.exec(String(warning.path || ""));
+      var flow = at ? ensureArray(form && form.flows)[Number(at[1])] : null;
+      var step = flow ? ensureArray(flow.elements)[Number(at[2])] : null;
+      if (!flow || !step || step.id == null) { return; }
+      var asValue = TEXT_VALUE_AS_VALUE.exec(String(warning.message || ""));
+      var asExpression = asValue ? null : TEXT_VALUE_AS_EXPRESSION.exec(String(warning.message || ""));
+      var patch = null;
+      if (at[4] == null) {
+        if (asValue) { patch = { value: "{{ " + asValue[1] + " }}" }; }
+        else if (asExpression) { try { patch = { expression: JSON.parse(asExpression[1]) }; } catch (_unreadExpression) { patch = null; } }
+      } else if (asValue && step.config && Array.isArray(step.config.values)) {
+        var values = step.config.values.slice(0);
+        values[Number(at[4])] = "{{ " + asValue[1] + " }}";
+        patch = { config: { values: values } };
+      }
+      if (!patch) { return; }
+      warning.way = "In the saved application: nocode-form-edit { operations: [{ action: \"update_flow_element\", flowId: " + JSON.stringify(String(flow.id)) +
+        ", elementId: " + JSON.stringify(String(step.id)) + ", patch: " + JSON.stringify(patch) + " }] }.";
+    });
+    return validation;
+  }
   function withStructureWarnings(result, form) {
     var validation = result && result.validation ? result.validation : result;
     if (!validation || typeof validation !== "object" || !Array.isArray(validation.warnings)) { return result; }
+    explainTextValues(validation, form);
     var found;
     try { found = structureWarnings(form); } catch (_noStructureCheck) { found = []; }
     try { found = found.concat(flowValueWarnings(form)); } catch (_noFlowValueCheck) {}
@@ -1189,6 +1221,43 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   // Seen on an 8.5 engine with lib_HttpAction 1.0.0 against a local API (11/12): a JSON object, a JSON array, a text, a 404
   // with a JSON body, a 500 with a text, a closed port.
   var HTTP_CALL_RESULT = "actions.<step name>.value.document holds the answer: a JSON object under object (a JSON array under array), read as value.document.object.<key>; an answer that is not JSON as its text under HttpInfo.puredata, without object; the status under HttpInfo.status.attr.code, a text (\"200\", \"404\"). An HTTP error status (404, 500) does not stop the flow, and its JSON body comes under object like any other: test HttpInfo.status.attr.code before using the answer. A server that cannot be reached stops the flow with a message of the viewer.";
+  // The call of a web service, named where an agent looks for it. The contract of C8Oforms (v124) does not name the step:
+  // its quick reference and flowAuthoring.steps send the actions of a submit to backendActions, whose catalog lists the
+  // e-mail and the no-code database only. Asked to call a web service, an agent read that catalog and told the user that no
+  // form can call one, and filed it as a missing capability (test-nocode, 11/12). The MCP names the step in the flows line
+  // of the quick reference, flowAuthoring.steps.webService, flowAuthoring.webServiceExample, the catalog of backendActions
+  // and the index of the sections, and says whether this server has the library, read at each call (webServiceStep).
+  var HTTP_LIBRARY = "lib_HttpAction";
+  var HTTP_CALL_SEQUENCE = "forms_HttpCall";
+  var HTTP_CALL_ACTION = HTTP_LIBRARY + "." + HTTP_CALL_SEQUENCE;
+  var WEB_SERVICE_FLOWS = "a web service (an HTTP API): submit with actions " + HTTP_CALL_ACTION + ", when that library is installed (flowAuthoring.steps.webService)";
+  var WEB_SERVICE_STEP = {
+    rule: "A flow calls a web service (an HTTP API, a URL that answers JSON or text) with a submit step whose action is " + HTTP_CALL_ACTION +
+      " (« Appeler une API HTTP » in No Code Studio), when the library " + HTTP_LIBRARY + " is installed on the server: the server makes the call and the next steps read its answer. " +
+      "Never tell the user that a form cannot call a web service: when the library is missing, say that it is missing on this server.",
+    step: { type: "submit", name: "lookup", actions: { "lib_HttpAction.forms_HttpCall": { vars: { forms_http_url: "https://api.example.com/items?key=$$STARTkey{\"c8otype\":\"path\",\"c8opath\":\"\"}ENDkey$$" } } } },
+    read: "actions.lookup.value.document.object.<key> in JavaScript, {{ actions.lookup.document.object.<key> }} in a text; the status under HttpInfo.status.attr.code (\"200\", \"404\").",
+    more: "generationQuality.data.serverCalls.httpCall: the variables, the answer, the limits. flowAuthoring.webService: a table read first, else the service called and its answer kept."
+  };
+  var WEB_SERVICE_EXAMPLE = {
+    about: "A button looks in a table first, else calls the service and keeps its answer as a row. known: a hidden list of the table filtered on the field key, read again after the save.",
+    flow: { id: "find", name: "Find", elements: [
+      { type: "refresh_grid", targetGrid: "known", waitRows: true },
+      { type: "if_else", condition: { expression: "api.rows('known').length == 0" }, then: [
+        { type: "submit", name: "lookup", actions: { "lib_HttpAction.forms_HttpCall": { vars: { forms_http_url: "https://api.example.com/items?key=$$STARTkey{\"c8otype\":\"path\",\"c8opath\":\"\"}ENDkey$$" } } } },
+        { type: "submit", name: "keep", saveTo: { table: 123, values: { Key: "key", Title: { step: "lookup", path: "document.object.title" } } } }] }] }
+  };
+  var WEB_SERVICE_CATALOG = { purpose: "Call a web service (an HTTP API) from the server.", displayName: "Call an HTTP API.", how: "flowAuthoring.steps.webService" };
+  var WEB_SERVICE_STATES = {
+    installed: HTTP_LIBRARY + " is installed on this server: the step runs here.",
+    missing: HTTP_LIBRARY + " is not installed on this server: the step cannot run here. Tell the user that an administrator installs it; the rest of the flow can be built.",
+    unknown: "Whether " + HTTP_LIBRARY + " is installed could not be read: No Code Studio lists « Appeler une API HTTP » among the actions of a submit step when it is."
+  };
+  // What the index of the sections adds to the purpose C8Oforms gives a section.
+  var WEB_SERVICE_PURPOSES = { flowAuthoring: ", a web service call in .steps", backendActions: ", an HTTP API call" };
+  var RESET_NAMED_FIELDS = " (targetField: one component and what it holds; some fields of a page: one step each, or the page with except)";
+  // what the version of the guidance weighs of it (guidanceVersion): the texts, never whether this server has the library
+  var WEB_SERVICE_GUIDANCE = [WEB_SERVICE_STEP, WEB_SERVICE_EXAMPLE, WEB_SERVICE_CATALOG, WEB_SERVICE_STATES, WEB_SERVICE_PURPOSES];
   // update_flow completes or changes a flow that exists: the operation of every C8Oforms that has flows, which its
   // lists of operations (editOperations, the edit line of the quick reference) did not name until one of them does. An
   // agent that did not know it removed the flow a user had made and added its own (usage feedback 11/12).
@@ -1392,6 +1461,18 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     var out = {};
     out.use = "Write reduced JSON: nocode-form-create, -edit and -compile compile it to C8Oforms JSON, validate it and save it. This core covers usual forms and applications; sectionIndex names the section to ask for details.";
     Object.keys(described).forEach(function (key) { out[key] = described[key]; });
+    // the flows line names the call of a web service where it names the actions of a submit (WEB_SERVICE_FLOWS)
+    if (typeof out.flows === "string" && out.flows.indexOf(HTTP_CALL_ACTION) < 0) {
+      out.flows = out.flows.indexOf("or actions (backendActions)") >= 0 ? out.flows.replace("or actions (backendActions)", "or actions (backendActions; " + WEB_SERVICE_FLOWS + ")") :
+        out.flows + " A" + WEB_SERVICE_FLOWS.substring(1) + ".";
+    }
+    // reset_fields aims at one component (and what it holds) per step: some fields of a page are one step each, or the page
+    // with except. Without it an agent asked to empty two fields emptied the whole page (test-nocode, 11/12).
+    if (typeof out.flows === "string" && out.flows.indexOf(RESET_NAMED_FIELDS) < 0) {
+      out.flows = out.flows.replace(/(reset_fields \{[^}]*?\btargetField\b[^}]*?) \}/, function (_all, shape) {
+        return shape + (/\bexcept\b/.test(shape) ? "" : ", except") + " }" + RESET_NAMED_FIELDS;
+      });
+    }
     // the edit line of a C8Oforms that names add_flow and not update_flow (UPDATE_FLOW_OPERATION)
     if (typeof out.edit === "string" && !/\bupdate_flow\b(?!_)/.test(out.edit) && /\badd_flow,/.test(out.edit)) {
       out.edit = out.edit.replace(/\badd_flow,/, "add_flow, update_flow (completes a flow the form has),");
@@ -2107,7 +2188,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     return "00000000".substring(hex.length) + hex;
   }
   function guidanceVersion(forms) {
-    var text = JSON.stringify([guidanceSections(forms), quickReferenceContract(forms), GUIDANCE_SECTION_PURPOSES, GUIDANCE_CONTRACT_PARTS]);
+    var text = JSON.stringify([guidanceSections(forms), quickReferenceContract(forms), GUIDANCE_SECTION_PURPOSES, GUIDANCE_CONTRACT_PARTS].concat(WEB_SERVICE_GUIDANCE));
     return GUIDANCE_LABEL + "." + fnv1a(text, 0x811c9dc5) + fnv1a(text, 0x9e3779b9);
   }
   C8O.nocodeForms.guidanceVersion = guidanceVersion;
@@ -2258,6 +2339,86 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     }
   };
 
+  // Whether a library is loaded on this server, read at each call (a library installed or removed counts at once): true,
+  // false, or null when this runtime cannot tell. With a sequence, the library must have it.
+  C8O.nocodeForms.projectLoaded = function (name, sequence) {
+    var manager;
+    try {
+      manager = Packages.com.twinsoft.convertigo.engine.Engine.theApp.databaseObjectsManager;
+      if (manager.existsProject(name) !== true) { return false; }
+    } catch (_unknown) {
+      return null;
+    }
+    try {
+      var project = manager.getOriginalProjectByName(name, false);
+      if (project == null) { return false; }
+      return sequence ? project.getSequenceByName(sequence) != null : true;
+    } catch (_notThere) {
+      // getSequenceByName throws for a sequence the project does not have
+      return false;
+    }
+  };
+  function webServiceState() {
+    var loaded = null;
+    try { loaded = C8O.nocodeForms.projectLoaded(HTTP_LIBRARY, HTTP_CALL_SEQUENCE); } catch (_unknown) { loaded = null; }
+    return loaded === true ? { installed: true, state: WEB_SERVICE_STATES.installed } :
+      loaded === false ? { installed: false, state: WEB_SERVICE_STATES.missing } : { installed: null, state: WEB_SERVICE_STATES.unknown };
+  }
+  // Copies an object with key put after the key after (at the end when after is not there).
+  function withKeyAfter(object, after, key, value) {
+    var out = {};
+    var placed = false;
+    Object.keys(object).forEach(function (name) {
+      if (name === key) { return; }
+      out[name] = object[name];
+      if (name === after) { out[key] = value; placed = true; }
+    });
+    if (!placed) { out[key] = value; }
+    return out;
+  }
+  // The call of a web service in the sections of the C8Oforms of the server that do not name it (WEB_SERVICE_STEP), in the
+  // parts an agent asks (flowAuthoring.steps, backendActions.catalog), with whether this server has the library.
+  function withWebServiceStep(forms) {
+    var sections = forms.sections || {};
+    var state = null;
+    var stateNow = function () { return state || (state = webServiceState()); };
+    var flow = sections.flowAuthoring;
+    if (flow && typeof flow === "object" && !Array.isArray(flow) && JSON.stringify(flow).indexOf(HTTP_CALL_ACTION) < 0) {
+      var step = clone(WEB_SERVICE_STEP, {});
+      var now = stateNow();
+      step.installed = now.installed;
+      step.state = now.state;
+      flow = withKeyAfter(flow, "backendActions", "webService", step);
+      flow.webServiceExample = clone(WEB_SERVICE_EXAMPLE, {});
+      sections.flowAuthoring = flow;
+      addContractPartKey("flowAuthoring", "steps", "webService", "backendActions");
+      // the example in a part of its own, named in the index (the examples part has no room left)
+      if (Array.isArray(CONTRACT_PARTS.flowAuthoring)) { CONTRACT_PARTS.flowAuthoring = CONTRACT_PARTS.flowAuthoring.concat([["webService", ["webServiceExample"]]]); }
+    }
+    var backend = sections.backendActions;
+    var known = backend && typeof backend === "object" ? backend.knownNoCodeBackendActions : null;
+    if (known && typeof known === "object" && !Array.isArray(known) && JSON.stringify(backend).indexOf(HTTP_CALL_ACTION) < 0) {
+      var entry = clone(WEB_SERVICE_CATALOG, {});
+      entry.installed = stateNow().installed;
+      known.libraries = known.libraries && typeof known.libraries === "object" ? known.libraries : {};
+      known.libraries[HTTP_CALL_ACTION] = entry;
+      addContractPartKey("backendActions", "catalog", "knownNoCodeBackendActions.libraries");
+    }
+    Object.keys(WEB_SERVICE_PURPOSES).forEach(function (key) {
+      if (CONTRACT_SECTION_PURPOSES[key] && !/HTTP|web service/i.test(CONTRACT_SECTION_PURPOSES[key])) { CONTRACT_SECTION_PURPOSES[key] += WEB_SERVICE_PURPOSES[key]; }
+    });
+  }
+  // Names a key in a part of a section (CONTRACT_PARTS), after the key after (else last), when the section has that part.
+  function addContractPartKey(section, partName, key, after) {
+    var plan = CONTRACT_PARTS[section];
+    var part = Array.isArray(plan) ? plan.filter(function (item) { return item[0] === partName; })[0] : null;
+    if (!part || !Array.isArray(part[1]) || part[1].indexOf(key) >= 0) { return; }
+    var keys = part[1].slice(0);
+    var at = after ? keys.indexOf(after) : -1;
+    keys.splice(at >= 0 ? at + 1 : keys.length, 0, key);
+    part[1] = keys;
+  }
+
   C8O.nocodeForms.contract = function (options) {
     var opts = options || {};
     var forms = formsRun("contract", {}, opts);
@@ -2265,6 +2426,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     forms.unwrittenComponents = unwrittenComponents(forms, opts);
     forms.unwrittenSettings = unwrittenSettings(forms);
     useFormsSections(forms);
+    withWebServiceStep(forms);
     var types = forms.types;
     var authoring = authoringContract(forms);
     var quickReference = quickReferenceContract(forms);
@@ -2348,7 +2510,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
         types: types,
         aliases: parts.aliases,
         sectionIndex: sectionIndex,
-        moreSections: "Ask nocode-form-contract-get with sections:[...] for what the task needs: generationQuality before generating an application, example for a small complete one, styles for style recipes, componentAuthoring or editTool for what this core omits. A section comes whole when asked by its name; what does not fit one answer is named in remaining: ask it next."
+        moreSections: "Ask nocode-form-contract-get with sections:[...] for what the task needs: generationQuality before generating an application, example for a small complete one, styles for style recipes, componentAuthoring or editTool for what this core omits. A section comes whole when asked by its name, a part by its dotted name (flowAuthoring.steps); what does not fit one answer is named in remaining: ask it next."
       };
     }
     var all = clone(authoring, {});
@@ -3286,7 +3448,9 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       if (other.length) { view.keys = other; }
       return view;
     }, 1);
-    var rootKeys = changedKeys(before || {}, after || {}, "", 2, { formulaire: true, pages: true, flows: true, _id: true, _rev: true, _c8oMeta: true, __c8oUser: true, __c8oRevision: true }, []);
+    // the bookkeeping of a save and of the history (C8Oforms js/form_content_change.js): never a change of the application
+    var rootKeys = changedKeys(before || {}, after || {}, "", 2, { formulaire: true, pages: true, flows: true, _id: true, _rev: true, _c8oMeta: true, __c8oUser: true, __c8oRevision: true,
+      _attachments: true, lastMofification: true, lastEdit: true, historyCheckpointAt: true, historyNextOrigin: true, historyAutoVersions: true }, []);
     var changed = {};
     function put(name, group) {
       var out = {};
@@ -3596,6 +3760,129 @@ C8O.nocodeForms = C8O.nocodeForms || {};
 
   // The operations as C8Oforms will read them (add_page keys moved into its pageObject), or an error naming each key an
   // operation would drop and where it goes. repairs: the moves made, answered to the agent.
+  // ---- the patch of a step written in the reduced shape (C8Oforms 2.4.0-beta26, 11/12) -------------------------------
+  // update_flow_element merges its patch into the step as C8Oforms stores it (its contract: « reduced shapes except
+  // update_flow_element (native) »). A patch in the reduced shape of add_flow_element ({ value }, { message },
+  // { targetField }) was merged beside the step, read by nothing, and answered saved: an agent that corrected the value
+  // a validation warned of (text_value_looks_like_code) with patch { value: "{{ api.event.value }}" } believed it done
+  // (test-nocode, 11/12). The keys of a patch that the step as saved does not have are read as add_flow_element reads
+  // them: C8Oforms compiles the step, in the application, without them and with them, and what they change is merged as
+  // stored. A key that changes nothing, or that adds steps (cases, then, else), is refused before anything is saved.
+  var STEP_NATIVE_KEYS = ["cat", "type", "id", "name", "sources", "config", "actions", "parentRef", "childrenRefs", "childrenRefsElse", "enabled"];
+  // the reduced keys C8Oforms itself reads in the patch of a step (update_flow_element of its contract)
+  var STEP_PATCH_READ_BY_FORMS = { for_loop: ["list", "steps"] };
+  var STEP_STRUCTURE_KEYS = { id: true, name: true, parentRef: true, childrenRefs: true, childrenRefsElse: true };
+  // what C8Oforms needs to compile a step of a type alone (a switch without a case is refused), given to every compile of
+  // the comparison, so that it never shows in what the patch changes
+  var STEP_COMPILE_SKELETON = { "switch": { cases: [{ equals: "0", then: [] }] } };
+  function reducedProbe(type, keys) {
+    var probe = clone(STEP_COMPILE_SKELETON[type] || {}, {});
+    Object.keys(keys || {}).forEach(function (key) { probe[key] = keys[key]; });
+    probe.type = type;
+    return probe;
+  }
+  function stepOfOperation(flow, op) {
+    var steps = flowSteps(flow && flow.elements, [], 0);
+    var asked = [op.elementId, op.id, typeof op.element === "string" ? op.element : null].filter(function (value) { return value != null && trimmed(value).length; }).map(trimmed);
+    var named = [op.elementName, op.name, op.elementId].filter(function (value) { return value != null && trimmed(value).length; }).map(trimmed);
+    return steps.filter(function (step) { return asked.indexOf(trimmed(step.id)) >= 0; })[0] ||
+      steps.filter(function (step) { return step.name != null && named.indexOf(trimmed(step.name)) >= 0; })[0] || null;
+  }
+  // The steps add_flow_element compiles from a reduced step in the application (the first, then those it adds under it).
+  function compiledSteps(current, flowId, element, options) {
+    var form = clone(current, {});
+    var flow = ensureArray(form.flows).filter(function (item) { return item && trimmed(item.id) === trimmed(flowId); })[0];
+    var had = {};
+    flowSteps(flow && flow.elements, [], 0).forEach(function (step) { had[String(step.id)] = true; });
+    var applied = formsRun("edit", { form: form, operations: [{ action: "add_flow_element", flowId: String(flowId), element: element }], options: formsOptions(options) }, options);
+    var after = ensureArray(applied && applied.form && applied.form.flows).filter(function (item) { return item && trimmed(item.id) === trimmed(flowId); })[0];
+    return flowSteps(after && after.elements, [], 0).filter(function (step) { return !had[String(step.id)]; });
+  }
+  // What turns the step from into the step to, as a JSON merge patch, its own ids and links left out.
+  function stepMergePatch(from, to, top) {
+    var patch = {};
+    Object.keys(to || {}).forEach(function (key) {
+      if (top && STEP_STRUCTURE_KEYS[key]) { return; }
+      if (isPlainObjectValue(to[key]) && isPlainObjectValue(from && from[key])) {
+        var inner = stepMergePatch(from[key], to[key], false);
+        if (Object.keys(inner).length) { patch[key] = inner; }
+      } else if (!sameValue(from ? from[key] : undefined, to[key])) {
+        patch[key] = clone(to[key], to[key]);
+      }
+    });
+    Object.keys(from || {}).forEach(function (key) {
+      if (!(top && STEP_STRUCTURE_KEYS[key]) && !hasOwn(to || {}, key)) { patch[key] = null; }
+    });
+    return patch;
+  }
+  function mergeInto(target, patch) {
+    Object.keys(patch).forEach(function (key) {
+      if (isPlainObjectValue(patch[key]) && isPlainObjectValue(target[key])) { mergeInto(target[key], patch[key]); } else { target[key] = patch[key]; }
+    });
+    return target;
+  }
+  function patchPaths(patch, prefix, out) {
+    Object.keys(patch).forEach(function (key) {
+      if (isPlainObjectValue(patch[key]) && Object.keys(patch[key]).length) { patchPaths(patch[key], prefix + key + ".", out); } else { out.push(prefix + key); }
+    });
+    return out;
+  }
+  function expandStepPatches(operations, current, repairs, options) {
+    return ensureArray(operations).map(function (op, index) {
+      if (!isPlainObjectValue(op) || operationActionOf(op) !== "update_flow_element") { return op; }
+      var carrier = isPlainObjectValue(op.patch) ? "patch" : isPlainObjectValue(op.element) ? "element" : null;
+      if (!carrier) { return op; }
+      var flow = flowOfOperation(current, op.flowId != null || op.flowName != null || typeof op.flow === "string" ? { flowId: op.flowId, flowName: op.flowName, flow: op.flow } : {});
+      var flows = flow ? [flow] : ensureArray(current && current.flows).filter(function (item) { return item && stepOfOperation(item, op); });
+      if (flows.length !== 1) { return op; }
+      flow = flows[0];
+      var step = stepOfOperation(flow, op);
+      if (!step) { return op; }
+      var patch = op[carrier];
+      var readByForms = STEP_PATCH_READ_BY_FORMS[step.type] || [];
+      var reduced = Object.keys(patch).filter(function (key) { return !hasOwn(step, key) && STEP_NATIVE_KEYS.indexOf(key) < 0 && readByForms.indexOf(key) < 0; });
+      if (!reduced.length) { return op; }
+      var at = "operations[" + index + "] (update_flow_element)";
+      var label = "the " + step.type + " step " + JSON.stringify(trimmed(step.name) || trimmed(step.id));
+      var base = compiledSteps(current, flow.id, reducedProbe(step.type, {}), options);
+      var problems = [];
+      reduced.forEach(function (key) {
+        var one = {};
+        one[key] = patch[key];
+        var compiled;
+        try { compiled = compiledSteps(current, flow.id, reducedProbe(step.type, one), options); } catch (e) {
+          problems.push("patch." + key + " is not read by " + label + ": " + String(e && e.message ? e.message : e));
+          return;
+        }
+        if (compiled.length > base.length) {
+          problems.push("patch." + key + " adds steps under " + label + ": change them one at a time (add_flow_element { flowId, parentId, element }, update_flow_element, remove_flow_element)");
+        } else if (!compiled.length || !Object.keys(stepMergePatch(base[0], compiled[0], true)).length) {
+          problems.push("patch." + key + " changes nothing on " + label + ": it is neither a key of the step as saved (" +
+            Object.keys(step).filter(function (name) { return !STEP_STRUCTURE_KEYS[name]; }).join(", ") +
+            ") nor a key of the reduced " + step.type + " step that add_flow_element takes (flowAuthoring of nocode-form-contract-get)");
+        }
+      });
+      if (problems.length) {
+        var error = formsError("unread_operation_key", "Nothing was saved: " + at + ": " + problems.join("; ") + ".");
+        error.keys = reduced;
+        throw error;
+      }
+      var all = {};
+      reduced.forEach(function (key) { all[key] = patch[key]; });
+      var translated = stepMergePatch(base[0], compiledSteps(current, flow.id, reducedProbe(step.type, all), options)[0], true);
+      var native = clone(patch, {});
+      reduced.forEach(function (key) { delete native[key]; });
+      var written = patchPaths(translated, "", []);
+      var rewritten = clone(op, {});
+      rewritten[carrier] = mergeInto(translated, native);
+      repairs.push({ code: "step_patch_compiled", at: "operations[" + index + "]", message: "update_flow_element: " + reduced.map(function (key) { return "patch." + key; }).join(", ") +
+        " of " + label + " written as add_flow_element compiles " + (reduced.length > 1 ? "them" : "it") + " and No Code Studio stores " + (reduced.length > 1 ? "them" : "it") +
+        " (" + written.join(", ") + ")" });
+      return rewritten;
+    });
+  }
+  C8O.nocodeForms.expandStepPatches = expandStepPatches;
+
   function checkEditOperations(operations, repairs) {
     var problems = [];
     function visit(op, at) {
@@ -3761,8 +4048,15 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       var keyRepairs = [];
       repairStyleWords(requestedOperations, keyRepairs, "operations");
       writeSaveReferences(requestedOperations, keyRepairs, "operations");
-      var checkedOperations = checkEditOperations(expandFlowUpdates(expandExpressionEdits(requestedOperations, currentForm), currentForm, keyRepairs), keyRepairs);
+      var checkedOperations = checkEditOperations(expandStepPatches(expandFlowUpdates(expandExpressionEdits(requestedOperations, currentForm), currentForm, keyRepairs), currentForm, keyRepairs, options), keyRepairs);
       var applied = formsRun("edit", { form: currentForm, operations: checkedOperations, options: formsOptions(options) }, options);
+      // a write that leaves the application as it was is not saved, and never answered as a change
+      var unchanged = changeSummary(currentForm, applied.form);
+      if (unchanged.nothing) {
+        var same = nothingToSave("no_change", "These operations leave the application as it was (each value they give is the one it already has)");
+        if (keyRepairs.length) { same.repairs = keyRepairs; }
+        return same;
+      }
       var unread = unreadRootKeys(currentForm, applied.form, options);
       if (unread.length) {
         return { status: "error", saved: false, error: { code: "unread_patch_key", message: "Nothing was saved: " + unread.join("; ") + "." } };

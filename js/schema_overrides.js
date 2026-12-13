@@ -1446,7 +1446,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         sections: {
           type: "array",
           items: { type: "string" },
-          description: "Without it the contract answers quickReference, a compact reference of the reduced JSON (with its Baserow sources and saves, or, from C8Oforms 2.4, a pointer to the section baserowShorthand that holds them), and sectionIndex, what each section holds. With it, only the sections named, so name quickReference too, in one call: [\"quickReference\"] for a form or a questionnaire, [\"quickReference\",\"generationQuality\"] for an application, [\"quickReference\",\"editTool\"] for a change; add [\"baserowShorthand\"] for no-code database data when quickReference.baserow points to it, [\"styles\"], [\"componentAuthoring\"], [\"flowAuthoring\"] or [\"dynamicReferences\"] only for what the core does not show. A large section comes in parts (section.part, listed in sectionIndex). One answer stays under 12,500 characters: what does not fit comes back in remaining, ask all of it in the next call."
+          description: "Without it the contract answers quickReference, a compact reference of the reduced JSON (with its Baserow sources and saves, or, from C8Oforms 2.4, a pointer to the section baserowShorthand that holds them), and sectionIndex, what each section holds. With it, only the sections named, so name quickReference too, in one call: [\"quickReference\"] for a form or a questionnaire, [\"quickReference\",\"generationQuality\"] for an application, [\"quickReference\",\"editTool\"] for a change; add [\"baserowShorthand\"] for no-code database data when quickReference.baserow points to it, [\"styles\"], [\"componentAuthoring\"], [\"flowAuthoring\"] or [\"dynamicReferences\"] only for what the core does not show. A large section comes in parts, each asked by its dotted name in sections (sections:[\"flowAuthoring.steps\"]; there is no parts argument), listed in sectionIndex. One answer stays under 12,500 characters and a part fits in one: read it once, whole (from a script, return it whole), and look in that answer for what you need instead of asking it again; what does not fit comes back in remaining, ask all of it in the next call."
         }
       },
       additionalProperties: false
@@ -2264,9 +2264,11 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
       include("js/nocode_pm_tools.js");
     }
     var pm = C8O.nocodePmTools;
+    // the bound in characters and in words: a model counts words better than characters (a detail of 113 characters, 19
+    // words, was refused by the client for a bound of 110 said in characters only, test-nocode 11/12)
     var bounded = function (key, description) {
       var max = pm.BOUNDS[key];
-      return { type: "string", maxLength: max, description: description + " " + max + " characters at most." };
+      return { type: "string", maxLength: max, description: description + " " + max + " characters at most, about " + Math.floor(max / 7) + " words." };
     };
     var token = nocodeFormsTokenProperty();
     var project = nocodeFormsProjectProperty();
@@ -2288,7 +2290,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
                 title: bounded("title", "What the user asks, in their language (Ajouter le motif d'absence)."),
                 status: { type: "string", enum: ["not_started", "in_progress", "done", "dropped"], description: "not_started (default for a new one), in_progress, done, or dropped when the user gives it up. To decide and to validate come from the cards." },
                 page: bounded("page", "Optional: the page it is about, as No Code Studio names it."),
-                note: bounded("note", "Optional: one line under the title."),
+                note: bounded("note", "Optional: one line under the title, in the user's language."),
                 after: { type: "string", pattern: "^r[0-9a-z]{5}$", description: "Optional: the id of a request it waits for." },
                 attachment: bounded("attachment", "Optional: the name of the attached file it comes from (a pasted capture), never its content.")
               },
@@ -2307,14 +2309,14 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         type: "object",
         properties: {
           question: bounded("question", "The question, in the user's language: asked only when the answer changes what you build."),
-          why: bounded("why", "Optional: what the answer changes."),
+          why: bounded("why", "Optional: what the answer changes, in the user's language."),
           topic: bounded("topic", "Optional: a few words naming the decision (Motif d'absence)."),
           requestId: requestIdProperty,
           options: {
             type: "array",
             minItems: pm.MIN_OPTIONS,
             maxItems: pm.MAX_OPTIONS,
-            description: pm.MIN_OPTIONS + " to " + pm.MAX_OPTIONS + " choices, the recommended one first. The panel adds Other answer and Decide later itself.",
+            description: pm.MIN_OPTIONS + " to " + pm.MAX_OPTIONS + " choices, the recommended one first, each written in the user's language. The panel adds Other answer and Decide later itself.",
             items: {
               type: "object",
               properties: {
@@ -2341,8 +2343,8 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
           id: formIdProperty,
           requestId: requestIdProperty,
           page: bounded("pageRef", "The page to look at: the name it shows, its pageTechName or its number from 1."),
-          title: bounded("title", "Optional: the title of the card, else the one of the request."),
-          summary: bounded("summary", "Optional: one line under the title."),
+          title: bounded("title", "Optional: the title of the card, else the one of the request, in the user's language."),
+          summary: bounded("summary", "Optional: one line under the title, in the user's language."),
           project: project,
           token: token
         },

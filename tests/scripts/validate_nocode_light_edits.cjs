@@ -484,6 +484,205 @@ test('the call of an HTTP API is a submit step the tools write and read back, de
   assert.deepEqual(changed.changed.flows.updated.map(flow => [flow.id, flow.stepsUpdated.map(s => s.type)]), [['recherche', ['submit']]]);
 });
 
+// Asked to call a web service, an agent read backendActions.catalog of the contract (the e-mail and the no-code database
+// only), told the user that no form can call one and filed it as a missing capability (test-nocode, 11/12). The step is
+// named where the agent looks, with whether this server has lib_HttpAction, read at each call.
+test('the call of a web service is named where an agent looks, with whether this server has the library', () => {
+  const h = harness();
+  const size = answer => JSON.stringify(answer, null, 2).length;
+  const core = clone(h.client.contract({}));
+  // the flows line of the quick reference (also in the instructions of a managed agent) and the index of the sections
+  assert.match(core.quickReference.flows, /or actions \(backendActions; a web service \(an HTTP API\): submit with actions lib_HttpAction\.forms_HttpCall, when that library is installed \(flowAuthoring\.steps\.webService\)\)/);
+  assert.match(core.sectionIndex.flowAuthoring, /a web service call in \.steps \(\d+ KB, parts \.triggers \.steps \.overlays \.examples \.webService\)$/);
+  assert.match(core.sectionIndex.backendActions, /an HTTP API call \(\d+ KB, parts \.rules \.catalog/);
+  assert.ok(size(core) <= 12500, 'core ' + size(core));
+  // flowAuthoring.steps: the step, how its answer is read, and the truth of this server (this runtime cannot tell)
+  const steps = clone(h.client.contract({ sections: ['flowAuthoring.steps'] }));
+  const step = steps.sections['flowAuthoring.steps'].webService;
+  assert.deepEqual(Object.keys(steps.sections['flowAuthoring.steps']).slice(1, 3), ['backendActions', 'webService'], 'next to the actions of a submit');
+  assert.match(step.rule, /^A flow calls a web service \(an HTTP API, a URL that answers JSON or text\) with a submit step whose action is lib_HttpAction\.forms_HttpCall/);
+  assert.match(step.rule, /Never tell the user that a form cannot call a web service: when the library is missing, say that it is missing on this server\./);
+  assert.equal(step.installed, null);
+  assert.match(step.state, /^Whether lib_HttpAction is installed could not be read: No Code Studio lists « Appeler une API HTTP »/);
+  assert.ok(size(steps) <= 12000, 'the part keeps its margin: ' + size(steps));
+  // the catalog of the actions of a submit lists it too
+  const catalog = clone(h.client.contract({ sections: ['backendActions.catalog'] }));
+  const entry = catalog.sections['backendActions.catalog'].knownNoCodeBackendActions.libraries['lib_HttpAction.forms_HttpCall'];
+  assert.deepEqual(entry, { purpose: 'Call a web service (an HTTP API) from the server.', displayName: 'Call an HTTP API.', how: 'flowAuthoring.steps.webService', installed: null });
+  assert.ok(size(catalog) <= 12000, 'the part keeps its margin: ' + size(catalog));
+  // the example in its own part: a table read first, else the service called and its answer kept
+  const example = clone(h.client.contract({ sections: ['flowAuthoring.webService'] })).sections['flowAuthoring.webService'].webServiceExample;
+  assert.equal(example.flow.elements[1].then[0].actions['lib_HttpAction.forms_HttpCall'].vars.forms_http_url, step.step.actions['lib_HttpAction.forms_HttpCall'].vars.forms_http_url);
+  assert.deepEqual(example.flow.elements[1].then[1].saveTo.values.Title, { step: 'lookup', path: 'document.object.title' });
+  // generic: no application, book or service of a test
+  assert.doesNotMatch(JSON.stringify([step, entry, example, core.quickReference.flows]), /isbn|book|livre|openlibrary/i);
+});
+
+test('whether this server has lib_HttpAction is read at each call, and the step of the contract is saved as written', () => {
+  const h = harness();
+  const loaded = h.client.projectLoaded;
+  const asked = [];
+  h.client.projectLoaded = (name, sequence) => { asked.push(name + '.' + sequence); return true; };
+  const yes = clone(h.client.contract({ sections: ['flowAuthoring.steps'] })).sections['flowAuthoring.steps'].webService;
+  assert.deepEqual([yes.installed, yes.state], [true, 'lib_HttpAction is installed on this server: the step runs here.']);
+  h.client.projectLoaded = () => false;
+  const no = clone(h.client.contract({ sections: ['flowAuthoring.steps', 'backendActions.catalog'] }));
+  assert.equal(no.sections['flowAuthoring.steps'].webService.installed, false);
+  assert.match(no.sections['flowAuthoring.steps'].webService.state, /^lib_HttpAction is not installed on this server: the step cannot run here\. Tell the user that an administrator installs it/);
+  assert.deepEqual(asked, ['lib_HttpAction.forms_HttpCall']);
+  h.client.projectLoaded = loaded;
+  // the guidance version weighs the texts, never the state of the server
+  assert.equal(clone(h.client.contract({ sections: ['flowAuthoring.steps'] })).contractVersion, no.contractVersion);
+  // the step as the contract gives it is saved, its reference to a component written with its id
+  const step = clone(h.client.contract({ sections: ['flowAuthoring.steps'] })).sections['flowAuthoring.steps'].webService.step;
+  const page = { name: 'Recherche', navigationMode: 'custom', pages: [{ name: 'Accueil', fields: [
+    { type: 'text', name: 'key', label: 'Code' }, { type: 'button', name: 'find', label: 'Chercher', flow: 'find' }] }],
+    flows: [{ id: 'find', name: 'Chercher', elements: [step] }] };
+  const created = clone(h.client.create(page, h.auth));
+  assert.equal(created.saved, true, JSON.stringify(created.validation || created.error));
+  const saved = h.state.forms[created.id];
+  const key = saved.formulaire.find(f => f.name === 'key');
+  assert.equal(saved.flows.find(flow => flow.id === 'find').elements[0].actions['lib_HttpAction.forms_HttpCall'].vars.forms_http_url.str,
+    'https://api.example.com/items?key=$$START' + key.id + '{"c8otype":"path","c8opath":""}END' + key.id + '$$');
+});
+
+// An agent asked flowAuthoring with parts: ["steps"] (refused by its client: no such argument), then read the same part
+// twice from scripts that returned slices of it, each slice missing what it looked for (test-nocode, 11/12).
+test('nocode-form-contract-get says that a part is asked by its dotted name in sections, read once and whole', () => {
+  const sandbox = { C8O: {} };
+  sandbox.include = file => vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), sandbox, { filename: file });
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'js/schema_overrides.js'), 'utf8'), sandbox);
+  const schema = JSON.parse(JSON.stringify(sandbox.C8O.schemaOverrides.applyInput('tools_nocode_form_contract_get', {}, null)));
+  assert.deepEqual(Object.keys(schema.properties).sort(), ['includeAllTypes', 'page', 'project', 'sections']);
+  assert.equal(schema.additionalProperties, false);
+  assert.match(schema.properties.sections.description, /each asked by its dotted name in sections \(sections:\["flowAuthoring\.steps"\]; there is no parts argument\)/);
+  assert.match(schema.properties.sections.description, /a part fits in one: read it once, whole \(from a script, return it whole\), and look in that answer for what you need instead of asking it again/);
+  const core = clone(harness().client.contract({}));
+  assert.match(core.moreSections, /a part by its dotted name \(flowAuthoring\.steps\)/);
+  // a part asked by its dotted name comes alone, whole, without remaining
+  const part = clone(harness().client.contract({ sections: ['flowAuthoring.steps'] }));
+  assert.deepEqual([Object.keys(part.sections), part.remaining], [['flowAuthoring.steps'], undefined]);
+});
+
+// Asked to empty two fields at the end of a flow, an agent emptied the whole page: the shape it read named one targetField
+// (test-nocode, 11/12). The quick reference and readable-interface.md say how to aim at some fields; both ways are saved.
+test('reset_fields: some fields of a page are one step each, or the page with except, never the whole page', () => {
+  const h = harness();
+  const core = clone(h.client.contract({}));
+  assert.match(core.quickReference.flows, /reset_fields \{ scope: page\|component\|application, targetPage, targetField, except \} \(targetField: one component and what it holds; some fields of a page: one step each, or the page with except\)/);
+  assert.equal(core.quickReference.flows.split('one step each').length, 2, 'said once');
+  assert.match(fs.readFileSync(path.join(root, 'resources/convertigo-nocode/readable-interface.md'), 'utf8'),
+    /to empty some fields of a page, write one step per field one after the other, or the page with `except` naming the components that keep their value; never the whole page for some of its fields\./);
+  const page = elements => ({ name: 'Demande', navigationMode: 'custom', pages: [{ name: 'Demande', fields: [
+    { type: 'text', name: 'nom', label: 'Nom' }, { type: 'text', name: 'email', label: 'E-mail' }, { type: 'text', name: 'service', label: 'Service' },
+    { type: 'button', name: 'valider', label: 'Valider', flow: 'valider' }] }], flows: [{ id: 'valider', name: 'Valider la demande', elements }] });
+  const each = clone(h.client.create(page([{ type: 'reset_fields', targetField: 'nom' }, { type: 'reset_fields', targetField: 'email' }]), h.auth));
+  assert.equal(each.saved, true, JSON.stringify(each.validation || each.error));
+  let form = h.state.forms[each.id];
+  const id = name => form.formulaire.find(f => f.name === name).id;
+  assert.deepEqual(form.flows.find(f => f.id === 'valider').elements.map(e => [e.config.scope, e.config.targetElement]), [['component', id('nom')], ['component', id('email')]]);
+  const kept = clone(h.client.create(page([{ type: 'reset_fields', scope: 'page', targetPage: 'Demande', except: ['service', 'valider'] }]), h.auth));
+  assert.equal(kept.saved, true, JSON.stringify(kept.validation || kept.error));
+  form = h.state.forms[kept.id];
+  const step = form.flows.find(f => f.id === 'valider').elements[0];
+  assert.equal(step.config.scope, 'page');
+  assert.deepEqual(step.config.except.map(String).sort(), [id('service'), id('valider')].map(String).sort());
+});
+
+// update_flow_element { patch: { value: "{{ api.event.value }}" } } on a set_value or a switch answered saved, and the
+// value stayed the old one: the reduced key was merged beside the step, read by nothing (test-nocode, C8Oforms
+// 2.4.0-beta26, 11/12). The keys a step as saved does not have are read as add_flow_element reads them; a key that changes
+// nothing or adds steps is refused; a write that leaves the application as it was is not saved.
+function clickFlowPage() {
+  return { name: 'Clic', navigationMode: 'custom', pages: [{ name: 'Accueil', fields: [
+    { type: 'text', name: 'choix', label: 'Choix' }, { type: 'text', name: 'autre', label: 'Autre' },
+    { type: 'description', name: 'zone', description: '<p data-c8o-click="a">A</p>' }] }],
+    flows: [{ id: 'clic', name: 'Clic', triggers: [{ on: 'content_click', field: 'zone' }], elements: [
+      { type: 'set_value', name: 'pose', targetField: 'choix', value: 'api.event.value' },
+      { type: 'switch', name: 'aiguille', value: 'api.event.value', cases: [{ equals: 'a', then: [{ type: 'toast', message: 'A' }] }] },
+      { type: 'toast', name: 'msg', message: 'Bonjour' }] }] };
+}
+test('update_flow_element reads a patch in the reduced shape as add_flow_element does, and says what it wrote', () => {
+  const h = harness();
+  const created = clone(h.client.create(clickFlowPage(), h.auth));
+  assert.equal(created.saved, true, JSON.stringify(created.validation || created.error));
+  const form = () => h.state.forms[created.id];
+  const step = name => form().flows.find(f => f.id === 'clic').elements.find(e => e.name === name);
+  const selfStr = name => step(name).sources.self.vars.selfVar.str;
+  const edit = (name, patch) => clone(h.client.edit(created.id, [{ action: 'update_flow_element', flowId: 'clic', elementName: name, patch }], h.auth));
+  for (const name of ['pose', 'aiguille']) {
+    const fixed = edit(name, { value: '{{ api.event.value }}' });
+    assert.equal(fixed.saved, true, JSON.stringify(fixed.error));
+    assert.equal(selfStr(name), '{{ api.event.value }}');
+    assert.equal(step(name).value, undefined, 'never merged beside the step');
+    assert.deepEqual(fixed.changed.flows.updated[0].stepsUpdated.map(s => s.name), [name]);
+    assert.match(fixed.repairs.find(r => r.code === 'step_patch_compiled').message, new RegExp('^update_flow_element: patch\\.value of the (set_value|switch) step "' + name + '" written as add_flow_element compiles it and No Code Studio stores it \\(.*sources\\.self\\.vars\\.selfVar\\.str'));
+  }
+  assert.equal(edit('msg', { message: 'Salut', color: 'danger' }).saved, true);
+  assert.deepEqual([selfStr('msg'), step('msg').config.color], ['Salut', 'danger']);
+  assert.equal(edit('pose', { targetField: 'autre' }).saved, true);
+  assert.equal(String(step('pose').config.targetElement), String(form().formulaire.find(f => f.name === 'autre').id));
+  assert.equal(edit('pose', { expression: 'api.event.value' }).saved, true);
+  assert.deepEqual(step('pose').sources.self.vars.selfVar, { str: 'api.event.value', type: 'ts' });
+});
+
+test('update_flow_element refuses a key that changes nothing or adds steps, and a write that changes nothing is not saved', () => {
+  const h = harness();
+  const created = clone(h.client.create(clickFlowPage(), h.auth));
+  const saves = () => h.state.saves;
+  const edit = (name, patch) => clone(h.client.edit(created.id, [{ action: 'update_flow_element', flowId: 'clic', elementName: name, patch }], h.auth));
+  let before = saves();
+  const unknown = edit('msg', { nope: 1 });
+  assert.deepEqual([unknown.saved, unknown.error.code], [false, 'unread_operation_key']);
+  assert.equal(unknown.error.message, 'Nothing was saved: operations[0] (update_flow_element): patch.nope changes nothing on the toast step "msg": it is neither a key of the step as saved (cat, type, sources, config) nor a key of the reduced toast step that add_flow_element takes (flowAuthoring of nocode-form-contract-get).');
+  const cases = edit('aiguille', { cases: [{ equals: 'b', then: [{ type: 'toast', message: 'B' }] }] });
+  assert.deepEqual([cases.saved, cases.error.code], [false, 'unread_operation_key']);
+  assert.match(cases.error.message, /patch\.cases adds steps under the switch step "aiguille": change them one at a time \(add_flow_element \{ flowId, parentId, element \}, update_flow_element, remove_flow_element\)/);
+  assert.equal(saves(), before, 'nothing saved');
+  // the value it already has: not saved, not answered as a change
+  const same = edit('msg', { message: 'Bonjour' });
+  assert.deepEqual([same.status, same.saved, same.error.code], ['error', false, 'no_change']);
+  assert.match(same.error.message, /^These operations leave the application as it was/);
+  assert.equal(saves(), before);
+  // native keys still merge as stored
+  assert.equal(edit('msg', { config: { duration: '5' } }).saved, true);
+  assert.equal(h.state.forms[created.id].flows.find(f => f.id === 'clic').elements.find(e => e.name === 'msg').config.duration, '5');
+});
+
+test('text_value_looks_like_code names the saved step and the edit that corrects it, and goes once corrected', (t) => {
+  const h = harness();
+  const page = clickFlowPage();
+  // contract v127: a value no {{ }} reads is written as an expression, and the value of a case is warned too
+  page.flows[0].elements.push({ type: 'set_value', name: 'compte', targetField: 'autre', value: 'api.selectedTexts.length' },
+    { type: 'switch', name: 'cas', value: '{{ api.event.value }}', cases: [{ equals: 'api.event.value', then: [{ type: 'toast', message: 'C' }] }] });
+  const created = clone(h.client.create(page, h.auth));
+  const warned = (created.validation.warnings || []).filter(w => w.code === 'text_value_looks_like_code');
+  if (!warned.length) { t.skip('the C8Oforms of C8OFORMS_PROJECT_ROOT has no text_value_looks_like_code (contract v125)'); return; }
+  const flow = h.state.forms[created.id].flows.find(f => f.id === 'clic');
+  const id = name => String(flow.elements.find(e => e.name === name).id);
+  assert.ok(warned.every(w => typeof w.way === 'string'), JSON.stringify(warned));
+  assert.equal(warned.find(w => w.message.startsWith('pose:')).way, 'In the saved application: nocode-form-edit { operations: [{ action: "update_flow_element", flowId: "clic", elementId: "' +
+    id('pose') + '", patch: {"value":"{{ api.event.value }}"} }] }.');
+  // the edit each warning gives, sent as it is, corrects its step, and no warning is left
+  const ops = warned.map(w => {
+    const m = /flowId: ("[^"]*"), elementId: ("[^"]*"), patch: (\{.*\}) \}\] \}\.$/.exec(w.way);
+    return { action: 'update_flow_element', flowId: JSON.parse(m[1]), elementId: JSON.parse(m[2]), patch: JSON.parse(m[3]) };
+  });
+  const fixed = clone(h.client.edit(created.id, ops, h.auth));
+  assert.equal(fixed.saved, true, JSON.stringify(fixed.error));
+  const left = clone(h.client.validate(h.state.forms[created.id], h.auth));
+  assert.deepEqual(((left.validation || left).warnings || []).filter(w => w.code === 'text_value_looks_like_code'), []);
+  const step = name => h.state.forms[created.id].flows.find(f => f.id === 'clic').elements.find(e => e.name === name);
+  assert.equal(step('pose').sources.self.vars.selfVar.str, '{{ api.event.value }}');
+  const expression = warned.find(w => w.message.startsWith('compte:') && /write expression:/.test(w.message));
+  if (expression) { assert.deepEqual(step('compte').sources.self.vars.selfVar, { str: 'api.selectedTexts.length', type: 'ts' }); }
+  if (warned.some(w => /\/config\/values\/0$/.test(w.path))) {
+    const kase = h.state.forms[created.id].flows.find(f => f.id === 'clic').elements.find(e => e.type === 'switch_case' && String(e.parentRef) === id('cas'));
+    assert.deepEqual(kase.config.values, ['{{ api.event.value }}']);
+  }
+});
+
 // ---- 6. a column that leaves a save by name --------------------------------------------------------------------------
 
 // An entry page saved by forms_AddRow: the inputs named like the columns of the table (Reference is one, Notes is not).

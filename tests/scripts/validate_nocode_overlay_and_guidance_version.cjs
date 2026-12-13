@@ -199,7 +199,7 @@ test('a step No Code Studio wrote is kept; a new one keeps the refusal of C8Ofor
   const id = created(h);
   const flow = h.state.forms[id].flows.find(f => f.id === 'keep_item');
   flow.elements.push({ id: 1799000000103, name: 'Propriétés', type: EDITOR_STEP, config: {} });
-  const kept = clone(h.client.edit(id, [{ action: 'update_field', fieldName: 'titre', patch: { label: 'Titre' } }], h.auth));
+  const kept = clone(h.client.edit(id, [{ action: 'update_field', fieldName: 'titre', patch: { label: 'Titre du dossier' } }], h.auth));
   assert.equal(kept.saved, true, JSON.stringify(kept.validation && kept.validation.issues));
   assert.ok(kept.validation.warnings.some(w => w.code === 'editor_flow_element_kept' && w.message.includes(EDITOR_STEP)));
   const saves = h.state.saves;
