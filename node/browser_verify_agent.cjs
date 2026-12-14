@@ -8,7 +8,9 @@
  * It only observes: no project, file or Convertigo tool, only the page. Screenshots go to config.outDir.
  *
  * Input: one JSON object on stdin (see normalizeConfig). The gateway key comes from CONVERTIGO_LLM_API_KEY and is
- * never written anywhere. Output: one JSON line on stdout {report, usage, ...}; diagnostics go to stderr.
+ * never written anywhere. gatewayUrl is the gateway the MCP resolved (agentbridge.gateway.url, js/gateway_models.js), and
+ * noReasoningModels the models that get no reasoning_effort there. Any 400 or 422 answer to a request that carried
+ * reasoning_effort is asked again once without it (a server other than LiteLLM refuses it without naming it). Output: one JSON line on stdout {report, usage, ...}; diagnostics go to stderr.
  */
 "use strict";
 
@@ -111,6 +113,8 @@ function normalizeConfig(raw) {
     model: str(raw.model) || DEFAULTS.model,
     // the model to go on with when the conversation's model (model) is refused or fails before it answers, else ""
     fallbackModel: str(raw.fallbackModel) !== (str(raw.model) || DEFAULTS.model) ? str(raw.fallbackModel) : "",
+    // the models that must get no reasoning_effort (a reasoning: false setting, a model no table knows on another gateway)
+    noReasoningModels: asList(raw.noReasoningModels).map(str).filter(function (name) { return name.length > 0; }),
     reasoning: reasoning,
     cdpEndpoint: str(raw.cdpEndpoint),
     launch: raw.launch && typeof raw.launch === "object" ? raw.launch : null,
@@ -374,6 +378,10 @@ function createGateway(config, key, fetchImpl) {
     durationMs: 0
   };
   var reasoning = config.reasoning;
+  var noReasoning = Array.isArray(config.noReasoningModels) ? config.noReasoningModels : [];
+  function effortFor(model, effort) {
+    return effort && noReasoning.indexOf(str(model)) < 0 ? effort : "";
+  }
   // The conversation's model (config.model when config.fallbackModel is set) gives way to the fallback model when the
   // gateway refuses it (a tier, a key or a team without it: 401, 403, 404...) or fails on it (5xx, 429, no answer). In a
   // walk only before its first answer: after that the history holds its tool calls, and a failure ends the walk with a
@@ -415,6 +423,8 @@ function createGateway(config, key, fetchImpl) {
     // The gateway limits requests per minute and per key, a key the main agent shares: on HTTP 429 wait as long as it
     // asks (Retry-After), else longer each time, up to 75 s of waiting in all, instead of failing the verification.
     var waitedMs = 0;
+    // reasoning_effort left out after a 400 or 422 that did not name it: it was the cause when the request then passes
+    var droppedUnnamed = false;
     var pending = fallbackPending(request);
     for (var attempt = 0; attempt < (pending ? FALLBACK_ATTEMPTS : 6); attempt++) {
       var timeoutMs = requestTimeoutMs(leftMs(), pending ? FALLBACK_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
@@ -444,9 +454,16 @@ function createGateway(config, key, fetchImpl) {
         await sleep(pause);
         continue;
       }
-      if (response.status === 400 && request.reasoning_effort && /reasoning_effort/i.test(text)) {
+      // A refusal that names tool_choice is handled below first; any other 400 or 422 to a request with reasoning_effort
+      // is asked again once without it.
+      var namesToolChoice = response.status === 400 && request.tool_choice && typeof request.tool_choice === "object" && /tool_choice/i.test(text);
+      if ((response.status === 400 || response.status === 422) && request.reasoning_effort && !namesToolChoice && !/budget/i.test(text)) {
         delete request.reasoning_effort;
-        reasoning = "";
+        if (/reasoning_effort/i.test(text)) {
+          reasoning = "";
+        } else {
+          droppedUnnamed = true;
+        }
         continue;
       }
       // A model that does not take a named tool in tool_choice still has to call one.
@@ -485,6 +502,9 @@ function createGateway(config, key, fetchImpl) {
         throw new Error("The LLM gateway answered with an unreadable body (HTTP " + response.status + ").");
       }
       add(body, response.headers, started);
+      if (droppedUnnamed) {
+        reasoning = "";
+      }
       if (request.model !== fallback.model) {
         fallback.answered = true;
       }
@@ -513,6 +533,7 @@ function createGateway(config, key, fetchImpl) {
       usage.model = fallback.model;
       reasoning = config.reasoning;
       request.model = fallback.model;
+      effort = effortFor(fallback.model, effort);
       if (effort) {
         request.reasoning_effort = effort;
       } else {
@@ -533,7 +554,7 @@ function createGateway(config, key, fetchImpl) {
         tool_choice: (options && options.toolChoice) || "auto"
       };
       // A call may ask its own reasoning level (the design review asks low); a level the model refuses is dropped as usual.
-      var effort = options && options.reasoning ? options.reasoning : reasoning;
+      var effort = effortFor(request.model, options && options.reasoning ? options.reasoning : reasoning);
       if (effort) {
         request.reasoning_effort = effort;
       }

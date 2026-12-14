@@ -123,6 +123,10 @@ if (typeof C8O.tigoStopConversationSubagents !== "function") {
  * A workspace file agents/convertigo/subagent-profiles.json may change a profile's model and limits. The verifier follows
  * the conversation's model when the Agent Bridge names one that reads images and that the gateway key may use
  * (js/conversation_model.js), and goes back to its own model when the gateway refuses that one or fails on it.
+ * The verifier's gateway and model follow js/gateway_models.js (contract "Per-model gateway settings" with
+ * lib_ConvertigoAgentBridge): agentbridge.gateway.url for the runner, the names above kept only when that gateway lists
+ * them, the global symbol agentbridge.gateway.verifier_model (a model, or off) and agentbridge.gateway.default_model when
+ * it reads images. Off or no model: an error side_model_off or side_model_unavailable, and no run.
  *
  * Every run lives in <user workspace>/subagents/<runId>/: run.json (profile, model, task, process, limits),
  * activity.jsonl (one line per step), agent-output.json (the final JSON line), agent.log, report.json, screenshots.
@@ -132,7 +136,7 @@ if (typeof C8O.tigoStopConversationSubagents !== "function") {
  * Bridge per model and per sub-agent. The gateway key stays server side: it reaches the runner through its environment.
  */
 if (typeof C8O === "undefined") { var C8O = {}; }
-if (typeof include === "function") { include("js/user_key_server_policy.js"); include("js/conversation_model.js"); }
+if (typeof include === "function") { include("js/user_key_server_policy.js"); include("js/conversation_model.js"); include("js/gateway_models.js"); }
 C8O.subagents = C8O.subagents || {};
 
 (function (api) {
@@ -257,7 +261,10 @@ C8O.subagents = C8O.subagents || {};
   // published for it (params.conversationModel, set by the tool from the server store, never an argument), else the
   // profile's. Only a model taken from the conversation has a fallbackModel: the profile's, when the gateway refuses the
   // conversation's model or fails on it before it answers (node/browser_verify_agent.cjs).
-  api.resolveProfile = function (name, params, settings) {
+  // gateway: the verifier's context on the engine's gateway (js/gateway_models.js), or none (the rules of before): each
+  // name kept only when that gateway lists it, then the global symbols; off or no model throws an error with its code.
+  // The profile then carries gatewayUrl and the context (gateway) for the runner's configuration.
+  api.resolveProfile = function (name, params, settings, gateway) {
     var key = str(name).toLowerCase() || "verifier";
     var base = api.PROFILES[key];
     if (!base) {
@@ -274,6 +281,30 @@ C8O.subagents = C8O.subagents || {};
     });
     var chosen = str(params && params.model) || str(override.model);
     var conversation = !chosen.length && base.followsConversation === true ? str(params && params.conversationModel) : "";
+    var gm = C8O.gatewayModels;
+    if (gateway && gm && key === "verifier") {
+      var candidates = { explicit: [str(params && params.model), str(override.model)],
+        chain: [base.followsConversation === true ? str(params && params.conversationModel) : "", base.model] };
+      var side = gm.resolveSideModel("verifier", candidates, gateway);
+      if (side.off) {
+        var offError = new Error(side.code + ": " + side.message);
+        offError.code = side.code;
+        throw offError;
+      }
+      var fromConversation = side.source === "builtin" && side.index === 0 && str(candidates.chain[0]).length > 0;
+      return {
+        name: key,
+        label: base.label,
+        runner: base.runner,
+        model: side.model,
+        fallbackModel: fromConversation ? gm.refusalFallback("verifier", side.model, base.model, candidates, gateway) : "",
+        readOnly: base.readOnly,
+        idPrefix: base.idPrefix,
+        limits: limits,
+        gatewayUrl: gateway.url,
+        gateway: gateway
+      };
+    }
     return {
       name: key,
       label: base.label,
@@ -419,7 +450,9 @@ C8O.subagents = C8O.subagents || {};
       }
       return api.collect(resume, waitSec, host, runners, callStartedAt);
     }
-    var profile = api.resolveProfile(options.profile || params.profile, params, host.readSettings());
+    // the verifier's gateway and model (js/gateway_models.js); the key only when its list must be read
+    var gateway = typeof host.gateway === "function" && C8O.gatewayModels ? host.gateway("verifier", function () { return str(host.readKey()); }) : null;
+    var profile = api.resolveProfile(options.profile || params.profile, params, host.readSettings(), gateway);
     var runner = runners[profile.runner];
     if (!runner) {
       throw new Error("The " + profile.name + " profile is not available in this version of the Convertigo MCP.");
@@ -429,7 +462,7 @@ C8O.subagents = C8O.subagents || {};
       throw new Error("No Convertigo agent key in this Studio: set it from the Tigo assistant (the same key the agent uses), " +
         "or define " + KEY_ENV + " for the Studio process. On a server, set the global symbol agentbridge.gateway.apikey.secret.");
     }
-    var prepared = runner.prepare(params, profile, { gatewayUrl: GATEWAY_URL }, host);
+    var prepared = runner.prepare(params, profile, { gatewayUrl: profile.gatewayUrl || GATEWAY_URL }, host);
     var run = host.newRun(profile.idPrefix);
     var config = prepared.config;
     config.outDir = run.outDir;
@@ -625,6 +658,10 @@ C8O.subagents = C8O.subagents || {};
       // the server's key: the symbol agentbridge.gateway.apikey.secret, else the key file, else KEY_ENV
       readKey: function () {
         return str(C8O.tigoServerGatewayKey(workspace));
+      },
+      // the context of a side function on this engine's gateway (js/gateway_models.js)
+      gateway: function (role, keyFn) {
+        return C8O.gatewayModels && typeof C8O.gatewayModels.engineContext === "function" ? C8O.gatewayModels.engineContext(role, keyFn) : null;
       },
       readSettings: function () {
         try {
