@@ -535,12 +535,40 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     }
   }
 
+  // The blocks published on the server (C8Oforms #user-blocks): NoCode_Form gives those reserved to a group only when
+  // input.options.user names an account of that group, for the operation contract and for an input that names a
+  // server_block (js/user_blocks_run.js contractCatalog). The user is the authenticated No Code account of the call, read
+  // once per token for this run; without a token, or with one refused, no user: the blocks open to every author, as before.
+  var blocksUsers = {};
+  function blocksUser(options) {
+    var token = trimmed(options && options.token) || requestBearerToken();
+    if (!token.length) { return ""; }
+    if (!hasOwn(blocksUsers, token)) {
+      var authentication = null;
+      try { authentication = validateToken(options); } catch (_unauthenticated) { authentication = null; }
+      blocksUsers[token] = authentication && authentication.authenticated === true ? trimmed(authentication.user) : "";
+    }
+    return blocksUsers[token];
+  }
+  // what the agent writes (reduced of a compilation, operations of an edit): a form already saved holds no server_block,
+  // its copies are plain components, so it is not serialized again here
+  function readsPublishedBlocks(operation, input) {
+    if (operation === "contract") { return true; }
+    var written = [input && input.reduced, input && input.operations].filter(function (one) { return one != null; });
+    if (!written.length) { return false; }
+    try { return JSON.stringify(written).indexOf("server_block") >= 0; } catch (_unwritable) { return false; }
+  }
+
   // An operation of the C8Oforms contract with the reads it asks for: the catalog of the user's no-code database and the
   // columns of tables (reads.fieldsOf, with the authenticated account), sent back in input.options until it answers.
   var FORMS_READ_ROUNDS = 4;
   function formsRun(operation, input, options, reads) {
     var call = input || {};
     call.options = call.options || {};
+    if (!trimmed(call.options.user).length && readsPublishedBlocks(operation, call)) {
+      var user = blocksUser(options);
+      if (user.length) { call.options.user = user; }
+    }
     for (var round = 0; round <= FORMS_READ_ROUNDS; round++) {
       var answer = callForms(operation, call, options);
       if (!answer.needs) {
