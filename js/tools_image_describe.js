@@ -55,9 +55,24 @@ if (typeof C8O.tigoServerGatewayKey !== "function") {
  * The model: the call's, else the conversation's when it reads images and the key may use it (the Agent Bridge publishes
  * it, js/conversation_model.js; params.conversationModel), else DEFAULT_MODEL. A model taken from the conversation that
  * the gateway refuses or fails on gives way to DEFAULT_MODEL once, within the call budget (modelFallback in the answer).
+ * The gateway and the model follow js/gateway_models.js (contract "Per-model gateway settings" with
+ * lib_ConvertigoAgentBridge) when the host gives its context (javaHost().gateway): agentbridge.gateway.url, then the
+ * names above kept only when that gateway lists them, the global symbol agentbridge.gateway.vision_model (a model, or off)
+ * and agentbridge.gateway.default_model when it reads images; off or no model: an error side_model_off or
+ * side_model_unavailable before any model call. A model our tables do not know gets no reasoning_effort there unless a
+ * level is known to work, none with a reasoning: false setting. Any 400 or 422 answer to a request that carried
+ * reasoning_effort is asked again once without it. Messages name the host of the gateway used.
+ * The Agent Bridge also loads this file on its own (new Function("C8O", text)({}), then run(params, host) with params.model
+ * and a host whose post rewrites the prefix GATEWAY_URL to its configured gateway): without host.gateway the rules of
+ * before apply and api.GATEWAY_URL stays the default address. Its host may give reasoningAllowed(model) -> boolean to keep
+ * reasoning_effort from a model (a reasoning: false setting, a model none of the tables knows), and gatewayUrl() -> the
+ * address it calls, which the request and the messages then use.
  */
 if (typeof C8O === "undefined") { var C8O = {}; }
-if (typeof include === "function") { include("js/conversation_model.js"); }
+if (typeof include === "function") {
+  include("js/conversation_model.js");
+  try { include("js/gateway_models.js"); } catch (_noGatewayModels) {}
+}
 C8O.imageDescribe = C8O.imageDescribe || {};
 
 (function (api) {
@@ -79,8 +94,19 @@ C8O.imageDescribe = C8O.imageDescribe || {};
     "to each other and colors when they matter. Report visual defects plainly. Say what you cannot read or are unsure of " +
     "instead of guessing. No preamble.";
 
+  // GATEWAY_URL stays the default address: the Agent Bridge rewrites this prefix to its configured gateway.
   api.GATEWAY_URL = GATEWAY_URL;
   api.DEFAULT_MODEL = DEFAULT_MODEL;
+
+  // The gateway this engine calls: agentbridge.gateway.url when valid (js/gateway_models.js), else GATEWAY_URL.
+  api.gatewayUrl = function () {
+    try {
+      if (C8O.gatewayModels && typeof C8O.gatewayModels.gatewayUrl === "function") {
+        return C8O.gatewayModels.gatewayUrl();
+      }
+    } catch (_noSymbol) {}
+    return GATEWAY_URL;
+  };
   api.MAX_IMAGE_BYTES = MAX_IMAGE_BYTES;
   api.CALL_DEADLINE_MS = CALL_DEADLINE_MS;
   api.RETRY_MIN_MS = RETRY_MIN_MS;
@@ -152,13 +178,42 @@ C8O.imageDescribe = C8O.imageDescribe || {};
   // The model of a call: the caller's (params.model), else the conversation's (params.conversationModel, the vision model
   // the Agent Bridge published, js/conversation_model.js), else DEFAULT_MODEL. Only the conversation's has a fallback:
   // DEFAULT_MODEL, when the gateway refuses it or fails on it. {model, fallbackModel}.
-  api.chooseModel = function (params) {
+  // With a gateway context (ctx, js/gateway_models.js): the same order, each name kept only when the gateway lists it,
+  // the global symbols of the vision model after; {off: true, code, message} when there is none.
+  api.chooseModel = function (params, ctx) {
     var explicit = str(params && params.model);
+    var gm = C8O.gatewayModels;
+    if (ctx && gm) {
+      var candidates = { explicit: [explicit], chain: [str(params && params.conversationModel), DEFAULT_MODEL] };
+      var chosen = gm.resolveSideModel("vision", candidates, ctx);
+      if (chosen.off) { return chosen; }
+      // only a model taken from the conversation falls back
+      var fromConversation = chosen.source === "builtin" && chosen.index === 0 && str(params && params.conversationModel).length > 0;
+      return {
+        model: chosen.model,
+        fallbackModel: fromConversation ? gm.refusalFallback("vision", chosen.model, DEFAULT_MODEL, candidates, ctx) : "",
+        source: chosen.source
+      };
+    }
     var conversation = explicit.length ? "" : str(params && params.conversationModel);
     return {
       model: explicit || conversation || DEFAULT_MODEL,
       fallbackModel: conversation.length && conversation !== DEFAULT_MODEL ? DEFAULT_MODEL : ""
     };
+  };
+
+  // The reasoning level the request of a model carries: as asked for a model our tables know or on our gateway; else
+  // only a level known to work (js/gateway_models.js reasoningFor); never with a reasoning: false setting. A host of the
+  // Agent Bridge may say reasoningAllowed(model).
+  api.reasoningOf = function (model, level, ctx, host) {
+    if (host && typeof host.reasoningAllowed === "function") {
+      try {
+        if (host.reasoningAllowed(model) === false) { return ""; }
+      } catch (_noAnswer) {}
+    }
+    var gm = C8O.gatewayModels;
+    if (!ctx || !gm) { return level; }
+    return gm.reasoningFor(model, level, ctx, ctx.ours || gm.knownModel(model));
   };
 
   api.buildRequest = function (options) {
@@ -300,29 +355,34 @@ C8O.imageDescribe = C8O.imageDescribe || {};
     return match ? Number(match[1]) : 0;
   };
 
-  function gatewayHost() {
-    var match = /^https?:\/\/([^\/:?#@]+)/i.exec(GATEWAY_URL);
+  // The host of the gateway a call uses (GATEWAY_URL when none is given).
+  function gatewayHost(url) {
+    var match = /^https?:\/\/(\[[^\]]+\]|[^\/:?#@]+)/i.exec(str(url) || GATEWAY_URL);
     return match ? match[1].toLowerCase() : "llm.convertigo.com";
+  }
+  function gatewayName(url) {
+    var host = gatewayHost(url);
+    return (host === gatewayHost(GATEWAY_URL) ? "The Convertigo gateway " : "The LLM gateway ") + host;
   }
 
   // The network did not let the request through: the HTTP status and the gateway's host only, never the body (the
   // proxy's page), a header or the url.
-  function blockedError(status) {
-    var host = gatewayHost();
+  function blockedError(status, url) {
+    var host = gatewayHost(url);
     var error = new Error(Number(status) === 407
-      ? "The Convertigo gateway " + host + " could not be reached through the network (HTTP 407: the proxy asks for " +
+      ? gatewayName(url) + " could not be reached through the network (HTTP 407: the proxy asks for " +
         "authentication), so the image was not described. The agent key was not checked. Check the proxy settings of " +
         "the Convertigo engine and that the proxy allows " + host + "."
-      : "The Convertigo gateway " + host + " could not be reached through the network (HTTP " + status + " from a proxy " +
+      : gatewayName(url) + " could not be reached through the network (HTTP " + status + " from a proxy " +
         "or firewall, not from the gateway), so the image was not described. The agent key was not checked: do not " +
         "change it. Check that the proxy allows " + host + ".");
     error.gatewayBlocked = { status: Number(status) || 0, host: host };
     return error;
   }
 
-  function gatewayError(status, bodyText, key) {
+  function gatewayError(status, bodyText, key, url) {
     if (api.gatewayAccessVerdict(status, bodyText) === "blocked") {
-      return blockedError(status);
+      return blockedError(status, url);
     }
     var message = gatewayMessage(bodyText, key);
     if (message.length > 600) {
@@ -330,7 +390,9 @@ C8O.imageDescribe = C8O.imageDescribe || {};
     }
     var hint = api.gatewayAccessVerdict(status, bodyText) === "rejected"
       ? " Check the Convertigo agent key of this Studio (the same key Tigo uses)."
-      : (/image input/i.test(message) ? " This model does not read images: use another model, for example " + DEFAULT_MODEL + "." : "");
+      : (/image input/i.test(message) ? (str(url).length && str(url).replace(/\/+$/, "") !== GATEWAY_URL
+        ? " This model does not read images: set the global symbol agentbridge.gateway.vision_model to a model of " + gatewayHost(url) + " that reads images."
+        : " This model does not read images: use another model, for example " + DEFAULT_MODEL + ".") : "");
     return new Error("The LLM gateway refused the image request (HTTP " + status + "): " + api.redact(message, key) + hint);
   }
 
@@ -372,10 +434,28 @@ C8O.imageDescribe = C8O.imageDescribe || {};
     if (!image.mimeType) {
       throw new Error("Only PNG, JPEG and WebP images are supported.");
     }
-    var chosen = api.chooseModel(params);
+    // the gateway context (js/gateway_models.js) when the host gives one: the engine's, not the Agent Bridge's
+    var keyRead = null;
+    var readKey = function () {
+      if (keyRead === null) { keyRead = str(host.readKey()); }
+      return keyRead;
+    };
+    var ctx = typeof host.gateway === "function" && C8O.gatewayModels ? host.gateway("vision", readKey) : null;
+    // a host without the context (the Agent Bridge's) may name its gateway with gatewayUrl(); else GATEWAY_URL, which
+    // that host's post rewrites
+    var url = ctx ? ctx.url : GATEWAY_URL;
+    if (!ctx && typeof host.gatewayUrl === "function") {
+      try { url = str(host.gatewayUrl()).replace(/\/+$/, "") || GATEWAY_URL; } catch (_noUrl) { url = GATEWAY_URL; }
+    }
+    var chosen = api.chooseModel(params, ctx);
+    if (chosen.off) {
+      var offError = new Error(chosen.code + ": " + chosen.message);
+      offError.code = chosen.code;
+      throw offError;
+    }
     var model = chosen.model;
     var question = str(params.question) || DEFAULT_QUESTION;
-    var key = str(host.readKey());
+    var key = readKey();
     if (!key.length) {
       throw new Error("No Convertigo agent key in this Studio: set it from the Tigo assistant (the same key the agent uses), " +
         "or define " + KEY_ENV + " for the Studio process. On a server, set the global symbol agentbridge.gateway.apikey.secret.");
@@ -386,7 +466,7 @@ C8O.imageDescribe = C8O.imageDescribe || {};
       mimeType: image.mimeType,
       base64: host.encodeBase64(bytes),
       maxTokens: api.normalizeMaxTokens(params.maxTokens),
-      reasoning: api.normalizeReasoning(params.reasoning)
+      reasoning: api.reasoningOf(model, api.normalizeReasoning(params.reasoning), ctx, host)
     });
     var started = host.now();
     // params.budgetMs: a caller inside a longer tool call (nocode-form-preview-capture asking again) gives what is left
@@ -398,7 +478,7 @@ C8O.imageDescribe = C8O.imageDescribe || {};
     var deadline = started + callBudgetMs;
     var post = function (timeoutMs, which) {
       try {
-        return host.post(GATEWAY_URL + "/chat/completions", key, JSON.stringify(request), timeoutMs);
+        return host.post(url + "/chat/completions", key, JSON.stringify(request), timeoutMs);
       } catch (e) {
         var elapsed = host.now() - started;
         if ((e && e.timeout === true) || elapsed >= callBudgetMs) {
@@ -406,15 +486,16 @@ C8O.imageDescribe = C8O.imageDescribe || {};
         }
         var tunnelStatus = api.tunnelRefusalStatus(e && e.message ? e.message : e);
         if (tunnelStatus > 0) {
-          throw blockedError(tunnelStatus);
+          throw blockedError(tunnelStatus, url);
         }
         throw new Error("The LLM gateway could not be reached: " + api.redact(e && e.message ? e.message : e, key));
       }
     };
     var response = post(callBudgetMs, "request");
     // A model without that reasoning level refuses the request before any token is spent: ask again with its default,
-    // within what is left of the call budget.
-    if (response.status === 400 && /reasoning_effort/i.test(response.body) && request.reasoning_effort) {
+    // within what is left of the call budget. Any 400 or 422: a server other than LiteLLM refuses the parameter without
+    // naming it.
+    if ((response.status === 400 || response.status === 422) && request.reasoning_effort) {
       var left = deadline - host.now();
       if (left < RETRY_MIN_MS) {
         throw deadlineError(model, callBudgetMs - left, "the gateway refused reasoning " + request.reasoning_effort +
@@ -434,18 +515,18 @@ C8O.imageDescribe = C8O.imageDescribe || {};
       modelFallback = { from: model, to: chosen.fallbackModel, reason: "HTTP " + response.status + ": " + gatewayMessage(response.body, key).substring(0, 240) };
       model = chosen.fallbackModel;
       var again = api.buildRequest({ model: model, question: question, mimeType: image.mimeType, base64: "", maxTokens: request.max_tokens,
-        reasoning: api.normalizeReasoning(params.reasoning) });
+        reasoning: api.reasoningOf(model, api.normalizeReasoning(params.reasoning), ctx, host) });
       again.messages = request.messages;
       request = again;
       response = post(deadline - host.now(), "request to " + model + " (" + modelFallback.from + " failed)");
-      if (response.status === 400 && /reasoning_effort/i.test(response.body) && request.reasoning_effort && deadline - host.now() >= RETRY_MIN_MS) {
+      if ((response.status === 400 || response.status === 422) && request.reasoning_effort && deadline - host.now() >= RETRY_MIN_MS) {
         delete request.reasoning_effort;
         response = post(deadline - host.now(), "request to " + model + " without reasoning_effort");
       }
     }
     var durationMs = host.now() - started;
     if (response.status < 200 || response.status >= 300) {
-      throw gatewayError(response.status, response.body, key);
+      throw gatewayError(response.status, response.body, key, url);
     }
     var body;
     try {
@@ -500,6 +581,10 @@ C8O.imageDescribe = C8O.imageDescribe || {};
       // the server's key: the symbol agentbridge.gateway.apikey.secret, else the key file, else KEY_ENV
       readKey: function () {
         return str(C8O.tigoServerGatewayKey(String(Engine.USER_WORKSPACE_PATH)));
+      },
+      // the context of the vision model on this engine's gateway (js/gateway_models.js); keyFn gives the key of the call
+      gateway: function (role, keyFn) {
+        return C8O.gatewayModels && typeof C8O.gatewayModels.engineContext === "function" ? C8O.gatewayModels.engineContext(role, keyFn) : null;
       },
       readImageFile: function (pathText) {
         var candidates = [];

@@ -57,6 +57,9 @@ if (typeof C8O.tigoServerGatewayKey !== "function") {
  * The image is described for the agent with the key of the user's agent (image-describe): the No Code models do not
  * all see images. The description uses the conversation's model when it reads images (js/conversation_model.js), else
  * image-describe's default, mistral/mistral-large-4. Design: "Capture de l'aperçu No Code par le vrai navigateur" (23/10).
+ * The gateway and the model of the description follow image-describe's rules (js/gateway_models.js: agentbridge.gateway.url,
+ * agentbridge.gateway.vision_model...). When image descriptions are off or have no model on that gateway, the capture is
+ * still answered, with descriptionError naming the code (side_model_off, side_model_unavailable) and the reason.
  * A call without a Tigo conversation (an outside MCP client) still answers unavailable / no_conversation, with the address
  * of the viewer of the form on this server (previewUrl) for the client to open in its own browser: no browser of the
  * server ever takes an image.

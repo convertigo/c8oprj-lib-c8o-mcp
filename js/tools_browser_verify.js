@@ -31,6 +31,9 @@ if (typeof C8O.tigoAgentsDirectory !== "function") {
  * It runs as a Node child process (node/browser_verify_agent.cjs, the Studio Node.js and the playwright-core package
  * the Agent Bridge installs for the managed Playwright MCP). browser-verify is the verifier profile of subagent-run with
  * flat arguments (paths, checks...) and a flat report; both share the run store, the locks and the usage block.
+ * The gateway and the model come from the verifier profile (js/subagents.js with js/gateway_models.js): the runner gets
+ * gatewayUrl, model, fallbackModel and noReasoningModels, the models that must get no reasoning_effort (a reasoning: false
+ * setting, or a model of another gateway that none of our tables knows and with no level known to work).
  */
 if (typeof C8O === "undefined") { var C8O = {}; }
 C8O.browserVerify = C8O.browserVerify || {};
@@ -312,6 +315,7 @@ C8O.browserVerify = C8O.browserVerify || {};
           gatewayUrl: ctx.gatewayUrl,
           model: profile.model,
           fallbackModel: profile.fallbackModel || "",
+          noReasoningModels: api.noReasoningModels(profile, reasoning || "none"),
           reasoning: reasoning || "none",
           cdpEndpoint: cdpEndpoint,
           url: inputs.url,
@@ -690,6 +694,17 @@ C8O.browserVerify = C8O.browserVerify || {};
 
   // Private alone is not an HTTP authentication boundary in Eclipse Studio, and this tool spends gateway credits:
   // the full MCP bearer is checked again here, as image-describe does.
+  // The models of a run that must get no reasoning_effort at that level (js/gateway_models.js reasoningFor): none without
+  // a gateway context (the rules of before).
+  api.noReasoningModels = function (profile, level) {
+    var gm = C8O.gatewayModels;
+    var ctx = profile && profile.gateway;
+    if (!gm || !ctx) { return []; }
+    return [str(profile.model), str(profile.fallbackModel)].filter(function (model, index, all) {
+      return model.length && all.indexOf(model) === index && !gm.reasoningFor(model, level, ctx, ctx.ours || gm.knownModel(model)).length;
+    });
+  };
+
   api.execute = function (contextObject, params) {
     var auth = C8O.mcpAuth.authenticateRequest(contextObject);
     if (!auth.authenticated || auth.kind === "nocode" || auth.scope !== "mcp:full") {

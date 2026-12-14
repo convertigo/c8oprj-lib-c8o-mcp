@@ -65,9 +65,18 @@ if (typeof C8O.tigoServerGatewayKey !== "function") {
  *  - A call waits CALL_BUDGET_MS at most: past it, it answers status running with a jobId, and the next call with that
  *    jobId resumes the job. The model calls run asynchronously; all the engine work (compile, validate, save) runs in the
  *    thread of the call that resumes the job.
+ *  - Another gateway (agentbridge.gateway.url, a customer's OpenAI-compatible endpoint): the model and the address follow
+ *    js/gateway_models.js (contract "Per-model gateway settings" with lib_ConvertigoAgentBridge). The chain above is kept
+ *    for the names the gateway lists, then the panel's model when listed, then agentbridge.gateway.default_model; the global
+ *    symbol agentbridge.gateway.flash_model names the model or turns Flash off (error side_model_off, or
+ *    side_model_unavailable when the gateway lists none of them, before any model call). A model Flash does not know gets
+ *    no reasoning effort unless a level is known to work, none with a reasoning: false setting. A 400 or 422 answer to a
+ *    request that carried an effort is asked again once without it. Our gateway with none of these symbols set behaves as
+ *    before.
  * C8O.nocodeFormGenerate.run(params, host) holds the logic; javaHost() gives it the engine, a test gives its own host.
  */
 if (typeof C8O === "undefined") { var C8O = {}; }
+if (typeof include === "function") { include("js/gateway_models.js"); }
 C8O.nocodeFormGenerate = C8O.nocodeFormGenerate || {};
 
 (function (api) {
@@ -161,10 +170,43 @@ C8O.nocodeFormGenerate = C8O.nocodeFormGenerate || {};
     }
     return "";
   }
+  // The label of a model: the table's for a model Flash knows (by its id or alias), else the gateway name.
+  function labelOf(model) {
+    var known = flashModel(model);
+    return known ? MODELS[known].label : str(model);
+  }
   // The panel's effort (minimal ... max) as the model takes it; "" keeps the gateway default.
   function effortFor(model, effort) {
     var entry = MODELS[model] || MODELS[DEFAULT_MODEL];
     return entry.efforts[str(effort).toLowerCase()] || "";
+  }
+
+  // The effort sent to a model of the gateway: the table's level for a model Flash knows (by its id or alias), else a
+  // level known to work (js/gateway_models.js reasoningFor); never any with a reasoning: false setting. ctx null: as before.
+  function effortWith(model, effort, ctx) {
+    var known = flashModel(model);
+    var gm = C8O.gatewayModels;
+    if (!ctx || !gm) { return effortFor(known || model, effort); }
+    return gm.reasoningFor(model, known ? effortFor(known, effort) : str(effort).toLowerCase(), ctx, known.length > 0);
+  }
+
+  // The model of a new job, its address and its fallback: {model, reasoning, url, fallbackModel, fallbackReasoning} or
+  // {error}. Without the gateway context (a test host, an engine without js/gateway_models.js): the rules of before.
+  function modelPlan(requestedModel, effort, key, host) {
+    var known = flashModel(requestedModel);
+    var gm = C8O.gatewayModels;
+    var ctx = gm && typeof host.gateway === "function" ? host.gateway("flash", function () { return key; }) : null;
+    if (!ctx) {
+      var model = known || DEFAULT_MODEL;
+      return { model: model, reasoning: effortFor(model, effort), url: "", fallbackModel: model === FALLBACK_MODEL ? "" : FALLBACK_MODEL,
+        fallbackReasoning: effortFor(FALLBACK_MODEL, effort) };
+    }
+    var candidates = { explicit: [], chain: [known, DEFAULT_MODEL, FALLBACK_MODEL].filter(function (name) { return name.length > 0; }), panel: requestedModel };
+    var chosen = gm.resolveSideModel("flash", candidates, ctx);
+    if (chosen.off) { return { error: { code: chosen.code, message: chosen.message } }; }
+    var fallback = gm.refusalFallback("flash", chosen.model, FALLBACK_MODEL, candidates, ctx);
+    return { model: chosen.model, reasoning: effortWith(chosen.model, effort, ctx), url: ctx.ours ? "" : ctx.url + "/chat/completions",
+      fallbackModel: fallback, fallbackReasoning: fallback.length ? effortWith(fallback, effort, ctx) : "", source: chosen.source };
   }
   // A refusal of the model itself, not of the request: the key, its team or the provider's tier does not give access to
   // it (403 tier_not_allowed of a preview model, key_model_access_denied, model_not_allowed), the gateway does not know it
@@ -546,19 +588,41 @@ C8O.nocodeFormGenerate = C8O.nocodeFormGenerate || {};
   }
 
   function send(job, host, key, stage) {
-    job.pending = { stage: stage, t0: host.now(), call: host.startChat(key, chatBody(job)) };
+    job.pending = { stage: stage, t0: host.now(), call: job.url ? host.startChat(key, chatBody(job), job.url) : host.startChat(key, chatBody(job)) };
   }
 
-  // The chosen model refused or failed: the same call again on FALLBACK_MODEL, once per job. true when sent.
-  function sendFallback(job, host, pending, raw) {
-    if (job.modelFallback || job.model === FALLBACK_MODEL || !modelRefusal(Number(raw.status), raw.body)) { return false; }
-    var credential = host.gatewayKey(job.keyParams);
-    if (credential.error) { return false; }
+  function refusedCall(job, host, pending, raw) {
     job.ledger.push({ stage: pending.stage, model: job.model, status: Number(raw.status), ms: host.now() - pending.t0, inputTokens: 0, cachedTokens: 0,
       outputTokens: 0, reasoningTokens: 0, cost: 0, callId: str(raw.callId), finish: "refused" });
-    job.modelFallback = { from: job.model, to: FALLBACK_MODEL, reason: "HTTP " + raw.status + ": " + host.redact(gatewayMessage(raw.body)).substring(0, 240) };
-    job.model = FALLBACK_MODEL;
-    job.reasoning = effortFor(FALLBACK_MODEL, job.effort);
+  }
+
+  // The chosen model refused or failed: the same call again on the fallback model (FALLBACK_MODEL on our gateway), once
+  // per job. true when sent.
+  function sendFallback(job, host, pending, raw) {
+    var fallback = job.fallbackModel === undefined ? FALLBACK_MODEL : str(job.fallbackModel);
+    if (job.modelFallback || !fallback.length || job.model === fallback || !modelRefusal(Number(raw.status), raw.body)) { return false; }
+    var credential = host.gatewayKey(job.keyParams);
+    if (credential.error) { return false; }
+    refusedCall(job, host, pending, raw);
+    job.modelFallback = { from: job.model, to: fallback, reason: "HTTP " + raw.status + ": " + host.redact(gatewayMessage(raw.body)).substring(0, 240) };
+    job.model = fallback;
+    job.reasoning = job.fallbackModel === undefined ? effortFor(FALLBACK_MODEL, job.effort) : str(job.fallbackReasoning);
+    send(job, host, credential.key, pending.stage);
+    return true;
+  }
+
+  // A 400 or 422 answer to a request that carried a reasoning effort (not a budget): the same call again without it,
+  // once per job, and no effort for the rest of the job. A gateway other than LiteLLM refuses the parameter without
+  // naming it. true when sent.
+  function sendWithoutReasoning(job, host, pending, raw) {
+    var status = Number(raw.status);
+    if (job.reasoningDropped || !job.reasoning || (status !== 400 && status !== 422) || /budget/i.test(str(raw.body))) { return false; }
+    var credential = host.gatewayKey(job.keyParams);
+    if (credential.error) { return false; }
+    refusedCall(job, host, pending, raw);
+    job.reasoningDropped = { model: job.model, level: job.reasoning, status: status };
+    job.reasoning = "";
+    job.fallbackReasoning = "";
     send(job, host, credential.key, pending.stage);
     return true;
   }
@@ -602,10 +666,11 @@ C8O.nocodeFormGenerate = C8O.nocodeFormGenerate || {};
     out.examples = job.shots.map(function (x) { return x.id; });
     out.attempts = job.attempts;
     out.model = job.model;
-    out.modelLabel = MODELS[job.model] ? MODELS[job.model].label : job.model;
+    out.modelLabel = labelOf(job.model);
     if (job.requestedModel && job.requestedModel !== job.model) { out.requestedModel = job.requestedModel; }
     if (job.modelFallback) { out.modelFallback = job.modelFallback; }
     out.reasoning = job.reasoning || "default";
+    if (job.reasoningDropped) { out.reasoningDropped = job.reasoningDropped; }
     out.durationMs = host.now() - job.startedAt;
     if (job.appSummary) { out.summary = job.appSummary; } else if (job.best && job.best.reduced) { out.summary = formSummary(job.best.reduced); }
     out.usage = { model: job.model, keySource: job.keySource, requests: job.ledger.length, inputTokens: inTok, cachedTokens: cached, outputTokens: outTok,
@@ -625,7 +690,7 @@ C8O.nocodeFormGenerate = C8O.nocodeFormGenerate || {};
 
   function running(job, host) {
     return { status: "running", jobId: job.id, stage: job.pending ? job.pending.stage : job.stage, attempts: job.attempts, elapsedMs: host.now() - job.startedAt,
-      model: job.model, modelLabel: MODELS[job.model] ? MODELS[job.model].label : job.model };
+      model: job.model, modelLabel: labelOf(job.model) };
   }
 
   function complete(job, opts, host) {
@@ -666,7 +731,7 @@ C8O.nocodeFormGenerate = C8O.nocodeFormGenerate || {};
           host.cancelChat(pending.call);
           throw new Error("The LLM gateway did not answer within " + Math.round(CALL_TIMEOUT_MS / 1000) + " s.");
         }
-        if ((raw.status < 200 || raw.status >= 300) && sendFallback(job, host, pending, raw)) {
+        if ((raw.status < 200 || raw.status >= 300) && (sendFallback(job, host, pending, raw) || sendWithoutReasoning(job, host, pending, raw))) {
           continue;
         }
         answer = readAnswer(raw, pending, host);
@@ -746,6 +811,11 @@ C8O.nocodeFormGenerate = C8O.nocodeFormGenerate || {};
     var keyParams = { gatewayKeyHandle: str(params.gatewayKeyHandle), userId: str(params.userId) };
     var credential = host.gatewayKey(keyParams);
     if (credential.error) { return { status: "error", error: credential.error }; }
+    // the model and the gateway (js/gateway_models.js): an error before any model call when Flash is off or has no model
+    var requestedModel = str(params.model);
+    var effort = str(params.reasoning).toLowerCase();
+    var plan = modelPlan(requestedModel, effort, credential.key, host);
+    if (plan.error) { return { status: "error", error: plan.error }; }
     var lang = str(params.language).toLowerCase().substring(0, 2);
     if (lang !== "fr" && lang !== "en") { lang = guessLanguage(request); }
     var prompt;
@@ -762,13 +832,10 @@ C8O.nocodeFormGenerate = C8O.nocodeFormGenerate || {};
       messages.push({ role: "assistant", content: shots[s].assistant });
     }
     messages.push({ role: "user", content: user });
-    var requestedModel = str(params.model);
-    var model = flashModel(requestedModel) || DEFAULT_MODEL;
-    var effort = str(params.reasoning).toLowerCase();
     var newJob = { id: "gen-" + host.uuid(), caller: callerOf(params, host), keyParams: keyParams, keySource: credential.source, startedAt: host.now(),
       mode: str(params.mode).toLowerCase() === "draft" ? "draft" : "create", prompt: prompt, shots: shots, messages: messages, ledger: [], attempts: 1,
-      best: null, pending: null, done: null, stage: "generate", lang: lang, requestedModel: requestedModel, model: model, effort: effort,
-      reasoning: effortFor(model, effort), modelFallback: null };
+      best: null, pending: null, done: null, stage: "generate", lang: lang, requestedModel: requestedModel, model: plan.model, effort: effort,
+      reasoning: plan.reasoning, modelFallback: null, url: plan.url, fallbackModel: plan.fallbackModel, fallbackReasoning: plan.fallbackReasoning };
     send(newJob, host, credential.key, "generate");
     jobs.put(newJob.id, newJob);
     return advance(newJob, opts, deadline, host);
@@ -782,7 +849,7 @@ C8O.nocodeFormGenerate = C8O.nocodeFormGenerate || {};
   api.FLASH_RULES = FLASH_RULES;
   api.internals = { toks: toks, indexBank: indexBank, retrieve: retrieve, extractJson: extractJson, sanitizeSpec: sanitizeSpec, guessLanguage: guessLanguage,
     formSummary: formSummary, tablesBlock: tablesBlock, userGatewayKey: userGatewayKey,
-    flashModel: flashModel, effortFor: effortFor, modelRefusal: modelRefusal, answerFormat: answerFormat };
+    flashModel: flashModel, effortFor: effortFor, effortWith: effortWith, modelPlan: modelPlan, modelRefusal: modelRefusal, answerFormat: answerFormat };
 
   // ---- the gateway key ----
   // The user's key behind the handle the Assistant keeps in the engine's server store (lib_ConvertigoAssistant
@@ -895,10 +962,15 @@ C8O.nocodeFormGenerate = C8O.nocodeFormGenerate || {};
         var key = serverKey();
         return key.length ? { key: key, source: "server" } : { error: { code: "no_gateway_key", message: "No Convertigo agent key on this server: set the global symbol agentbridge.gateway.apikey.secret." } };
       },
-      startChat: function (key, body) {
+      // the context of the Flash model on this engine's gateway (js/gateway_models.js); keyFn gives the key of the call
+      gateway: function (role, keyFn) {
+        return C8O.gatewayModels && typeof C8O.gatewayModels.engineContext === "function" ? C8O.gatewayModels.engineContext(role, keyFn) : null;
+      },
+      // url: the configured gateway's chat completions, else GATEWAY_URL
+      startChat: function (key, body, url) {
         var Http = java.net.http;
         var client = Http.HttpClient.newBuilder().connectTimeout(java.time.Duration.ofMillis(20000)).build();
-        var request = Http.HttpRequest.newBuilder(java.net.URI.create(GATEWAY_URL))
+        var request = Http.HttpRequest.newBuilder(java.net.URI.create(str(url) || GATEWAY_URL))
           .timeout(java.time.Duration.ofMillis(CALL_TIMEOUT_MS))
           .header("Content-Type", "application/json")
           .header("Authorization", "Bearer " + key)

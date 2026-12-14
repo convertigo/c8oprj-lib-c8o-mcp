@@ -19,7 +19,8 @@ if (typeof C8O === "undefined") {
 //   label, description   { en, fr, es, it, "zh-CN" }
 // Never a value: the page reads the values itself. The other symbols this project reads carry the prefix of the
 // project that describes them: assistant.agents.directory and assistant.feedback.policy (lib_ConvertigoAssistant),
-// agentbridge.gateway.apikey.secret and agentbridge.mcp.nolog (lib_ConvertigoAgentBridge), C8Oforms.tigo.server.id
+// agentbridge.gateway.apikey.secret, agentbridge.mcp.nolog and the gateway settings agentbridge.gateway.url, .models,
+// .default_model, .flash_model, .verifier_model and .vision_model (lib_ConvertigoAgentBridge), C8Oforms.tigo.server.id
 // (C8Oforms). The levels are proposals for the product owner (a security choice).
 C8O.mcpSymbolsCatalog = (function () {
   var LIBRARY = "lib_ConvertigoMCP";

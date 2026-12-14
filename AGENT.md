@@ -217,6 +217,8 @@ DeepSeek V4.1 Flash found the same seeded defects with no false alarm, 4.2 times
   history holds its tool calls) or at any call of a design review; in `image-describe` once, after any error status,
   within the 45 s of the call. The answer carries `modelFallback {from, to, reason}`, the runner writes one activity
   line, and the usage block names the model that answered (rows of the Bridge per model).
+- On another gateway, or with the global symbols of the next sections set, these names are kept only when the gateway
+  lists them (`js/gateway_models.js`, see "The gateway and the models of the side functions").
 Tests: `node --test tests/scripts/validate_conversation_model.cjs` (Bridge: `tests/conversation_vision_model.test.js`).
 
 ## The model of the Flash generator (contract with lib_ConvertigoAssistant)
@@ -241,7 +243,48 @@ Mistral Large 4 both wrote valid results with the right route every time, DeepSe
   conversation (`flash`).
 - A new model in `MODELS` needs a measure on the held-out set first; the panel keeps the same list for its label
   (`flashModelPlan` in `Page.yaml`).
+- On another gateway the model, its fallback and the address follow `js/gateway_models.js` (next section); Flash off or
+  without a model answers `status: "error"` with `side_model_off` or `side_model_unavailable` before any model call. A
+  model `MODELS` does not know gets no effort unless a level is known to work, and a 400 or 422 answer to a request that
+  carried an effort is asked again once without it (`reasoningDropped` in the answer).
 Tests: `node --test tests/scripts/validate_nocode_form_generate.cjs` (Assistant: `tests/assistant_flash_mode.test.cjs`).
+
+## The gateway and the models of the side functions (contract with lib_ConvertigoAgentBridge)
+
+A customer may point Tigo at its own OpenAI-compatible endpoint (vLLM, TGI...) with models our code does not know. The
+contract "Per-model gateway settings" is shared with the Agent Bridge, which declares the global symbols in its catalog
+(they carry its prefix, so `js/symbols_catalog.js` does not list them). `js/gateway_models.js` (`C8O.gatewayModels`) holds
+the MCP side for its three side functions: Flash (`flash`), the verifier (`verifier`) and image descriptions (`vision`:
+`image-describe` and `nocode-form-preview-capture`).
+- `gatewayUrl()`: `agentbridge.gateway.url` with the Bridge's rule (https on any host, http on loopback or
+  `host.docker.internal` only), else `https://llm.convertigo.com/v1`. Every MCP call to the gateway uses it (Flash, the
+  verifier runner through `gatewayUrl` in its configuration, image-describe), and the messages name its host.
+- `parseSettings()`: `agentbridge.gateway.models`, checked as the Bridge does; the engine logs each warning line once.
+  The MCP reads `images` (`readsImages`) and `reasoning`.
+- The gateway's list: the Bridge's cache `<agents>/convertigo/gateway-models.json` when its `url` is the current one
+  (without the models the provider refused), else `GET <url>/models` with the key of the call (2 s to connect, 3 s to
+  answer), kept 5 minutes per URL and key in `context.server`; null when unknown.
+- `resolveSideModel(role, {explicit, chain, panel}, ctx)`: the role symbol `off` (`none`, `disabled`); the call's model
+  (and the verifier's `subagent-profiles.json`); the role symbol (`agentbridge.gateway.flash_model`, `.verifier_model`,
+  `.vision_model`); the chain of before (Flash: the panel's model when Flash knows it, `DEFAULT_MODEL`, `FALLBACK_MODEL`;
+  verifier and vision: the conversation's vision model, then Large 4); Flash only: the panel's model when listed;
+  `agentbridge.gateway.default_model` when it reads images (any for Flash); else off. Each name is kept only when the
+  gateway lists it (its id or the same alias). With no list: the name itself on our gateway, a name written in a symbol,
+  never another of our names on another gateway. Off answers `side_model_off` or `side_model_unavailable` with the
+  contract's message: Flash as its error, the verifier and image-describe as an error before any run or model call, the
+  preview capture as `descriptionError` next to the capture.
+- `refusalFallback()`: the model to fall back on after a refusal (Flash `FALLBACK_MODEL`, image-describe `DEFAULT_MODEL`,
+  the verifier's profile model) only when listed, else the panel's listed model (Flash) or the default model, else none.
+- `reasoningFor()`: no `reasoning_effort` with `reasoning: false`; a model of another gateway that our tables do not know
+  gets a level only when the Bridge probed it (`efforts` of the cache) or its setting says `reasoning: true`. The runner
+  gets the models without effort in `noReasoningModels`. Flash, image-describe and the runner ask a request that carried
+  `reasoning_effort` again once without it after any 400 or 422 (the runner first fixes a named `tool_choice`).
+- Our gateway with none of these symbols set behaves as before: the list is not read, the same models, fallbacks and
+  requests. The tools resolve only when their host gives `gateway(role, keyFn)`: the Agent Bridge loads
+  `js/tools_image_describe.js` on its own (`new Function("C8O", text)({})`, its host rewrites the prefix `GATEWAY_URL`) and
+  passes `params.model`; there the rules of before apply, and its host may give `reasoningAllowed(model)` and
+  `gatewayUrl()`.
+Tests: `node --test tests/scripts/validate_gateway_models.cjs`.
 
 ## The Server symbols page of C8Oforms (SymbolsCatalog)
 
