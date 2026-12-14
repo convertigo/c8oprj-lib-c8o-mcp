@@ -980,15 +980,41 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       }
       return false;
     }
+    // Tester feedback 2026-12-14-2 M1: the order in which a flow runs its steps: the steps without a block in the order of
+    // the flow, each block followed by its steps (then, else, the cases of a switch, the steps of a loop) in the order of
+    // their block. The flat list of the flow is not that order when a step was added into a block (it was put right after
+    // the block): a step of an if/else branch placed before the formula that reads it was told read before it runs.
+    var REF_KEYS = ["childrenRefs", "childrenRefsElse"];
+    function runOrder(flow) {
+      var elements = ensureArray(flow && flow.elements);
+      var byId = {};
+      elements.forEach(function (element) { if (element && element.id != null) { byId[String(element.id)] = element; } });
+      var rank = {};
+      var next = 0;
+      function walk(element, depth) {
+        if (!element || element.id == null || rank.hasOwnProperty(String(element.id)) || depth > 50) { return; }
+        rank[String(element.id)] = next++;
+        REF_KEYS.concat(Object.keys(element).filter(function (key) { return REF_KEYS.indexOf(key) < 0 && /Refs/.test(key) && Array.isArray(element[key]); })).forEach(function (key) {
+          ensureArray(element[key]).forEach(function (ref) { walk(byId[String(ref && typeof ref === "object" ? ref.id : ref)], depth + 1); });
+        });
+      }
+      elements.forEach(function (element) {
+        if (element && (element.parentRef == null || !byId[String(element.parentRef)])) { walk(element, 0); }
+      });
+      // a step no block lists keeps its place after the others
+      elements.forEach(function (element) { if (element && element.id != null && !rank.hasOwnProperty(String(element.id))) { rank[String(element.id)] = next++; } });
+      return rank;
+    }
     // 1. a step read in its own flow before it runs
     flows.forEach(function (flow, f) {
       if (!flow || flow.id === "formulas") { return; }
+      var rank = runOrder(flow);
       ensureArray(flow.elements).forEach(function (element, e) {
         var text = scriptOf(element);
-        if (!text.length || insideLoop(element, flow)) { return; }
+        if (!text.length || insideLoop(element, flow) || element.id == null) { return; }
         readsOf(text).forEach(function (name) {
           var named = (stepsByName[name] || []).filter(function (step) { return step.flowIndex === f; });
-          if (named.length !== 1 || named[0].index <= e) { return; }
+          if (named.length !== 1 || rank[String(named[0].element.id)] <= rank[String(element.id)]) { return; }
           var reader = element.type === "business_logic" ? "the formula step " + trimmed(element.name) : "a step " + element.type;
           warnings.push({
             code: "step_read_before_it_runs",
@@ -1291,7 +1317,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   // agent that did not know it removed the flow a user had made and added its own (usage feedback 11/12).
   var UPDATE_FLOW_OPERATION = {
     action: "update_flow", requiredOneOf: ["flowId", "flowName"], required: ["patch"],
-    note: "Completes a flow the form has, one the user made in No Code Studio included: never add_flow with its id (duplicate_flow_id), never remove it to add another one. patch merges name, triggers (the whole list, as flowAuthoring.triggers) and elements (the whole list: reduced steps on a flow without steps, else add_flow_element, update_flow_element, remove_flow_element).",
+    note: "Completes a flow the form has, one the user made in No Code Studio included: never add_flow with its id (duplicate_flow_id), never remove it to add another one. patch merges name, triggers (the whole list, as flowAuthoring.triggers) and elements (the whole list: reduced steps on a flow without steps, or with its steps removed earlier in the same call, or with replace: true at the root of the operation, which removes its steps and adds these in one save; else add_flow_element, update_flow_element, remove_flow_element).",
     example: { action: "update_flow", flowId: "flow_1797000000000", patch: { triggers: [{ on: "page_enter", page: "Details" }], elements: [{ type: "toast", message: "Loaded", color: "success" }] } }
   };
   function listsUpdateFlow(operations) {
@@ -2732,30 +2758,75 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   function isSavedStep(step) {
     return isPlainObject(step) && step.id != null && isPlainObject(step.config);
   }
+  // Tester feedback 2026-12-14-2 M4: the steps of a flow rewritten in one call were refused while the flow had steps, even
+  // when the same call removed them first (remove_flow_element, then update_flow): the steps the earlier operations of the
+  // call remove are no longer counted. update_flow { replace: true } removes the steps of the flow and adds the new ones in
+  // the same call (one save, nothing saved if any is refused).
+  function flowStepsLeft(flow, removed) {
+    var byId = {};
+    ensureArray(flow && flow.elements).forEach(function (element) { if (element && element.id != null) { byId[String(element.id)] = element; } });
+    function gone(element, depth) {
+      for (var at = element; at && depth < 30; depth++) {
+        if (removed[String(at.id)] === true) { return true; }
+        at = at.parentRef == null ? null : byId[String(at.parentRef)];
+      }
+      return false;
+    }
+    return ensureArray(flow && flow.elements).filter(function (element) { return element && element.id != null && !gone(element, 0); });
+  }
+  function removedStepId(flow, op) {
+    var asked = [op.elementId, op.id, op.element, op.elementName, op.name].filter(function (value) { return value != null && (typeof value === "string" || typeof value === "number"); }).map(function (value) { return trimmed(value); });
+    var steps = ensureArray(flow && flow.elements).filter(function (element) { return element && element.id != null; });
+    var found = steps.filter(function (element) { return asked.indexOf(trimmed(element.id)) >= 0; })[0] ||
+      steps.filter(function (element) { return element.name != null && asked.indexOf(trimmed(element.name)) >= 0; })[0];
+    return found ? String(found.id) : null;
+  }
   function expandFlowUpdates(operations, current, repairs) {
     var out = [];
+    var removedByFlow = {};
     ensureArray(operations).forEach(function (op, index) {
-      if (!isPlainObject(op) || operationActionOf(op) !== "update_flow") { out.push(op); return; }
+      var action = isPlainObject(op) ? operationActionOf(op) : null;
+      if (action === "remove_flow_element" || action === "delete_flow_element") {
+        var fromFlow = flowOfOperation(current, op);
+        var removedId = fromFlow ? removedStepId(fromFlow, op) : null;
+        if (removedId) { (removedByFlow[String(fromFlow.id)] = removedByFlow[String(fromFlow.id)] || {})[removedId] = true; }
+        out.push(op);
+        return;
+      }
+      if (action !== "update_flow") { out.push(op); return; }
       var carrier = isPlainObject(op.patch) ? "patch" : isPlainObject(op.flowData) ? "flowData" : isPlainObject(op.flow) ? "flow" : null;
       var steps = carrier && Array.isArray(op[carrier].elements) ? op[carrier].elements : null;
-      if (!steps || !steps.length || steps.every(isSavedStep)) { out.push(op); return; }
+      var replace = op.replace === true;
+      if (!steps || (!steps.length && !replace) || (steps.every(isSavedStep) && !replace)) { out.push(op); return; }
       var flow = flowOfOperation(current, op);
       if (!flow) { out.push(op); return; }
       var at = "operations[" + index + "] (update_flow)";
       var label = JSON.stringify(trimmed(flow.name) || trimmed(flow.id));
-      var had = ensureArray(flow.elements).length;
-      if (had || !steps.every(function (step) { return isPlainObject(step) && !isSavedStep(step); })) {
+      var left = flowStepsLeft(flow, removedByFlow[String(flow.id)] || {});
+      if (!steps.every(function (step) { return isPlainObject(step) && !isSavedStep(step); }) || (left.length && !replace)) {
         throw formsError("reduced_flow_elements", "Nothing was saved: " + at + ": " + carrier + ".elements replaces every step of the flow " + label +
-          (had ? ", which has " + flowSteps(flow.elements, [], 0).length + " of them," : "") + " and takes steps as saved (with id and config, as nocode-form-get flow shows them). " +
-          "Keep its steps and change one at a time: add_flow_element { flowId, element } adds a step written in the reduced shape, update_flow_element changes one, remove_flow_element removes one. " +
+          (left.length ? ", which has " + flowSteps(left, [], 0).length + " of them," : "") + " and takes steps as saved (with id and config, as nocode-form-get flow shows them). " +
+          "To write all its steps again in this call, add replace: true (update_flow { flowId, replace: true, " + carrier + ": { elements: [...] } } removes its steps, then adds these, written in the reduced shape), or remove its steps first in the same call (remove_flow_element). " +
+          "Else keep its steps and change one at a time: add_flow_element { flowId, element } adds a step written in the reduced shape, update_flow_element changes one, remove_flow_element removes one. " +
           "update_flow still takes " + carrier + ".triggers and " + carrier + ".name.");
       }
       var rest = clone(op, {});
+      delete rest.replace;
       delete rest[carrier].elements;
       if (Object.keys(rest[carrier]).length) { out.push(rest); }
+      // replace: the steps left, top-level ones (a block takes its own steps with it)
+      var leftIds = {};
+      left.forEach(function (step) { leftIds[String(step.id)] = true; });
+      var removedNow = left.filter(function (step) { return step.parentRef == null || !leftIds[String(step.parentRef)]; });
+      removedNow.forEach(function (step) { out.push({ action: "remove_flow_element", flowId: String(flow.id), elementId: String(step.id) }); });
+      if (left.length) {
+        var removedMap = removedByFlow[String(flow.id)] = removedByFlow[String(flow.id)] || {};
+        removedNow.forEach(function (step) { removedMap[String(step.id)] = true; });
+      }
       steps.forEach(function (step) { out.push({ action: "add_flow_element", flowId: String(flow.id), element: step }); });
       repairs.push({ code: "operation_rewritten", at: "operations[" + index + "]", message: "update_flow: the " + steps.length + " reduced step" + (steps.length > 1 ? "s" : "") + " of " + carrier +
-        ".elements " + (steps.length > 1 ? "were" : "was") + " added to the flow " + label + ", which had none, with add_flow_element (update_flow stores steps as saved, add_flow_element compiles them)" });
+        ".elements " + (steps.length > 1 ? "were" : "was") + " added to the flow " + label + (removedNow.length ? " after its " + left.length + " step" + (left.length > 1 ? "s were" : " was") + " removed (replace: true)" : ", which had none left,") +
+        " with add_flow_element (update_flow stores steps as saved, add_flow_element compiles them)" });
     });
     return out;
   }

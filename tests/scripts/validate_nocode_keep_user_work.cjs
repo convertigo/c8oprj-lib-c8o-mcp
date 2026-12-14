@@ -194,6 +194,33 @@ test('update_flow with reduced steps on a flow that has steps is refused before 
   assert.equal(native.repairs, undefined);
 });
 
+// Tester feedback 2026-12-14-2 M4: the steps of a flow written again in one call, its old steps removed first in the same
+// call, or with replace: true
+test('update_flow writes the steps of a flow again in one call: after remove_flow_element, or with replace: true', () => {
+  const h = harness();
+  const id = created(h, catalogue());
+  const old = clone(flowOf(h, id, 'voir_fruits').elements);
+  assert.ok(old.length > 0);
+  const removed = clone(h.client.edit(id, old.filter(e => e.parentRef == null).map(e => ({ action: 'remove_flow_element', flowId: 'voir_fruits', elementId: String(e.id) }))
+    .concat([{ action: 'update_flow', flowId: 'voir_fruits', patch: { elements: [{ type: 'toast', message: 'Un', color: 'success' }] } }]), h.auth));
+  assert.equal(removed.saved, true, JSON.stringify(removed.error || removed.validation));
+  assert.deepEqual(flowOf(h, id, 'voir_fruits').elements.map(e => e.type), ['toast']);
+  assert.ok(removed.repairs.some(x => x.code === 'operation_rewritten' && /which had none left/.test(x.message)), JSON.stringify(removed.repairs));
+  const replaced = clone(h.client.edit(id, [{ action: 'update_flow', flowId: 'voir_fruits', replace: true, patch: { elements: [
+    { type: 'push_page', targetPage: 'Légumes' }, { type: 'toast', message: 'Deux', color: 'success' }] } }], h.auth));
+  assert.equal(replaced.saved, true, JSON.stringify(replaced.error || replaced.validation));
+  const steps = flowOf(h, id, 'voir_fruits').elements;
+  assert.deepEqual(steps.map(e => e.type), ['push_page', 'toast']);
+  assert.equal(steps[1].sources.self.vars.selfVar.str, 'Deux');
+  assert.equal(steps[0].config.targetPage, h.state.forms[id].pages.find(p => p.name === 'Légumes').pageTechName);
+  assert.ok(replaced.repairs.some(x => x.code === 'operation_rewritten' && /after its 1 step was removed \(replace: true\)/.test(x.message)), JSON.stringify(replaced.repairs));
+  // the refusal without them names both ways
+  const refused = clone(h.client.edit(id, [{ action: 'update_flow', flowId: 'voir_fruits', patch: { elements: [{ type: 'toast', message: 'Trois' }] } }], h.auth));
+  assert.equal(refused.saved, false);
+  assert.match(refused.error.message, /add replace: true \(update_flow \{ flowId, replace: true, patch: \{ elements: \[\.\.\.\] \} \} removes its steps, then adds these/);
+  assert.match(refused.error.message, /or remove its steps first in the same call \(remove_flow_element\)/);
+});
+
 test('update_flow is listed wherever the tools list the edit operations', () => {
   const h = harness();
   const editTool = clone(h.client.contract({ sections: ['editTool'] })).sections.editTool;

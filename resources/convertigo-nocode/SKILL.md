@@ -115,7 +115,7 @@ Publishing makes a form available to its respondents, so `nocode-form-publish` r
 
 ## Changes the user confirms
 
-The user can ask Tigo to confirm every change: the switch "Confirmer avant de modifier" of the Tigo panel, the Tigo settings or `/confirmer`. While it is on, each write (`nocode-form-create`, `nocode-form-edit`, `nocode-form-update`, `nocode-form-publish`, `nocode-app-create`, `nocode-baserow-schema-apply` in apply mode) waits for the user's answer on a card of the Tigo panel that shows what the call changes. Reads, validate, preview capture and named versions never wait; a group created or filled always does, switch on or off.
+The user can ask Tigo to confirm every change: the switch "Confirmer avant de modifier" of the Tigo panel, the Tigo settings or `/confirmer`. While it is on, each write of Tigo (`nocode-form-create`, `nocode-form-edit`, `nocode-form-update`, `nocode-form-publish`, `nocode-app-create`, `nocode-baserow-schema-apply` in apply mode) waits for the user's answer on a card of the Tigo panel that shows what the call changes. Reads, validate, preview capture and named versions never wait; a group created or filled always does, switch on or off. An MCP client outside Tigo is never held by the switch.
 
 - Call the write as usual: the card asks the user, so do not ask the same question in chat first. Group the operations of one change in one call, so the user answers one card.
 - `awaiting_confirmation`: the user has not answered yet. Call the same tool again with exactly the same arguments, and do nothing else meanwhile.

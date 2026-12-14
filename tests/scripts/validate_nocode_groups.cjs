@@ -379,7 +379,7 @@ test('what the plan refuses or finds done is answered at once, with no card; a s
 
 test('the router holds a group change whatever the choice when the confirmation code fails, and aliases its arguments', () => {
   const router = read('js/mcp_endpoint_router.js');
-  assert.match(router, /confirmOn = \(C8O\.nocodeWriteConfirm\.ALWAYS_CONFIRM && C8O\.nocodeWriteConfirm\.ALWAYS_CONFIRM\[targetSequence\] === true\)\n\s+\|\| C8O\.nocodeWriteConfirm\.isOn/);
+  assert.match(router, /confirmOn = \(C8O\.nocodeWriteConfirm\.ALWAYS_CONFIRM && C8O\.nocodeWriteConfirm\.ALWAYS_CONFIRM\[targetSequence\] === true\)\n\s+\|\| \(!\(nocodeExternal && !managedConversationId\) && C8O\.nocodeWriteConfirm\.isOn/);
   assert.match(router, /tools_nocode_group_create: \{ group: "name", groupName: "name"/);
   assert.match(router, /tools_nocode_group_member_add: \{ name: "group", groupName: "group"/);
   assert.match(read('js/studio_write_confirm.js'), /tools_nocode_group_create: "nocode-group-create"/);

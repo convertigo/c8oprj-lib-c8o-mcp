@@ -134,7 +134,9 @@ const DRAWER_BUDGET = 12000;
 // (readable-interface.md; test-nocode 11/12).
 // Then a value that reads data written in {{ }}, text_value_looks_like_code named and a saved step corrected with
 // update_flow_element (flow-values.md, C8Oforms 2.4.0-beta26, 11/12); the web service lines of that drawer in fewer words.
-const SKILL_TEXT_SHA256 = '28acf4dd72ad8218e6cb6c3459e3f1cb583eac98940e8b1f2cb9917494518929';
+// Then "Confirmer avant de modifier" holds the writes of Tigo only, an MCP client outside Tigo is never held (SKILL.md;
+// owner's decision on the tester feedback 2026-12-14-2 M3).
+const SKILL_TEXT_SHA256 = '2303670ce658b2e7295d92d988028c9dabc40ff4da633192be6d854748315548';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

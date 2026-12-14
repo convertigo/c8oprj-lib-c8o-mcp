@@ -83,6 +83,7 @@ function world(options = {}) {
   };
   if (options.on) assistant.choose(true);
   const who = { user: USER, conversationId: options.conversation === undefined ? 'agent-1' : options.conversation };
+  if (options.external !== undefined) who.external = options.external;
   return { api, host, clock, server, assistant, reads, run: (sequence, args) => api.run(sequence, args, who, host) };
 }
 world.ids = 0;
@@ -237,6 +238,27 @@ test('on without a conversation to ask in: refused, the switch named', () => {
   assert.equal(w.server.has('lib_ConvertigoAssistant.hostRequests'), false);
 });
 
+// Owner's decision on the tester feedback 2026-12-14-2 M3: "Confirmer avant de modifier" holds the writes of Tigo only. A
+// write of an MCP client outside Tigo (its token is no Tigo token, it names no Tigo conversation) goes on as if it were off.
+test('the switch holds the writes of Tigo only: an external MCP client writes without a card', () => {
+  const tigo = world({ on: true, external: false });
+  const held = tigo.run('tools_nocode_form_edit', EDIT);
+  assert.equal(held.status, 'awaiting_confirmation', 'Tigo waits for the card');
+  assert.equal(tigo.assistant.requests().length, 1);
+  assert.equal(world({ on: true, external: false, conversation: '' }).run('tools_nocode_form_edit', EDIT).reason, 'cannot_ask', 'a Tigo token without its conversation is still refused');
+  const external = world({ on: true, external: true, conversation: '' });
+  assert.equal(external.run('tools_nocode_form_edit', EDIT), null, 'an external client goes on, switch on');
+  assert.equal(external.run('tools_nocode_form_publish', { id: EDIT.id, confirm: 'true' }), null);
+  assert.equal(external.server.has('lib_ConvertigoAssistant.hostRequests'), false, 'no card');
+  // a call that names a Tigo conversation is Tigo's, whatever its token
+  assert.equal(world({ on: true, external: true }).run('tools_nocode_form_edit', EDIT).status, 'awaiting_confirmation');
+  // a group created or filled still always waits for a card, which only Tigo shows
+  const group = world({ on: false, external: true, conversation: '' });
+  group.host.groupPlan = () => ({ plan: { group: 'g', card: { items: [] }, passKey: 'k' } });
+  group.host.groupCannotAsk = (tool) => ({ status: 'refused', reason: 'cannot_ask', tool });
+  assert.equal(group.run('tools_nocode_group_create', { name: 'g' }).reason, 'cannot_ask');
+});
+
 test('another user\'s choice or card is not this user\'s', () => {
   const w = world();
   w.assistant.choose(true, 'someone@convertigo.com');
@@ -338,13 +360,13 @@ test('the router answers instead of the tool only when the call is held', () => 
   const end = router.indexOf('      if (callSequence === targetSequence) {\n        injectMeta(callVariables);', start);
   assert.ok(start > 0 && end > start, 'the hook must be found');
   const hook = router.slice(start, end);
-  function route(kind, answer, sequence = 'tools_nocode_form_edit') {
+  function route(kind, answer, sequence = 'tools_nocode_form_edit', client = 'tigo', conversation = 'agent-1') {
     const calls = [];
     const context = {
       callSequence: sequence, targetSequence: sequence, callVariables: { id: '1', operations: '[]' },
-      mcpAuthentication: { kind, user: USER }, managedConversationId: 'agent-1', context: { server: {} },
+      mcpAuthentication: { kind, user: USER, payload: client ? { client } : {} }, managedConversationId: conversation, context: { server: {} },
       include: () => {},
-      C8O: { nocodeWriteConfirm: { WRITE_TOOLS: api.WRITE_TOOLS, isOn: () => true, javaHost: () => 'host', run: (...args) => { calls.push(args); if (answer instanceof Error) throw answer; return answer; } } },
+      C8O: { nocodeWriteConfirm: { WRITE_TOOLS: api.WRITE_TOOLS, ALWAYS_CONFIRM: api.ALWAYS_CONFIRM, isOn: () => true, javaHost: () => 'host', run: (...args) => { calls.push(args); if (answer instanceof Error) throw answer; return answer; } } },
       com: { twinsoft: { convertigo: { engine: { Engine: { logEngine: { warn: () => {} } } } } } }
     };
     vm.runInNewContext(hook, context);
@@ -352,7 +374,11 @@ test('the router answers instead of the tool only when the call is held', () => 
   }
   const passed = route('nocode', null);
   assert.equal(passed.context.callSequence, 'tools_nocode_form_edit');
-  assert.deepEqual(passed.calls[0].slice(0, 3).map(x => JSON.parse(JSON.stringify(x))), ['tools_nocode_form_edit', { id: '1', operations: '[]' }, { user: USER, conversationId: 'agent-1' }]);
+  assert.deepEqual(passed.calls[0].slice(0, 3).map(x => JSON.parse(JSON.stringify(x))), ['tools_nocode_form_edit', { id: '1', operations: '[]' }, { user: USER, conversationId: 'agent-1', external: false }]);
+  // M3: a token that is no Tigo token of C8Oforms is told external; its failure never refuses a write the switch would hold
+  assert.equal(route('nocode', null, 'tools_nocode_form_edit', '').calls[0][2].external, true);
+  assert.equal(route('nocode', new Error('boom'), 'tools_nocode_form_edit', '', '').context.callSequence, 'tools_nocode_form_edit');
+  assert.equal(route('nocode', new Error('boom'), 'tools_nocode_group_create', '', '').context.callSequence, 'nocode_write_held', 'a group always waits for a card');
   const held = route('nocode', { status: 'refused', reason: 'user' });
   assert.equal(held.context.callSequence, 'nocode_write_held');
   assert.deepEqual(JSON.parse(held.context.callVariables.answer), { status: 'refused', reason: 'user' });
