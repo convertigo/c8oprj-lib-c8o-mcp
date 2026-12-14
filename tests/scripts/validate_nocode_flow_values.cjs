@@ -143,6 +143,30 @@ test('the step read after it runs, in a formula of the formulas flow, from anoth
   assert.deepEqual(codes(app({ flows: [['s', [call('lookup'), setValue('actions.lookup != null && actions.lookup.value ? 1 : 0')]]] })), []);
 });
 
+// Tester feedback 2026-12-14-2 M1: the order compared is the order the flow runs its steps, blocks and branches included,
+// not the flat list (a step added into a block was put right after the block)
+test('a step of a branch placed before the formula that reads it is not warned, whatever the flat list', () => {
+  const block = ifElse('fields.known == ""');
+  const lookup = call('lookup', { parentRef: block.id });
+  const reader = formula('book', "actions.lookup && actions.lookup.value ? actions.lookup.value.document.object.title : ''");
+  block.childrenRefs = [lookup.id];
+  // in the order it runs, then the flat list as add_flow_element left it: the branch step after the formula
+  assert.deepEqual(codes(app({ flows: [['s', [block, lookup, reader]]] })), []);
+  assert.deepEqual(codes(app({ flows: [['s', [block, reader, lookup]]] })), []);
+  // inside one block: a step of the else read by a step of the then still runs later
+  const outer = ifElse('fields.a == ""');
+  const early = setValue('actions.late.value', { parentRef: outer.id });
+  const late = call('late', { parentRef: outer.id });
+  outer.childrenRefs = [early.id];
+  outer.childrenRefsElse = [late.id];
+  assert.deepEqual(codes(app({ flows: [['s', [outer, late, early]]] })), ['step_read_before_it_runs']);
+  // a block placed after the reader: still warned
+  const after = ifElse('fields.b == ""');
+  const inAfter = call('inafter', { parentRef: after.id });
+  after.childrenRefs = [inAfter.id];
+  assert.deepEqual(codes(app({ flows: [['s', [setValue('actions.inafter.value'), after, inAfter]]] })), ['step_read_before_it_runs']);
+});
+
 test('the entry of a step compared in JavaScript, its answer read without .value, and .value in a text are warned', () => {
   const compared = plain(F.flowValueWarnings(app({ flows: [['s', [formula('total', '3'), ifElse("actions.total == 3")]]] })));
   assert.deepEqual(compared.map(w => w.code), ['step_value_path']);
