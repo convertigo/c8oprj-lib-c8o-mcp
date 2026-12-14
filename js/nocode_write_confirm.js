@@ -1,8 +1,12 @@
 /*
  * Changes the No Code user confirms ("Confirmer avant de modifier" in the Tigo panel). While the user has it on, the MCP
- * router (js/mcp_endpoint_router.js) holds every No Code write until the user answers a card of the conversation's
- * panel; reads, validate, preview capture and report-create are never held. Every provider goes through the router:
- * Vibe, Codex and Claude alike.
+ * router (js/mcp_endpoint_router.js) holds every No Code write of Tigo until the user answers a card of the conversation's
+ * panel; reads, validate, preview capture and report-create are never held. Every provider of Tigo goes through the
+ * router: Vibe, Codex and Claude alike. The choice is Tigo's only (owner's decision on the tester feedback 2026-12-14-2
+ * M3): a write of an MCP client outside Tigo (who.external: its token is not a Tigo token of C8Oforms, client "tigo",
+ * and the call names no Tigo conversation) goes on as if the switch were off; it was refused (cannot_ask), and the only
+ * way out, turning the switch off, turned it off for Tigo too. A group created or filled still always waits for a card,
+ * which only Tigo shows (js/nocode_groups.js).
  *
  * What it shares with lib_ConvertigoAssistant, in the store the server shares between projects (context.server):
  * - lib_ConvertigoAssistant.writeConfirm, a map of JSON strings: "user:<owner>" is {on, at}, the user's choice, which the
@@ -697,8 +701,15 @@ C8O.nocodeWriteConfirm = C8O.nocodeWriteConfirm || {};
     return answer;
   }
 
+  // M3: a call of an MCP client outside Tigo: the router says its token is no Tigo token (who.external true) and it names no
+  // Tigo conversation. A call that names one is Tigo's (its card is shown there), whatever its token.
+  api.external = function (who) {
+    return !!who && who.external === true && !conversationIdOf(who.conversationId).length;
+  };
+
   // null: the call goes on. Otherwise what the agent gets instead of the tool's answer.
-  // who: {user (the authenticated No Code user), conversationId (X-Convertigo-Conversation-Id)}.
+  // who: {user (the authenticated No Code user), conversationId (X-Convertigo-Conversation-Id), external (true: the token
+  // is no Tigo token of C8Oforms)}.
   // host: server() -> {get, set}, newMap(), getForm(id, project) -> the saved form or null, now(), sleep(ms), uuid();
   // for a group: groupPlan(sequence, args), grantPass(key), groupCannotAsk(tool).
   api.run = function (sequence, args, who, host) {
@@ -711,6 +722,10 @@ C8O.nocodeWriteConfirm = C8O.nocodeWriteConfirm || {};
     }
     var user = api.owner(who && who.user);
     if (!user.length) {
+      return null;
+    }
+    // M3: the choice of the user holds the writes of Tigo only
+    if (api.external(who)) {
       return null;
     }
     var tool = api.WRITE_TOOLS[sequence];

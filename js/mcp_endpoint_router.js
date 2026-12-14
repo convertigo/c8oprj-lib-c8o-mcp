@@ -1233,22 +1233,24 @@ if (methodName === "initialize") {
       if (callSequence === targetSequence && managedShowExperimental && EXPERIMENTAL_CAPABLE_SEQUENCES[targetSequence] === true) {
         callVariables._showExperimental = "true";
       }
-      // "Confirmer avant de modifier": while the No Code user has it on, a write waits for their answer on a card of the
-      // Tigo panel (js/nocode_write_confirm.js), whatever the agent's provider. Off unless the Assistant wrote it on.
+      // "Confirmer avant de modifier": while the No Code user has it on, a write of Tigo waits for their answer on a card of
+      // the Tigo panel (js/nocode_write_confirm.js), whatever the agent's provider. Off unless the Assistant wrote it on.
+      // M3 (2026-12-14-2): a client outside Tigo (its token is no Tigo token of C8Oforms: no client "tigo") is not held.
       if (callSequence === targetSequence && typeof mcpAuthentication !== "undefined" && mcpAuthentication && mcpAuthentication.kind === "nocode") {
         var heldAnswer = null;
+        var nocodeExternal = !(mcpAuthentication.payload && String(mcpAuthentication.payload.client || "").trim() === "tigo");
         try {
           if (typeof C8O.nocodeWriteConfirm === "undefined" || !C8O.nocodeWriteConfirm.run) {
             include("js/nocode_write_confirm.js");
           }
-          heldAnswer = C8O.nocodeWriteConfirm.run(targetSequence, callVariables, { user: mcpAuthentication.user, conversationId: managedConversationId }, C8O.nocodeWriteConfirm.javaHost());
+          heldAnswer = C8O.nocodeWriteConfirm.run(targetSequence, callVariables, { user: mcpAuthentication.user, conversationId: managedConversationId, external: nocodeExternal }, C8O.nocodeWriteConfirm.javaHost());
         } catch (heldError) {
           // A user who asked to confirm never gets an unconfirmed write.
           var confirmOn = true;
           try {
             // a group change waits for a card whatever the user's choice (js/nocode_groups.js)
             confirmOn = (C8O.nocodeWriteConfirm.ALWAYS_CONFIRM && C8O.nocodeWriteConfirm.ALWAYS_CONFIRM[targetSequence] === true)
-              || C8O.nocodeWriteConfirm.isOn(context.server, mcpAuthentication.user);
+              || (!(nocodeExternal && !managedConversationId) && C8O.nocodeWriteConfirm.isOn(context.server, mcpAuthentication.user));
           } catch (_unknownChoice) {}
           if (confirmOn && C8O.nocodeWriteConfirm.WRITE_TOOLS && C8O.nocodeWriteConfirm.WRITE_TOOLS[targetSequence]) {
             heldAnswer = { status: "refused", saved: false, reason: "confirm_unavailable", message: "The confirmation of this change could not be asked: nothing was saved. Tell the user in one sentence." };

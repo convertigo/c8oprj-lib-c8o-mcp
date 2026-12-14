@@ -494,7 +494,9 @@ session as the user of the token (`C8O.workflowTools.internal.run` with `options
   `owner` is never written by Tigo (kept for the same table, set by the engine otherwise), and the answer asks Tigo to
   tell the user the accepted risk (whoever edits the table gives roles).
 - Answers name the No Code tools, and a refused role sends the user to their administrator. The writes are held by
-  "Confirmer avant de modifier" (`js/nocode_write_confirm.js`). The No Code skill drawer is
+  "Confirmer avant de modifier" (`js/nocode_write_confirm.js`) when Tigo writes: the switch holds the writes of Tigo only
+  (its C8Oforms token has client "tigo", or the call names a Tigo conversation); another MCP client writes without a card
+  (owner's decision, tester feedback 2026-12-14-2 M3). A group created or filled always waits for a card of Tigo. The No Code skill drawer is
   `resources/convertigo-nocode/approval-workflows.md`.
 - Covered by `tests/scripts/validate_nocode_workflow_tools.cjs` (the engine of `tests/helpers/workflow_engine_server.cjs`
   with a bridge that answers as its sequences).
