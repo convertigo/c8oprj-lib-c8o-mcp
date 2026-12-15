@@ -684,6 +684,8 @@ test('edited bindings are strictly validated; broken readback is not marked read
   const h = creationHarness();
   const start = h.client.create(example(), h.auth);
   const field = connectedWithoutIdentities().pages[1].fields[0];
+  // a name of its own: C8Oforms 2.4 (contract v132) refuses a name the form already gives a component (duplicate_component_name)
+  field.name = 'broken_grid';
   const variable = field.sources['lib_BaseRow.formssource_GetTableData'].vars.forms_config;
   variable.str = '{}';
   const invalid = h.client.edit(start.form._id,[{action:'add_field',pageName:'Requests',fieldObject:field}],h.auth);
