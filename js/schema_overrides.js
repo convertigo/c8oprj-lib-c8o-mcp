@@ -1051,7 +1051,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
             { type: "string" },
             { type: "object", properties: { base64: { type: "string" }, contentType: { type: "string" } }, required: ["base64"], additionalProperties: false }
           ],
-          description: "Icon: a PNG or JPEG image in base64, a data URL (data:image/png;base64,...), or { base64, contentType }. Checked to be such an image: 2 MB and 48 to 4096 pixels a side at most; 512 x 512 is best (a smaller or not square one answers a warning)."
+          description: "Icon: a PNG or JPEG image in base64, a data URL (data:image/png;base64,...), or { base64, contentType }. Checked to be such an image: 2 MB and 48 to 4096 pixels a side at most; 512 x 512 is best (a smaller or not square one answers a warning). A PNG with a palette (indexed colors) is taken and sent in true colors (warning icon_converted)."
         },
         iconColor: color("In place of icon: an icon of one color #RRGGBB, as No Code Studio draws one."),
         pwaId: { type: "string", description: "pwaId of an update that answered status running: given with id, the call waits for that same update and answers its result; with a pwaId the tool never updates again." },

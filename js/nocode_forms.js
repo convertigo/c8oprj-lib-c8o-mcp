@@ -1806,7 +1806,9 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       saved: true,
       validation: validation,
       authentication: authentication,
-      response: unwrapApiResult(response)
+      response: unwrapApiResult(response),
+      // 2026-12-15-2 B2: the image of the thumbnail goes as an attachment, never in the form: the answer says it changed
+      thumbnailSent: thumbnailImage.media ? { contentType: thumbnailImage.media.contentType } : undefined
     };
   }
 
@@ -3800,6 +3802,18 @@ C8O.nocodeForms = C8O.nocodeForms || {};
     if (saved.saved === true && saved.form && before) {
       try { saved.changed = changeSummary(before, saved.form); } catch (_noSummary) {}
     }
+    thumbnailChanged(saved);
+    return saved;
+  }
+  // 2026-12-15-2 B2: a set_media that replaced the image of the thumbnail (480 x 480 by 128 x 128) was answered « The saved form
+  // is the same as before this write », changed.nothing: the image is an attachment of the form (thumbnailImage, sent to
+  // APIV2_updateFormulaireDocument as a file), the form it compares is the same. changed.form says thumbnail.image.
+  function thumbnailChanged(saved) {
+    if (!saved || saved.saved !== true || !saved.thumbnailSent) { return saved; }
+    var changed = saved.changed && typeof saved.changed === "object" ? saved.changed : {};
+    delete changed.nothing;
+    changed.form = ensureArray(changed.form).filter(function (key) { return key !== "thumbnail.image"; }).concat(["thumbnail.image"]);
+    saved.changed = changed;
     return saved;
   }
 
@@ -4280,6 +4294,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       out.authentication = auth;
     }
     delete out.allTypesPath;
+    delete out.thumbnailSent;
     return out;
   }
   ["create", "update", "edit"].forEach(function (name) {

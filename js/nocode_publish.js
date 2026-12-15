@@ -292,14 +292,10 @@ C8O.nocodePublish = C8O.nocodePublish || {};
     if (!type) {
       return { error: "The icon is not a PNG nor a JPEG image (its first bytes say so" + (declared.length ? ", whatever its type " + declared + " says" : "") + "): give a PNG or a JPEG image." };
     }
-    var image = null;
-    try {
-      image = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(bytes));
-    } catch (_unreadable) {
-      image = null;
-    }
+    var read = readIconImage(bytes);
+    var image = read.image;
     if (image == null) {
-      return { error: "The icon could not be read as an image: give a valid PNG or JPEG image." };
+      return { error: "The icon could not be read as an image" + (read.reason ? " (" + read.reason + ")" : "") + ": give a valid PNG or JPEG image (a PNG with a palette, in true colors or in grays, with or without transparency, is read)." };
     }
     var width = image.getWidth();
     var height = image.getHeight();
@@ -313,8 +309,84 @@ C8O.nocodePublish = C8O.nocodePublish || {};
     if (width < 512 || height < 512) {
       warnings.push({ code: "icon_small", message: "The icon is " + width + " x " + height + " pixels: it is enlarged for the 512 pixels of an installed application and may look blurred." });
     }
-    return { bytes: bytes, contentType: type, extension: type === "image/png" ? ".png" : ".jpg", width: width, height: height, warnings: warnings };
+    // 2026-12-15-2 B1: a PNG with a palette (indexed colors), or one read only without its metadata, is sent as a PNG in true colors
+    // with its transparency (RGBA), the image the icons of the installed application are made from
+    var model = null;
+    try { model = image.getColorModel(); } catch (_noColorModel) { model = null; }
+    var converted = type === "image/png" && (read.lenient === true || (model != null && model instanceof java.awt.image.IndexColorModel)) ? iconAsRgba(image) : null;
+    if (converted) {
+      warnings.push({ code: "icon_converted", message: "The icon is a PNG " + (read.lenient === true ? "whose extra data could not be read" : "with a palette (indexed colors)") +
+        ": it was sent as a PNG in true colors with its transparency (RGBA), the same picture." });
+      bytes = converted;
+    }
+    return { bytes: bytes, contentType: type, extension: type === "image/png" ? ".png" : ".jpg", width: width, height: height, warnings: warnings, converted: !!converted };
   }
+
+  // 2026-12-15-2 B1: an icon PNG with a palette was refused, « could not be read as an image », while the same image was taken as
+  // the thumbnail. ImageIO reads the ancillary chunks of a PNG (a color profile, texts, a background, a histogram of the palette,
+  // significant bits, a date, a resolution) before the picture, and refuses the whole image when one of them is malformed, whatever
+  // its picture. The image is read as ImageIO reads it; failing that, a PNG is read again with its critical chunks only (IHDR,
+  // PLTE, IDAT, IEND) and its transparency (tRNS), then without it. The reason of a refusal is given back (its cause when ImageIO
+  // gives one). {image, lenient (read without some of its chunks)} or {reason}.
+  function readIconImage(bytes) {
+    var reason = "";
+    var describe = function (error) {
+      var thrown = error && error.javaException ? error.javaException : null;
+      var cause = thrown && thrown.getCause() ? thrown.getCause().getMessage() : null;
+      return trimmed(cause || (thrown ? thrown.getMessage() : (error && error.message) || error)).substring(0, 160);
+    };
+    var read = function (data) {
+      try {
+        return javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(data));
+      } catch (unreadable) {
+        reason = reason || describe(unreadable);
+        return null;
+      }
+    };
+    var image = read(bytes);
+    if (image != null) { return { image: image }; }
+    var kept = [pngCriticalChunks(bytes, true), pngCriticalChunks(bytes, false)];
+    for (var k = 0; k < kept.length; k++) {
+      var lenient = kept[k] ? read(kept[k]) : null;
+      if (lenient != null) { return { image: lenient, lenient: true }; }
+    }
+    return { reason: reason };
+  }
+
+  // The PNG with its critical chunks only (an uppercase first letter of the type), and tRNS when asked; null when it is no PNG
+  // or a chunk runs past its end.
+  function pngCriticalChunks(bytes, withTransparency) {
+    var b = function (i) { return bytes[i] & 0xff; };
+    if (bytes.length < 8 || b(0) !== 0x89 || b(1) !== 0x50 || b(2) !== 0x4e || b(3) !== 0x47) { return null; }
+    var out = new java.io.ByteArrayOutputStream();
+    out.write(bytes, 0, 8);
+    var pos = 8;
+    while (pos + 12 <= bytes.length) {
+      var length = ((b(pos) << 24) >>> 0) + (b(pos + 1) << 16) + (b(pos + 2) << 8) + b(pos + 3);
+      if (pos + 12 + length > bytes.length) { return null; }
+      var type = String.fromCharCode(b(pos + 4), b(pos + 5), b(pos + 6), b(pos + 7));
+      if (/^[A-Z]/.test(type) || (withTransparency && type === "tRNS")) { out.write(bytes, pos, 12 + length); }
+      pos += 12 + length;
+      if (type === "IEND") { return out.toByteArray(); }
+    }
+    return null;
+  }
+
+  // The image as a PNG in true colors with its transparency (TYPE_INT_ARGB), or null when it cannot be written.
+  function iconAsRgba(image) {
+    try {
+      var rgba = new java.awt.image.BufferedImage(image.getWidth(), image.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+      var graphics = rgba.createGraphics();
+      graphics.drawImage(image, 0, 0, null);
+      graphics.dispose();
+      var out = new java.io.ByteArrayOutputStream();
+      if (!javax.imageio.ImageIO.write(rgba, "png", out)) { return null; }
+      return out.toByteArray();
+    } catch (_notWritten) {
+      return null;
+    }
+  }
+  C8O.nocodePublish.pwaIconOf = pwaIconOf;
 
   // The file name is one C8Oforms accepts as an MCP upload (js/upload_path.js): c8o-nocode-thumbnail-<n>.png or .jpg.
   function writeIconFile(icon) {

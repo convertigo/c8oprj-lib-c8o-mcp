@@ -59,28 +59,48 @@ function sandbox(transport, files) {
   } });
   class BufferedImage {
     constructor(width, height) { this.width = width; this.height = height; }
+    getWidth() { return this.width; }
+    getHeight() { return this.height; }
     createGraphics() {
       const image = this;
-      return { setColor(color) { image.color = color.rgb; }, fillRect() {}, dispose() {} };
+      return { setColor(color) { image.color = color.rgb; }, fillRect() {}, drawImage(from) { image.drawn = from; }, dispose() {} };
     }
   }
   BufferedImage.TYPE_INT_RGB = 1;
+  BufferedImage.TYPE_INT_ARGB = 2;
+  class IndexColorModel {}
+  class ByteArrayOutputStream {
+    constructor() { this.parts = []; }
+    write(bytes, offset, length) { this.parts.push(Buffer.from(bytes).subarray(offset, offset + length)); }
+    toByteArray() { return Buffer.concat(this.parts); }
+  }
   const context = {
     Packages: packages,
     java: {
       util: { UUID: { randomUUID: () => require('node:crypto').randomUUID() }, Base64: { getDecoder: () => ({ decode: text => Buffer.from(String(text), 'base64') }) } },
       lang: { System: { currentTimeMillis: () => 1800000000000 }, String, reflect: { Array: { newInstance: () => [] } } },
-      io: { File, ByteArrayInputStream: class { constructor(bytes) { this.bytes = bytes; } } },
+      io: { File, ByteArrayInputStream: class { constructor(bytes) { this.bytes = bytes; } }, ByteArrayOutputStream },
       nio: { file: { Files: { write(file, bytes) { (files.written = files.written || []).push({ path: String(file), bytes: Buffer.from(bytes) }); } } } },
-      awt: { image: { BufferedImage }, Color: class { constructor(rgb) { this.rgb = rgb; } } }
+      awt: { image: { BufferedImage, IndexColorModel }, Color: class { constructor(rgb) { this.rgb = rgb; } } }
     },
     javax: { imageio: { ImageIO: {
-      write(image, format, file) { files.created.push({ path: file.path, format, color: image.color, size: image.width }); return true; },
-      // a PNG read from its IHDR chunk, as ImageIO decodes it; anything else (a JPEG of these tests, a cut PNG) is null
+      write(image, format, file) {
+        // the icon converted to true colors (2026-12-15-2 B1): its bytes in memory
+        if (file instanceof ByteArrayOutputStream) { file.write(Buffer.from('RGBA-PNG ' + image.width + 'x' + image.height), 0, 9 + String(image.width).length + 1 + String(image.height).length); return true; }
+        files.created.push({ path: file.path, format, color: image.color, size: image.width });
+        return true;
+      },
+      // a PNG read from its IHDR chunk, as ImageIO decodes it; anything else (a JPEG of these tests, a cut PNG) is null. A tEXt
+      // chunk stands for a malformed ancillary chunk: ImageIO refuses the whole image (Error reading PNG metadata); color type
+      // 3 is a palette (an IndexColorModel)
       read(stream) {
-        const bytes = stream.bytes;
+        const bytes = Buffer.from(stream.bytes);
         if (bytes.length < 33 || bytes.toString('latin1', 12, 16) !== 'IHDR') return null;
-        return { getWidth: () => bytes.readUInt32BE(16), getHeight: () => bytes.readUInt32BE(20) };
+        if (bytes.includes(Buffer.from('tEXt', 'latin1'))) {
+          const cause = { getMessage: () => 'tEXt chunk length is not proper' };
+          throw Object.assign(new Error('Error reading PNG metadata'), { javaException: { getMessage: () => 'Error reading PNG metadata', getCause: () => cause } });
+        }
+        return { getWidth: () => bytes.readUInt32BE(16), getHeight: () => bytes.readUInt32BE(20), getColorModel: () => bytes[25] === 3 ? new IndexColorModel() : {} };
       }
     } } },
     context: { httpServletRequest: { getHeader: () => null, getContextPath: () => '/convertigo' } }
@@ -531,6 +551,51 @@ test('pwa-update checks that the icon is a PNG or JPEG image of a fitting size, 
     assert.equal(refused.updated, false);
   }
   assert.equal(h.state.publishes.length, calls, 'nothing reached C8Oforms');
+});
+
+// Tester feedback 2026-12-15-2 B1: a valid PNG with a palette was refused as the icon (« could not be read as an image ») while
+// the same image was taken as the thumbnail. A PNG with a palette is sent in true colors; a PNG whose ancillary chunk ImageIO
+// refuses is read again with its critical chunks; a refusal says why.
+function pngChunks(width, height, colorType, extra = []) {
+  const zlib = require('node:zlib');
+  const chunk = (type, data) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(data.length, 0);
+    head.write(type, 4, 'latin1');
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(zlib.crc32(Buffer.concat([Buffer.from(type, 'latin1'), data])) >>> 0, 0);
+    return Buffer.concat([head, data, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4); ihdr[8] = 8; ihdr[9] = colorType;
+  const parts = [chunk('IHDR', ihdr)];
+  if (colorType === 3) { parts.push(chunk('PLTE', Buffer.from([255, 0, 0, 0, 255, 0, 0, 0, 255]))); }
+  extra.forEach(([type, data]) => parts.push(chunk(type, Buffer.from(data, 'latin1'))));
+  parts.push(chunk('IDAT', zlib.deflateSync(Buffer.alloc(height * (width + 1)))), chunk('IEND', Buffer.alloc(0)));
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])].concat(parts));
+}
+
+test('pwa-update takes a PNG with a palette, and a PNG whose extra chunk ImageIO refuses, as the icon', () => {
+  const h = harness({ docs: installed('authenticated') });
+  const palette = h.pwaUpdate({ icon: pngChunks(480, 480, 3).toString('base64') });
+  assert.equal(palette.status, 'ok', JSON.stringify(palette));
+  assert.equal(palette.application.icon, 'image/png, 480 x 480');
+  assert.deepEqual(clone(palette.warnings).map(w => w.code), ['icon_small', 'icon_converted']);
+  assert.match(palette.warnings[1].message, /^The icon is a PNG with a palette \(indexed colors\): it was sent as a PNG in true colors with its transparency \(RGBA\), the same picture\.$/);
+  assert.equal(h.files.written.at(-1).bytes.toString('latin1'), 'RGBA-PNG 480x480', 'the image in true colors is sent');
+  // a PNG in true colors is sent as given
+  const rgb = pngChunks(512, 512, 2);
+  assert.equal(h.pwaUpdate({ icon: rgb.toString('base64') }).warnings, undefined);
+  assert.ok(h.files.written.at(-1).bytes.equals(rgb));
+  // a malformed ancillary chunk: read again without it
+  const extra = h.pwaUpdate({ icon: pngChunks(512, 512, 3, [['tEXt', 'nonull']]).toString('base64') });
+  assert.equal(extra.status, 'ok', JSON.stringify(extra));
+  assert.match(clone(extra.warnings).find(w => w.code === 'icon_converted').message, /^The icon is a PNG whose extra data could not be read/);
+  // a PNG cut before its end: refused with the reason ImageIO gives
+  const cut = pngChunks(512, 512, 3, [['tEXt', 'nonull']]);
+  const refused = h.pwaUpdate({ icon: cut.subarray(0, cut.length - 30).toString('base64') });
+  assert.equal(refused.status, 'invalid');
+  assert.match(refused.error.message, /The icon could not be read as an image \(tEXt chunk length is not proper\): give a valid PNG or JPEG image \(a PNG with a palette, in true colors or in grays, with or without transparency, is read\)\./);
 });
 
 test('pwa-update needs a published form and the rights of the screen, and says what C8Oforms answered', () => {
