@@ -27,7 +27,7 @@ test('the recipes of flow values are a drawer the agent reads before writing a f
   assert.match(text, /An `if_else` `\{ expression \}` takes « then » only when it gives `true` \(or 1\): a text, an object or `"true"` takes « else »/);
   assert.match(text, /or in a formula of the `formulas` flow: that one, and every text showing it, is computed again each time the step answers/);
   assert.match(text, /tests its selected row, not its rows/);
-  assert.match(text, /Whether a list read rows: `api\.rows\('<list>'\)\.length == 0`/);
+  assert.match(text, /Whether a list read rows: `has_no_row` \/ `has_rows` if the contract has them, else `api\.rows\('<list>'\)\.length == 0`/);
   assert.match(text, /Put `\{ type: "refresh_grid", targetGrid: "<list>", waitRows: true \}` before the step that reads it/);
   // (a) an image whose address comes from an action
   assert.match(text, /A `\{\{ \}\}` inside an HTML tag \(`src`, `href`, `style`\) is not read/);

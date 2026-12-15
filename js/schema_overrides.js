@@ -2079,7 +2079,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         before: { type: "string", description: "add_field, move_field: put the field just before this component (name or id), in its container when it has one." },
         after: { type: "string", description: "add_field, move_field: put the field just after this component (name or id), in its container when it has one." },
         fromIndex: { type: "integer", minimum: 0, description: "Source index for move_page when no page identifier is supplied." },
-        toIndex: { type: "integer", minimum: 0, description: "Destination index for move_page." },
+        toIndex: { type: "integer", minimum: 0, description: "Destination index for move_page; for move_flow_element the same as index (where the contract lists it for move_flow_element)." },
         fromFlowId: { type: "string", description: "Source flow id for move_flow_element." },
         fromFlowName: { type: "string", description: "Source flow name for move_flow_element." },
         toFlowId: { type: "string", description: "Destination flow id for move_flow_element." },
