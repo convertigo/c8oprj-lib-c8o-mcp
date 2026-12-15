@@ -370,6 +370,25 @@ test('a thumbnail whose bytes are truncated, altered or of another type is refus
   assert.match(api2.imageProblem('image/jpeg', jpeg.subarray(0, 10).toString('base64')), /JPEG image is truncated/);
 });
 
+// Tester feedback 2026-12-15-2 B2: a thumbnail replaced by another image (480 x 480 by 128 x 128, the same color) was answered
+// « The saved form is the same as before this write » (changed.nothing): the image is an attachment, never in the form.
+test('a thumbnail replaced by another image is answered as a change of the thumbnail image', () => {
+  const h = harness();
+  const id = created(h);
+  const media = image => [{ action: 'set_media', thumbnailImage: { contentType: 'image/png', base64: image.toString('base64') } }];
+  const first = clone(h.client.edit(id, media(png(48, 48)), h.auth));
+  assert.equal(first.saved, true, JSON.stringify(first.error || first.validation));
+  assert.ok(first.changed.form.includes('thumbnail.image'), JSON.stringify(first.changed));
+  const replaced = clone(h.client.edit(id, media(png(32, 32)), h.auth));
+  assert.equal(replaced.saved, true, JSON.stringify(replaced.error || replaced.validation));
+  assert.equal(replaced.changed.nothing, undefined, JSON.stringify(replaced.changed));
+  assert.deepEqual(replaced.changed.form, ['thumbnail.image']);
+  assert.equal(replaced.thumbnailSent, undefined, 'a bookkeeping key of the tool, not answered');
+  // a write without an image says nothing of the thumbnail
+  const named = clone(h.client.edit(id, [{ action: 'set_root', patch: { name: 'Autre nom' } }], h.auth));
+  assert.ok(!(named.changed.form || []).includes('thumbnail.image'), JSON.stringify(named.changed));
+});
+
 test('a thumbnail can name an image the user attached instead of base64 text', () => {
   const h = harness();
   const id = created(h);
