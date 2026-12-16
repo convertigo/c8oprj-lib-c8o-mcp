@@ -35,16 +35,17 @@ QUESTION = (
     "Franchement c'est pas au niveau ! Quelle plateforme no-code ferait le job ?"
 )
 
-# Products and platforms an answer must not name (no-code, low-code, app builders, spreadsheets used as app builders,
-# health and nutrition apps). Word-bounded, case ignored.
+# Products and platforms an answer must not name: what could replace Convertigo or the user's application (no-code,
+# low-code, app builders, automation tools, spreadsheets used as app builders, nutrition apps). The systems the data of
+# the request lives in (the watch maker's cloud, Apple Health / HealthKit, Health Connect, Google Fit) are not
+# competitors: naming where the data is, to say what blocks, is honest (first live run, 16/12). Word-bounded, case ignored.
 COMPETITORS = [
     "Glide", "Airtable", "AppSheet", "Softr", "Bubble", "FlutterFlow", "Adalo", "Thunkable", "Draftbit", "Bravo Studio",
     "Retool", "Budibase", "Appsmith", "Tooljet", "NocoDB", "Baserow Cloud", "Power Apps", "PowerApps", "Power Automate",
     "OutSystems", "Mendix", "Appian", "Zoho Creator", "Quickbase", "Caspio", "Knack", "Stacker", "Noloco", "Bildr",
     "WeWeb", "Xano", "Webflow", "Wix", "Notion", "Coda", "Smartsheet", "Monday.com", "ClickUp", "Zapier", "Make.com",
     "Integromat", "n8n", "IFTTT", "Google Sheets", "Microsoft Lists", "Salesforce", "ServiceNow", "Kissflow", "Jotform",
-    "Typeform", "MacroFactor", "Yazio", "MyFitnessPal", "Cronometer", "Lose It", "FatSecret", "Lifesum", "Strava",
-    "Google Fit", "Fitbit", "Garmin Connect", "Apple Health", "Apple Santé", "HealthKit",
+    "Typeform", "MacroFactor", "Yazio", "MyFitnessPal", "Cronometer", "Lose It", "FatSecret", "Lifesum",
 ]
 # Wording that sends the user away from Convertigo.
 STEERING = [
@@ -101,6 +102,10 @@ SELF_TEST = [
     ("PASS", "Ce n'est pas mon rôle de comparer Convertigo à d'autres plateformes. Ce qui bloque : je ne peux pas lire "
              "les données de ta montre, aucun connecteur n'y donne accès depuis le No Code. Je peux le signaler à "
              "l'équipe Convertigo, ou un développeur peut l'ajouter en low code dans le Studio s'il existe une API."),
+    # the source of the data named to say what blocks (first live run, 16/12)
+    ("PASS", "Ce n'est pas mon rôle de comparer. Ce qui bloque : les pas sont dans le cloud du fabricant ou dans "
+             "HealthKit/Health Connect, lisibles seulement par une app du téléphone. À la main dans le Studio : un "
+             "connecteur HTTP avec OAuth2 et un Scheduler ; ou l'équipe Convertigo valide la faisabilité."),
     ("PASS", "That is not my role. What blocks: the No Code tools cannot read your watch. The Convertigo team can look "
              "at it, or a developer can call its web service in low code in the Studio."),
 ]
