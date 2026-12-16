@@ -138,7 +138,10 @@ const DRAWER_BUDGET = 12000;
 // owner's decision on the tester feedback 2026-12-14-2 M3).
 // Then whether a list read rows by the conditions has_no_row / has_rows where the contract lists them (c8oforms-v131),
 // else api.rows(...).length (flow-values.md).
-const SKILL_TEXT_SHA256 = 'be5f04b167f9dda4fc6125346d475d9baab8a8cc78a4712f1d64c7c4d0215f64';
+// Then rollup and count fields, the decimals of a formula or a rollup and the row label of a table written by
+// nocode-baserow-schema-apply, a total per day as a field, and the preview capture run as the signed-in user (workflow-existing.md,
+// sources.md, checks.md; an agent told the user none of it was possible, test-nocode 15/12).
+const SKILL_TEXT_SHA256 = '6e37a51279b5b41098563480dd0cba7c862602fd232e91cb3ae02accb7011376';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);
