@@ -1124,6 +1124,51 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
     return map;
   }
 
+  // Rollup fields (an aggregate of a field of the linked rows: the total of the amounts of the lines of an order) and
+  // count fields (how many rows a link holds) are written like a lookup: through, the link field of the table, and for a
+  // rollup targetField, the field of the linked table, with rollupFunction (sum by default), the names
+  // nocode-baserow-schema-get reads them with (lib_BaseRow baserow_schema.js). They were left out of the apply, and an
+  // agent told the user that the No Code tools could not total the linked rows (test-nocode 15/12).
+  var ROLLUP_FUNCTIONS = ["sum", "min", "max", "avg", "count", "countall", "any", "every", "join", "stddev_pop",
+    "stddev_sample", "variance_pop", "variance_sample", "median", "mode"];
+  var ROLLUP_FUNCTION_ALIASES = { average: "avg", mean: "avg", total: "sum", minimum: "min", maximum: "max" };
+  // the computed fields whose number result takes decimal places (Baserow number_decimal_places of the field)
+  var COMPUTED_DECIMAL_TYPES = ["formula", "rollup"];
+  // the types Baserow holds as the primary field of a table (lib_BaseRow baserow_schema.js PRIMARY_TYPES)
+  var PRIMARY_TYPES = ["text", "long_text", "number", "boolean", "date", "email", "phone_number", "url", "rating",
+    "duration", "uuid", "autonumber", "created_on", "last_modified", "formula", "single_select"];
+
+  function rollupFunctionOf(field, type, path) {
+    var given = trimmed(field.rollupFunction || field.rollup_function || field["function"] || field.aggregate).toLowerCase();
+    if (!given.length) {
+      return null;
+    }
+    if (type !== "rollup") {
+      throw new Error(path + ": rollupFunction is for a rollup field, not a " + type + " field");
+    }
+    var name = ROLLUP_FUNCTION_ALIASES[given] || given;
+    if (ROLLUP_FUNCTIONS.indexOf(name) < 0) {
+      throw new Error(path + ": unknown rollupFunction " + given + " (one of " + ROLLUP_FUNCTIONS.join(", ") + ")");
+    }
+    return name;
+  }
+
+  // decimals of a formula or a rollup field: the decimal places of its number result (none when not given)
+  function computedDecimalsOf(field, type, path) {
+    if (COMPUTED_DECIMAL_TYPES.indexOf(type) < 0) {
+      return null;
+    }
+    var given = field.decimals != null ? field.decimals : field.decimalPlaces;
+    if (given == null || !trimmed(given).length) {
+      return null;
+    }
+    var decimals = Number(given);
+    if (!(decimals >= 0 && decimals <= NUMBER_MAX_DECIMALS && Math.floor(decimals) === decimals)) {
+      throw new Error(path + ".decimals must be a whole number from 0 to " + NUMBER_MAX_DECIMALS);
+    }
+    return decimals;
+  }
+
   // Baserow number fields refuse a value below 0 unless number_negative is set, and more decimals than
   // number_decimal_places (0 by default): a field created with neither refused a west longitude (17/11). A number field
   // accepts negative values unless the schema says otherwise (negative:false, unsigned:true or min >= 0); decimals sets
@@ -1257,6 +1302,8 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
           createRelatedField: field.createRelatedField,
           relatedFieldName: trimmed(field.relatedFieldName || field.linkRowRelatedFieldName),
           formula: trimmed(field.formula),
+          rollupFunction: rollupFunctionOf(field, type, fieldPath),
+          computedDecimals: computedDecimalsOf(field, type, fieldPath),
           remove: field.delete === true || field.remove === true || trimmed(field.delete).toLowerCase() === "true" || trimmed(field.remove).toLowerCase() === "true",
           confirmDelete: field.confirmDelete === true || trimmed(field.confirmDelete).toLowerCase() === "true",
           rename: trimmed(field.rename || field.newName),
@@ -1554,18 +1601,39 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
         body.link_row_multiple_relationships = booleanValue(field.multiple);
       }
     }
-    if (field.type === "lookup") {
+    if (field.type === "rollup") {
+      body.rollup_function = field.rollupFunction || "sum";
+    }
+    if (field.computedDecimals != null) {
+      body.number_decimal_places = field.computedDecimals;
+    }
+    if (field.type === "lookup" || field.type === "rollup" || field.type === "count") {
+      var kind = field.type.charAt(0).toUpperCase() + field.type.substring(1);
+      if (!field.through.length) {
+        throw new Error(kind + " field " + field.name + " needs through, the link_row field of its table that leads to the rows it reads.");
+      }
+      if (field.type !== "count" && !field.targetField.length) {
+        throw new Error(kind + " field " + field.name + " needs targetField, the field of the linked table it reads.");
+      }
       var currentFields = fieldsByTableName[trimmed(field.raw.tableName || "").toLowerCase()] || [];
       var throughField = findByIdOrName(currentFields, field.raw.throughFieldId, field.through);
+      if (throughField && trimmed(throughField.type) && normalizeFieldType(throughField.type) !== "link_row") {
+        throw new Error(kind + " field " + field.name + ": through " + field.through + " is a " + throughField.type + " field, not a link_row field of its table.");
+      }
       if (!throughField) {
         if (!allowUnresolved) {
-          throw new Error("Lookup field " + field.name + " needs an existing link field " + field.through + ".");
+          throw new Error(kind + " field " + field.name + " needs an existing link field " + field.through + ".");
         }
         body.through_field_name = field.through;
-        body.target_field_name = field.targetField;
+        if (field.type !== "count") {
+          body.target_field_name = field.targetField;
+        }
         return body;
       }
       body.through_field_id = numberOrNull(throughField.id);
+      if (field.type === "count") {
+        return body;
+      }
       var linkedTableId = numberOrNull(throughField.link_row_table_id || throughField.linkRowTableId);
       var targetFields = [];
       var tableNames = Object.keys(tableByName);
@@ -1582,7 +1650,7 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
       var targetField = findByIdOrName(targetFields, field.raw.targetFieldId, field.targetField);
       if (!targetField) {
         if (!allowUnresolved) {
-          throw new Error("Lookup field " + field.name + " needs target field " + field.targetField + " in the linked table.");
+          throw new Error(kind + " field " + field.name + " needs target field " + field.targetField + " in the linked table.");
         }
         body.target_field_name = field.targetField;
         return body;
@@ -1639,6 +1707,20 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
         body.formula = field.formula;
         what.push("formula saved again to compute it again (in error: " + trimmed(existing.error) + ")");
       }
+    }
+    var existingType = normalizeFieldType(existing.type);
+    if (field.computedDecimals == null && field.raw && field.raw.decimals != null && field.type !== existingType && COMPUTED_DECIMAL_TYPES.indexOf(existingType) >= 0) {
+      plan.warnings.push({ code: "decimals_need_type", table: tableSpec.name, field: field.name,
+        message: "decimals of " + tableSpec.name + "." + field.name + " was not applied: give its type (" + existingType + ") with it." });
+    }
+    // the decimal places of an existing formula or rollup (its values are computed again: nothing is lost)
+    if (field.computedDecimals != null && existingType === field.type && numberOrNull(existing.number_decimal_places) !== field.computedDecimals) {
+      body.number_decimal_places = field.computedDecimals;
+      what.push("decimals " + field.computedDecimals);
+    }
+    if (field.type === "rollup" && existingType === "rollup" && field.rollupFunction && trimmed(existing.rollup_function).toLowerCase() !== field.rollupFunction) {
+      body.rollup_function = field.rollupFunction;
+      what.push("rollupFunction " + field.rollupFunction);
     }
     if (field.description.length && trimmed(existing.description) !== field.description) {
       body.description = field.description;
@@ -2058,6 +2140,76 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
     }
   }
 
+  function tableCreatedInCall(plan, table) {
+    var id = numberOrNull(table && table.id);
+    return id != null && plan.created.tables.some(function (item) { return numberOrNull(item.id) === id; });
+  }
+
+  // The primary field of a table this call created is a text field named as the schema asks (ensureTable): when the
+  // schema gives it another type Baserow holds as primary (a date, a number, a formula naming each row), it takes that
+  // type while the table is still empty. The primary field of a table that existed keeps its type (field_type_mismatch).
+  function convertNewPrimaryField(plan, tableSpec, existing, field, apply, bearer, tableByName, fieldsByTableName, outside) {
+    var body = buildFieldBody(field, tableByName, fieldsByTableName, !apply, outside);
+    body.name = existing.name;
+    pushAction(plan, "update_field", "Give the primary field of the new table its type.", { table: tableSpec.name, field: field.name, fieldId: existing.id, fieldType: field.type, patch: cloneShallow(body) });
+    if (!apply) {
+      return;
+    }
+    var saved;
+    try {
+      saved = patchField(existing.id, body, bearer);
+    } catch (patchError) {
+      throw new Error(formatLibWriteError("Change the primary field " + tableSpec.name + "." + field.name + " to " + field.type, patchError));
+    }
+    Object.keys(body).forEach(function (key) { existing[key] = body[key]; });
+    if (saved && trimmed(saved.error).length) {
+      plan.warnings.push({ code: "field_in_error", table: tableSpec.name, field: field.name, error: trimmed(saved.error),
+        message: "Field " + tableSpec.name + "." + field.name + " was created and Baserow shows it in error: " + trimmed(saved.error) + ". Correct its formula, or the field it reads, then apply again." });
+    }
+  }
+
+  // The row label of an existing table (what a link, a choice and Baserow show for a row): its primary field. A
+  // primaryField naming another field the table already has makes that field the primary one (Baserow
+  // change-primary-field; the values of both fields are kept). A primaryField naming no field of the table is refused
+  // before anything is written (primary_field_conflict).
+  function ensurePrimaryField(plan, tableSpec, table, fields, apply, bearer) {
+    var wanted = trimmed(tableSpec.primaryField);
+    if (!wanted.length || !table || numberOrNull(table.id) == null || tableCreatedInCall(plan, table)) {
+      return;
+    }
+    var current = ensureArray(fields).filter(function (item) { return item && (item.primary === true || item.primary === "true"); })[0];
+    var target = ensureArray(fields).filter(function (item) { return item && trimmed(item.name).toLowerCase() === wanted.toLowerCase(); })[0];
+    if (!current || !target || target === current || numberOrNull(target.id) === numberOrNull(current.id)) {
+      return;
+    }
+    // Baserow 1.34 takes any type but a link as the primary field (ERROR_INCOMPATIBLE_PRIMARY_FIELD_TYPE)
+    if (normalizeFieldType(target.type) === "link_row") {
+      plan.warnings.push({ code: "primary_field_type", table: tableSpec.name, field: target.name, type: target.type,
+        message: "Baserow does not hold a link field as the primary field of a table: " + tableSpec.name + " keeps " + current.name +
+          ". Name the rows with a lookup or a formula field reading the link instead, then make it primaryField." });
+      return;
+    }
+    pushAction(plan, "change_primary_field", "Make this field the primary field (the row label) of the table.", { table: tableSpec.name, tableId: table.id, field: target.name, fieldId: target.id, previous: current.name });
+    if (!apply) {
+      return;
+    }
+    try {
+      callBaserowJson("_api_database_fields_table__table_id__change_primary_field__POST", {
+        table_id: baserowId(table.id),
+        new_primary_field_id: String(numberOrNull(target.id)),
+        __header_Authorization: trimmed(bearer).length ? bearer : getBaserowBearer()
+      });
+    } catch (primaryError) {
+      if (/INCOMPATIBLE_PRIMARY_FIELD_TYPE/.test(String(primaryError && primaryError.message ? primaryError.message : primaryError))) {
+        throw new Error("Make " + tableSpec.name + "." + target.name + " the primary field: this Baserow does not hold a " + target.type +
+          " field as the primary field (ERROR_INCOMPATIBLE_PRIMARY_FIELD_TYPE). Name the rows with a formula field instead, then make it primaryField.");
+      }
+      throw new Error(formatLibWriteError("Make " + tableSpec.name + "." + target.name + " the primary field", primaryError));
+    }
+    current.primary = false;
+    target.primary = true;
+  }
+
   function ensureFields(plan, tableSpec, table, create, apply, fieldsByTableName, tableByName, editor, bearer, outside) {
     if ((!table || numberOrNull(table.id) == null) && apply) {
       pushAction(plan, "fields_skipped", "Fields skipped because table is not available.", { table: tableSpec.name });
@@ -2097,7 +2249,10 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
         }
         if (existing) {
           pushAction(plan, "field_exists", "Field already exists.", { table: tableSpec.name, field: field.name, fieldId: existing.id, type: existing.type });
-          if (existing.type && trimmed(field.raw.type).length && normalizeFieldType(existing.type) !== field.type) {
+          if ((existing.primary === true || existing.primary === "true") && trimmed(field.raw.type).length && normalizeFieldType(existing.type) !== field.type &&
+              PRIMARY_TYPES.indexOf(field.type) >= 0 && tableCreatedInCall(plan, table)) {
+            convertNewPrimaryField(plan, tableSpec, existing, field, apply, bearer, tableByName, fieldsByTableName, outside);
+          } else if (existing.type && trimmed(field.raw.type).length && normalizeFieldType(existing.type) !== field.type) {
             plan.warnings.push({
               code: "field_type_mismatch",
               table: tableSpec.name,
@@ -2947,6 +3102,9 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
       };
       for (var ef = 0; ef < schema.tables.length; ef++) {
         ensureFields(plan, schema.tables[ef], tableByName[schema.tables[ef].name.toLowerCase()], create, apply, fieldsByTableName, tableByName, authentication.user, bearer, outsideTables);
+      }
+      for (var pf = 0; pf < schema.tables.length; pf++) {
+        ensurePrimaryField(plan, schema.tables[pf], tableByName[schema.tables[pf].name.toLowerCase()], fieldsByTableName[schema.tables[pf].name.toLowerCase()], apply, bearer);
       }
       followRenames(plan, apply, bearer, outsideTables, outsideTables.follow);
       recalculateDependants(plan, apply, bearer, outsideTables, outsideTables.follow);

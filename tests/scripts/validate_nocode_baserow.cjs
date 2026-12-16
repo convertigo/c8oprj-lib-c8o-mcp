@@ -140,6 +140,16 @@ function fakeBaserow(options = {}) {
         const body = JSON.parse(params.data);
         return { document: { object: { id: state.nextId++, name: body.name } } };
       }
+      // as Baserow 1.34: any field but a link may become the primary field of its table
+      case '_api_database_fields_table__table_id__change_primary_field__POST': {
+        assert.equal(params.__header_Authorization, 'JWT user-token', 'the primary field is changed with the user\'s account');
+        const fields = state.fields[params.table_id];
+        const target = fields.find(f => f.id === Number(params.new_primary_field_id));
+        if (target.type === 'link_row') return { document: { object: { error: 'ERROR_INCOMPATIBLE_PRIMARY_FIELD_TYPE', detail: 'The field type link_row cannot be primary.' } } };
+        fields.forEach(f => { f.primary = f === target; });
+        state.primaryChanges = (state.primaryChanges || []).concat([target.id]);
+        return { document: { object: target } };
+      }
       default: throw new Error('unexpected call ' + name);
     }
   }
@@ -1161,4 +1171,105 @@ test('a workspace name that matches none is answered with the closest names: ask
   const fresh = plain(C8O.nocodeBaserow.schemaApply({ token: 't', mode: 'apply', create: { workspace: true }, view: 'compact',
     schema: { workspaceName: 'Zoologie', baseName: 'Animaux', tables: [{ name: 'Espèces', fields: [] }] } }));
   assert.equal(fresh.status, 'ok', JSON.stringify(fresh.error));
+});
+
+// test-nocode 15/12: the agent told the user the No Code tools could not total the linked rows of a day, nor set the
+// decimals of a formula or the row label of a table, though Baserow and the schema read (nocode-baserow-schema-get) have
+// them. Rollup and count fields are created like a lookup (through, targetField, rollupFunction).
+test('schema-apply creates rollup and count fields over a link, after the link, with the function and the decimals asked', () => {
+  const fake = fakeBaserow();
+  fake.state.tables.push({ id: 31, name: 'Companies', baseId: 20 });
+  fake.state.fields[31] = [{ id: 311, name: 'Name', type: 'text', primary: true, table_id: 31 }, { id: 312, name: 'Revenue', type: 'number', table_id: 31 }];
+  const run = (mode, fields) => plain(load(fake.transport).C8O.nocodeBaserow.schemaApply({ token: 't', mode, schema: { baseId: 20, tables: [{ name: 'Deals', fields }] } }));
+  const fields = [
+    { name: 'Average revenue', type: 'rollup', through: 'Accounts', targetField: 'Revenue', rollupFunction: 'average', decimals: 1 },
+    { name: 'Accounts count', type: 'count', through: 'Accounts' },
+    { name: 'Total revenue', type: 'rollup', through: 'Accounts', targetField: 'Revenue' },
+    { name: 'Accounts', type: 'link_row', targetTable: 'Companies' }
+  ];
+  const plan = run('plan', fields);
+  assert.equal(plan.status, 'ok', JSON.stringify(plan.error));
+  assert.deepEqual(plan.actions.filter(a => a.type === 'create_field').map(a => a.field), ['Accounts', 'Average revenue', 'Accounts count', 'Total revenue']);
+  const done = run('apply', fields);
+  assert.equal(done.status, 'ok', JSON.stringify(done.error));
+  const bodies = fake.state.calls.filter(c => c.name === 'TableCreateColumn').map(c => JSON.parse(c.params.data));
+  const link = fake.state.fields[30].find(f => f.name === 'Accounts');
+  assert.deepEqual(bodies.slice(1), [
+    { name: 'Average revenue', type: 'rollup', rollup_function: 'avg', number_decimal_places: 1, through_field_id: link.id, target_field_id: 312 },
+    { name: 'Accounts count', type: 'count', through_field_id: link.id },
+    { name: 'Total revenue', type: 'rollup', rollup_function: 'sum', through_field_id: link.id, target_field_id: 312 }
+  ]);
+  // what is missing is said before anything is written
+  for (const [field, pattern] of [
+    [{ name: 'X', type: 'rollup', through: 'Company', targetField: 'Revenue', rollupFunction: 'total of' }, /unknown rollupFunction total of \(one of sum, min, max, avg/],
+    [{ name: 'X', type: 'count', rollupFunction: 'sum', through: 'Company' }, /rollupFunction is for a rollup field, not a count field/],
+    [{ name: 'X', type: 'rollup', decimals: 11, through: 'Company', targetField: 'Revenue' }, /decimals must be a whole number from 0 to 10/]
+  ]) {
+    assert.match(run('apply', [field]).error.message, pattern);
+  }
+  assert.match(run('apply', [{ name: 'X', type: 'rollup', targetField: 'Revenue' }]).error.message, /Rollup field X needs through, the link_row field of its table/);
+  assert.match(run('apply', [{ name: 'X', type: 'rollup', through: 'Company' }]).error.message, /Rollup field X needs targetField, the field of the linked table/);
+  assert.match(run('apply', [{ name: 'X', type: 'count', through: 'Stage' }]).error.message, /through Stage is a single_select field, not a link_row field/);
+});
+
+test('schema-apply gives a formula its decimals, and changes those of an existing formula or rollup and the function of a rollup', () => {
+  const fake = fakeBaserow();
+  fake.state.fields[30].push({ id: 305, name: 'Margin', type: 'formula', formula: "field('Amount') / 3", formula_type: 'number', number_decimal_places: 0, table_id: 30 });
+  fake.state.fields[30].push({ id: 306, name: 'Total', type: 'rollup', through_field_id: 303, target_field_id: 312, rollup_function: 'sum', number_decimal_places: 0, table_id: 30 });
+  const run = (mode, fields) => plain(load(fake.transport).C8O.nocodeBaserow.schemaApply({ token: 't', mode, schema: { baseId: 20, tables: [{ name: 'Deals', fields }] } }));
+  const fields = [
+    { name: 'Ratio', type: 'formula', formula: "field('Margin') / 7", decimals: 2 },
+    { name: 'Margin', type: 'formula', decimals: 1 },
+    { name: 'Total', type: 'rollup', decimals: 2, rollupFunction: 'max' }
+  ];
+  const plan = run('plan', fields);
+  assert.equal(plan.status, 'ok', JSON.stringify(plan.error));
+  assert.deepEqual(plan.actions.filter(a => a.type === 'update_field').map(a => [a.field, a.message]), [
+    ['Margin', 'Change field: decimals 1.'], ['Total', 'Change field: decimals 2, rollupFunction max.']]);
+  const done = run('apply', fields);
+  assert.equal(done.status, 'ok', JSON.stringify(done.error));
+  assert.deepEqual(JSON.parse(fake.state.calls.find(c => c.name === 'TableCreateColumn').params.data), { name: 'Ratio', type: 'formula', number_decimal_places: 2, formula: "field('Margin') / 7" });
+  assert.deepEqual(fake.state.patches.map(p => p.body), [
+    { number_decimal_places: 1, type: 'formula', name: 'Margin', formula: "field('Amount') / 3" },
+    { number_decimal_places: 2, rollup_function: 'max', type: 'rollup', name: 'Total', through_field_id: 303, target_field_id: 312 }
+  ], 'a change of a computed field carries what defines it');
+  // the same decimals again change nothing; a rollup given without its function keeps it
+  fake.state.patches = [];
+  assert.equal(run('apply', [{ name: 'Margin', type: 'formula', decimals: 1 }, { name: 'Total', type: 'rollup', through: 'Company', targetField: 'Revenue' }]).status, 'ok');
+  assert.deepEqual(fake.state.patches, []);
+  // decimals without the type of the field: said, not silently dropped
+  assert.match(run('plan', [{ name: 'Margin', decimals: 3 }]).warnings.find(w => w.code === 'decimals_need_type').message, /give its type \(formula\) with it/);
+});
+
+test('schema-apply makes another existing field the row label of a table, never a link, and gives a new table a non-text primary field', () => {
+  const fake = fakeBaserow();
+  fake.state.fields[30].push({ id: 305, name: 'Label', type: 'formula', formula: "concat(field('Name'), ' - ', field('Stage'))", table_id: 30 });
+  const run = (mode, tables, extra = {}) => plain(load(fake.transport).C8O.nocodeBaserow.schemaApply({ token: 't', mode, schema: { baseId: 20, tables }, ...extra }));
+  const plan = run('plan', [{ name: 'Deals', primaryField: 'Label' }]);
+  assert.equal(plan.status, 'ok', JSON.stringify(plan.error));
+  assert.deepEqual(plan.actions.filter(a => a.type === 'change_primary_field').map(a => [a.field, a.previous]), [['Label', 'Name']]);
+  assert.equal(fake.state.primaryChanges, undefined, 'a plan changes nothing');
+  assert.equal(run('apply', [{ name: 'Deals', primaryField: 'Label' }]).status, 'ok');
+  assert.deepEqual(fake.state.primaryChanges, [305]);
+  assert.deepEqual(fake.state.fields[30].filter(f => f.primary).map(f => f.name), ['Label']);
+  // the field that is already the primary one: nothing to do
+  assert.equal(run('apply', [{ name: 'Deals', primaryField: 'Label' }]).status, 'ok');
+  assert.deepEqual(fake.state.primaryChanges, [305]);
+  // a link is never the primary field: said, nothing changed
+  const link = run('apply', [{ name: 'Deals', primaryField: 'Company' }]);
+  assert.equal(link.status, 'ok', JSON.stringify(link.error));
+  assert.match(link.warnings.find(w => w.code === 'primary_field_type').message, /does not hold a link field as the primary field/);
+  assert.deepEqual(fake.state.primaryChanges, [305]);
+  // a name that is no field of the table is still refused before anything is written
+  assert.equal(run('apply', [{ name: 'Deals', primaryField: 'Nickname' }]).error.code, 'primary_field_conflict');
+  // a new table: its primary field takes the type the schema gives it
+  const created = run('apply', [{ name: 'Days', primaryField: 'Day', fields: [{ name: 'Day', type: 'date' }, { name: 'Notes', type: 'long_text' }] }]);
+  assert.equal(created.status, 'ok', JSON.stringify(created.error));
+  const days = fake.state.tables.find(t => t.name === 'Days');
+  const primary = fake.state.fields[days.id].find(f => f.primary);
+  assert.deepEqual([primary.name, primary.type], ['Day', 'date']);
+  assert.ok(!created.warnings.some(w => w.code === 'field_type_mismatch'), JSON.stringify(created.warnings));
+  // an existing table keeps the type of its primary field
+  const kept = run('apply', [{ name: 'Deals', fields: [{ name: 'Label', type: 'date' }] }]);
+  assert.ok(kept.warnings.some(w => w.code === 'field_type_mismatch'));
 });

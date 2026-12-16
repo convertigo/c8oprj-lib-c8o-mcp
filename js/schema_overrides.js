@@ -1300,11 +1300,12 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         relatedFieldName: { type: "string", description: "Optional name of the reciprocal link field Baserow creates in the linked table (it is renamed once the link exists)." },
         through: { type: "string", description: "For lookup/rollup/count, the existing link_row field name." },
         targetField: { type: "string", description: "For lookup/rollup, the field name to report from the linked table." },
+        rollupFunction: { type: "string", enum: ["sum", "avg", "min", "max", "count", "countall", "any", "every", "join", "median", "mode", "stddev_pop", "stddev_sample", "variance_pop", "variance_sample"], description: "For rollup: how the targetField values of the linked rows are combined (sum by default). Given for an existing rollup, it changes its function." },
         formula: { type: "string", description: "Formula expression for formula fields. Formulas are created after the links of the same call; the formula of an existing formula field is changed to this one, or saved again when it is the same and Baserow shows the field in error." },
         rename: { type: "string", description: "New name of this existing field (name is its current name). The lookup('<link>', '<field>') of the formulas of the other tables of the base reading it are written with the new name (rewrite_lookup), and the fields in error reading a changed field are saved again (recalculated)." },
         delete: { type: "boolean", description: "true deletes this existing field and every value it holds (never the primary field). A plan lists it; an apply deletes it only with confirmDelete: true, given once the user agreed." },
         confirmDelete: { type: "boolean", description: "With delete: true, the user agreed to delete this field and its values." },
-        decimals: { type: "integer", minimum: 0, maximum: 10, description: "For number: decimal places (Baserow number_decimal_places). Without it: 0 for integer, 2 for decimal, else the most decimals of the sample rows (a coordinate needs 5 or 6)." },
+        decimals: { type: "integer", minimum: 0, maximum: 10, description: "For number: decimal places (Baserow number_decimal_places). Without it: 0 for integer, 2 for decimal, else the most decimals of the sample rows (a coordinate needs 5 or 6). For formula and rollup: the decimal places of a number result, also changed on an existing one." },
         negative: { type: "boolean", description: "For number: whether values below 0 are accepted (Baserow number_negative). Default true; false (or unsigned: true, or min: 0) refuses them." },
         unsigned: { type: "boolean", description: "For number: true refuses values below 0 (negative: false)." },
         min: { type: "number", description: "For number: a minimum of 0 or more refuses values below 0 (negative: false), a minimum below 0 accepts them; only its sign is used." },
@@ -1318,7 +1319,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
       properties: {
         id: { type: "integer", description: "Existing Baserow table id. If omitted, the table is matched by name in the target base." },
         name: { type: "string", description: "Baserow table name." },
-        primaryField: { type: "string", description: "Business display field used by clients to resolve sample row references." },
+        primaryField: { type: "string", description: "The primary field, the row label (what a link, a choice and Baserow show for a row). A new table is created with it (of the type its field gives, a date or a formula too). On an existing table, naming another field it has makes that field the primary one (never a link); a name that is none of its fields is refused." },
         upsertKey: { type: "string", description: "Business key used to update existing sample rows instead of creating duplicates. When provided, the tool reads the rows of the table and updates matches through lib_BaseRow.TableUpdateRow." },
         fields: {
           type: "array",
