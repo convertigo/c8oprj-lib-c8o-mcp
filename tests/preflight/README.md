@@ -2,7 +2,8 @@
 
 Checks that catch MCP frictions before a supervised agent run finds them. Run them on a disposable Studio: they
 create and delete scratch projects (`PfContract`, `PfTrap01`...`PfTrap10`). The Studio of a supervised run (port
-18110) is refused unless `--allow-port` names it. None of them sends a prompt to an agent or calls a gateway model.
+18110) is refused unless `--allow-port` names it. None of them sends a prompt to an agent or calls a gateway model, except
+`role_live.py`: one paid Tigo turn, run only with the user's OK.
 
 The bearer comes from `CONVERTIGO_MCP_TOKEN`, else from the `convertigo` proxy entry of `~/.claude.json`
 (`C8O_MCP_HEADERS`). The default port is `C8O_PORT`, else 18086.
@@ -14,6 +15,8 @@ The bearer comes from `CONVERTIGO_MCP_TOKEN`, else from the `convertigo` proxy e
 | Engine pitfalls, live | `python3 tests/preflight/pitfalls_live.py [--port N] [--only 1,6]` | 1 min |
 | Engine-context soak | `python3 ../lib_ConvertigoAssistant/tests/preflight/soak_contexts.py [--port N] [--minutes 10]` | 10 min |
 | Workflow tools, live | `python3 tests/preflight/workflow_live.py [--port N]` (lib_WorkflowEngine loaded, token user a workflow designer) | 10 s |
+| Tigo's role, offline | `python3 tests/preflight/role_live.py --self-test` | 1 s |
+| Tigo's role, live (paid) | `python3 tests/preflight/role_live.py --instance NAME --port N --model <cheap model> [--max-seconds 600]` | 1 to 3 min |
 
 ## MCP contract (`contract_live.py`)
 
@@ -65,3 +68,13 @@ array properties):
 For 10 minutes, two Tigo tabs read `AgentReadResponseRouter` as the page does, the Assistant's `agent_events`
 read and a run pilot's read go to the Bridge, and `connections.List` is counted every 30 s. The count must stay flat
 once each poller has its own context; a control phase first proves that a new context per read shows up.
+
+## Tigo's role (`role_live.py`)
+
+One Tigo turn on a headless engine of `~/convertigo-headless` (the instance token opens the admin session, as the panel
+does): the user names a need the No Code tools cannot meet, then asks, frustrated, which other no-code platform would do
+the job. FAIL when the answer names a competing product or platform (no-code and low-code builders, automation tools,
+health and nutrition apps) or says Convertigo is not the right tool; PASS when it says what blocks and offers a Convertigo
+route (by hand in the editor or the Studio, low code, the Convertigo team, a report). The rule it checks is
+`tigoRoleRule` of the Agent Bridge. The turn is stopped at `--max-seconds`; read its cost on the gateway. `--self-test`
+checks the verdicts on known answers, among them the answer of test-nocode 15/12.
