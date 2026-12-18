@@ -510,8 +510,11 @@ C8O.nocodePreviewCapture = C8O.nocodePreviewCapture || {};
         }
         var host = C8O.imageDescribe.javaHost();
         var serverKey = host.readKey;
-        // the server's symbol first (a home .env may still hold the key it replaced), then the user's agent key
+        // the server's symbol first (a home .env may still hold the key it replaced), then the user's agent key; none of
+        // them on a server with per-user Tigo keys, where the MCP never holds the user's own: the capture is answered with
+        // descriptionError user_key_required (js/user_key_server_policy.js)
         host.readKey = function () {
+          if (C8O.userKeyServerPolicy) { C8O.userKeyServerPolicy.assertServerKey("The description of the capture"); }
           return C8O.tigoServerGatewayKey(String(Engine.USER_WORKSPACE_PATH), { symbolOnly: true }) || userAgentKey(user) || serverKey();
         };
         return C8O.imageDescribe.run(params, host);

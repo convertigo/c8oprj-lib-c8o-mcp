@@ -188,6 +188,11 @@ if (typeof include === "function") {
         return { skipped: "the text review needs a full Convertigo MCP bearer token" };
       }
     }
+    // a server with per-user Tigo keys: no review with the server's key (js/user_key_server_policy.js)
+    if (C8O.userKeyServerPolicy && C8O.userKeyServerPolicy.active(options.context)) {
+      return { skipped: "No text review on this server: it would use the server's Tigo key, and each No Code user has a key of their own here. " +
+        "Review the texts the user sees yourself (language, spelling, accents, tone, no placeholder)." };
+    }
     var host = options.host || C8O.imageDescribe.javaHost();
     var key = str(host.readKey());
     if (!key.length) {

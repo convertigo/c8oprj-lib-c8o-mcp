@@ -45,8 +45,25 @@ test('a registered No Code server with per-user keys refuses the tools that star
     assert.match(p.refusal(sequence), /^agent_isolation_unavailable: (subagent-run|browser-verify) starts an agent that cannot run confined/);
     assert.throws(() => p.assertAllows(sequence), e => e.code === 'agent_isolation_unavailable');
   }
-  for (const sequence of ['tools_business_sequence_create', 'tools_image_describe', 'tools_nocode_form_get', 'tools_project_lint']) {
+  for (const sequence of ['tools_business_sequence_create', 'tools_nocode_form_get', 'tools_nocode_form_preview_capture', 'tools_project_lint']) {
     assert.equal(p.allows(sequence), true, sequence);
+  }
+});
+
+test('image-describe, whose only model call takes the server key, is refused there with user_key_required', () => {
+  const { policy: p } = policy();
+  assert.equal(p.allows('tools_image_describe'), false);
+  assert.equal(p.codeOf('tools_image_describe'), 'user_key_required');
+  assert.equal(p.codeOf('tools_subagent_run'), 'agent_isolation_unavailable', 'the agent tools keep their code');
+  assert.match(p.refusal('tools_image_describe'), /^user_key_required: image-describe would call the Tigo gateway with this server's key/);
+  assert.throws(() => p.assertAllows('tools_image_describe'), e => e.code === 'user_key_required');
+  // the model calls inside other tools
+  assert.throws(() => p.assertServerKey('The description of the capture'),
+    e => e.code === 'user_key_required' && /^user_key_required: The description of the capture is skipped: /.test(e.message));
+  for (const options of [{ studio: true }, { serverId: '' }, { sequence: false }]) {
+    const other = policy(options).policy;
+    assert.equal(other.allows('tools_image_describe'), true, JSON.stringify(options));
+    assert.doesNotThrow(() => other.assertServerKey('x'), JSON.stringify(options));
   }
 });
 
@@ -101,6 +118,35 @@ test('T4b: the router refuses them on such a server for a full bearer (WEB_ADMIN
     assert.equal(route(tool, { serverId: '' }), null, 'an unregistered server keeps ' + tool);
   }
   assert.equal(route('business-sequence-create'), null, 'other tools are untouched');
+  const describe = route('image-describe');
+  assert.equal(describe && describe.status, '403');
+  assert.match(describe.message, /^user_key_required: image-describe /);
+  assert.equal(describe.data.code, 'user_key_required');
+  assert.equal(route('image-describe', { studio: true }), null, 'the Studio keeps image-describe');
+  assert.equal(route('image-describe', { serverId: '' }), null, 'an unregistered server keeps image-describe');
+});
+
+test('the router turns off the text review of project-lint there (it would use the server key)', () => {
+  const lint = (options) => {
+    const e = engine(options);
+    const sandbox = {
+      Packages: e.Packages,
+      context: { server: e.server, httpServletRequest: { getHeader: () => null } },
+      C8O: { guidance: { warningForToolCall: () => '', stripToolArguments: a => a } },
+      paramsObject: { name: 'project-lint', arguments: { project: 'App', checkTexts: true } },
+      mcpAuthentication: { kind: 'token' }
+    };
+    for (const file of ['js/nocode_tool_policy.js', 'js/gateway_tool_policy.js', 'js/user_key_server_policy.js']) {
+      vm.runInNewContext(read(file), sandbox);
+    }
+    const from = routerSource.indexOf('  var toolNameRaw = paramsObject');
+    const to = routerSource.indexOf('  if (!mappingError && C8O.nocodeToolPolicy.active() && !C8O.nocodeToolPolicy.allows(targetSequence))', from);
+    vm.runInNewContext(routerSource.slice(from, to), sandbox);
+    assert.equal(sandbox.mappingError, null);
+    return sandbox.toolArgs.checkTexts;
+  };
+  assert.equal(lint({}), false);
+  assert.equal(lint({ studio: true }), true, 'the Studio keeps its review');
 });
 
 test('they leave the tool list of such a server', () => {
@@ -138,4 +184,73 @@ test('the sub-agent runner itself refuses to start one there, whoever calls it, 
   }
   assert.throws(() => nocode.C8O.subagentRun.execute({}, { task: 'x' }), /A full Convertigo MCP bearer token is required/);
   assert.throws(() => nocode.C8O.browserVerify.execute({}, { url: 'http://x' }), /A full Convertigo MCP bearer token is required/);
+});
+
+// A minimal engine for the javaHost() of image-describe and nocode-form-preview-capture: the server's key comes from the
+// symbol agentbridge.gateway.apikey.secret.
+function javaEngine(options) {
+  const e = engine(options);
+  const manager = e.Packages.com.twinsoft.convertigo.engine.Engine.theApp.databaseObjectsManager;
+  const symbols = manager.symbolsGetValue;
+  manager.symbolsGetValue = name => (name === 'agentbridge.gateway.apikey.secret' ? 'sk-server0123456789abcdef' : symbols(name));
+  Object.assign(e.Packages.com.twinsoft.convertigo.engine.Engine, { USER_WORKSPACE_PATH: '/ws', PROJECTS_PATH: '/ws/projects' });
+  class File {
+    constructor(parent, child) { this.p = child === undefined ? String(parent) : String(parent.p || parent) + '/' + child; }
+    getCanonicalFile() { return this; }
+    isAbsolute() { return this.p.startsWith('/'); }
+    getParentFile() { return this.p === '/' ? null : new File(this.p.replace(/\/[^/]*$/, '') || '/'); }
+    isFile() { return false; }
+    toString() { return this.p; }
+  }
+  e.Packages.java = { io: { File }, lang: { System: { getenv: () => null } } };
+  const sandbox = {
+    Packages: e.Packages,
+    java: { io: { File }, nio: { file: { Files: {} } } },
+    context: { server: e.server, httpServletRequest: { getHeader: () => null } },
+    C8O: {}
+  };
+  sandbox.include = file => vm.runInNewContext(read(file), sandbox);
+  vm.runInNewContext(read('js/tools_image_describe.js'), sandbox);
+  vm.runInNewContext(read('js/nocode_preview_capture.js'), sandbox);
+  return sandbox;
+}
+
+test('image-describe refuses before reading the image, and its host never reads the server key there', () => {
+  const sandbox = javaEngine();
+  sandbox.C8O.mcpAuth = { authenticateRequest: () => ({ authenticated: true, kind: 'token', scope: 'mcp:full' }) };
+  const run = sandbox.C8O.imageDescribe.run;
+  let ran = 0;
+  sandbox.C8O.imageDescribe.run = (...args) => { ran++; return run(...args); };
+  assert.throws(() => sandbox.C8O.imageDescribe.execute({}, { base64: 'iVBORw0KGgo=' }), e => e.code === 'user_key_required');
+  assert.equal(ran, 0, 'refused before run');
+  assert.throws(() => sandbox.C8O.imageDescribe.javaHost().readKey(), e => e.code === 'user_key_required' && !/sk-/.test(e.message));
+  // the Studio, as before
+  assert.equal(javaEngine({ studio: true }).C8O.imageDescribe.javaHost().readKey(), 'sk-server0123456789abcdef');
+});
+
+test('nocode-form-preview-capture keeps its capture there but describes it with no server key', () => {
+  const sandbox = javaEngine();
+  const keys = [];
+  // the description itself: the key of the call is the first thing it reads
+  sandbox.C8O.imageDescribe.run = (params, host) => { keys.push(host.readKey()); return { description: 'described' }; };
+  assert.throws(() => sandbox.C8O.nocodePreviewCapture.javaHost().describe({ path: 'capture.png' }, 'ann@example.com'),
+    e => e.code === 'user_key_required' && /^user_key_required: The description of the capture is skipped: /.test(e.message));
+  assert.deepEqual(keys, [], 'no key read');
+  const studio = javaEngine({ studio: true });
+  studio.C8O.imageDescribe.run = (params, host) => ({ description: host.readKey() });
+  assert.equal(studio.C8O.nocodePreviewCapture.javaHost().describe({ path: 'capture.png' }, 'ann@example.com').description,
+    'sk-server0123456789abcdef', 'the Studio describes as before');
+});
+
+test('the text review of project-lint is skipped there before any key is read', () => {
+  const lint = read('js/tools_project_lint.js');
+  const guard = lint.indexOf('C8O.userKeyServerPolicy.active(options.context)');
+  assert.ok(guard > 0, 'guarded');
+  assert.ok(guard < lint.indexOf('var key = str(host.readKey());'), 'before the key');
+});
+
+test('Flash (nocode_form_generate) follows the same detection, sticky flag included', () => {
+  const source = read('js/nocode_form_generate.js');
+  assert.match(source, /include\("js\/user_key_server_policy\.js"\)/);
+  assert.match(source, /function perUserKeys\(\) \{\n\s+if \(C8O\.userKeyServerPolicy\) \{ return C8O\.userKeyServerPolicy\.active\(\); \}/);
 });
