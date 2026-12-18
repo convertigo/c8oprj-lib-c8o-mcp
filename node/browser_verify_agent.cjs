@@ -331,8 +331,12 @@ function budgetError(detail) {
 
 // The reasoning levels a model of the gateway refuses (HTTP 400 "reasoning_effort none is not supported for this model",
 // Mistral Large 4, measured 08/12): left out at once, the model reasons at its default as after the refusal, instead of
-// one request lost per run. DeepSeek V4.1 Flash takes "none" and keeps it. Same list in js/tools_image_describe.js.
-var REFUSED_REASONING = [{ model: /(?:^|\/)mistral-large-4(?![0-9])/i, levels: ["none"] }];
+// one request lost per run. DeepSeek V4.1 Flash takes "none" and keeps it. Mistral 5 Flash and Nano take only low,
+// high and max (measured 18/12). Same list in js/tools_image_describe.js.
+var REFUSED_REASONING = [
+  { model: /(?:^|\/)mistral-large-4(?![0-9])/i, levels: ["none"] },
+  { model: /(?:^|\/)mistral-5(?:-0)?-(?:flash|nano)(?:-\d{4})?$/i, levels: ["none", "minimal", "medium", "xhigh"] }
+];
 
 function refusesReasoning(model, level) {
   var m = str(model), l = str(level).toLowerCase();

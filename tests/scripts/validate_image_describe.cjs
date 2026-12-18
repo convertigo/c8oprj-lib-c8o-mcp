@@ -118,6 +118,12 @@ test('a reasoning level the model refuses is left out at once; a model that take
   assert.equal(api.refusesReasoning('mistral/deepseek-v4-1-flash-1017', 'none'), false);
   assert.equal(api.refusesReasoning('mistral/mistral-large-40', 'none'), false, 'another model');
   assert.equal(api.refusesReasoning('mistral/mistral-large-4', ''), false);
+  for (const name of ['mistral/mistral-5-0-flash', 'mistral-5-nano', 'mistral/mistral-5-0-nano-2512']) {
+    assert.equal(api.refusesReasoning(name, 'none'), true, name);
+    assert.equal(api.refusesReasoning(name, 'medium'), true, name);
+    assert.equal(api.refusesReasoning(name, 'high'), false, name + ' takes high');
+  }
+  assert.equal(api.refusesReasoning('mistral/mistral-5-0-flash-lite', 'none'), false, 'another model');
   const deepseek = host();
   const result = api.run({ path: 'a.png', model: 'mistral/deepseek-v4-1-flash-1017' }, deepseek.h);
   assert.equal(deepseek.seen.posts.length, 1);
@@ -130,7 +136,7 @@ test('a reasoning level the model refuses is left out at once; a model that take
   // The verifier keeps the same list.
   const fs = require('node:fs');
   const path = require('node:path');
-  const listOf = file => /var REFUSED_REASONING = (\[.*\]);/.exec(fs.readFileSync(path.join(__dirname, '../..', file), 'utf8'))[1];
+  const listOf = file => /var REFUSED_REASONING = (\[[\s\S]*?\]);/.exec(fs.readFileSync(path.join(__dirname, '../..', file), 'utf8'))[1].replace(/\s+/g, ' ');
   assert.equal(listOf('node/browser_verify_agent.cjs'), listOf('js/tools_image_describe.js'));
 });
 

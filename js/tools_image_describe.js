@@ -240,8 +240,12 @@ C8O.imageDescribe = C8O.imageDescribe || {};
   // The reasoning levels a model of the gateway refuses: HTTP 400 "reasoning_effort none is not supported for this model"
   // for Mistral Large 4 (measured 08/12), then the same request again without it. Each call of image-describe and each
   // verifier run lost one request on it. Such a level is left out at once: the model reasons at its default, as after the
-  // refusal. DeepSeek V4.1 Flash takes "none" and keeps it. Same list in node/browser_verify_agent.cjs.
-  var REFUSED_REASONING = [{ model: /(?:^|\/)mistral-large-4(?![0-9])/i, levels: ["none"] }];
+  // refusal. DeepSeek V4.1 Flash takes "none" and keeps it. Mistral 5 Flash and Nano take only low, high and max
+  // (measured 18/12). Same list in node/browser_verify_agent.cjs.
+  var REFUSED_REASONING = [
+    { model: /(?:^|\/)mistral-large-4(?![0-9])/i, levels: ["none"] },
+    { model: /(?:^|\/)mistral-5(?:-0)?-(?:flash|nano)(?:-\d{4})?$/i, levels: ["none", "minimal", "medium", "xhigh"] }
+  ];
   api.refusesReasoning = function (model, level) {
     var m = str(model), l = str(level).toLowerCase();
     return l.length > 0 && REFUSED_REASONING.some(function (entry) { return entry.model.test(m) && entry.levels.indexOf(l) >= 0; });

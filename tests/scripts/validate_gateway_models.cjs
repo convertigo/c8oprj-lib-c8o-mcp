@@ -120,6 +120,10 @@ test('a model is looked up by its id or its alias', () => {
   assert.equal(gm.readsImages(CLIENT, {}), false);
   assert.equal(gm.readsImages(DEEPSEEK, {}), true);
   assert.equal(gm.readsImages('mistral-large-4', {}), true);
+  for (const name of ['mistral/mistral-5-0-flash', 'mistral/mistral-5-0-nano', 'mistral-5-flash', 'mistral/mistral-5-nano']) {
+    assert.equal(gm.readsImages(name, {}), true, name);
+  }
+  assert.equal(gm.readsImages('mistral/mistral-5-1-flash', {}), false, 'another Mistral 5 model needs its own decision');
   assert.equal(gm.readsImages('mistral/zai-glm-5-3', {}), false);
   assert.equal(gm.readsImages(LARGE4, gm.parseSettings('{"mistral-large-4": {"images": false}}')), false, 'a setting wins');
 });

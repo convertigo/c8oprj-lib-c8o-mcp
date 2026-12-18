@@ -58,8 +58,9 @@ C8O.gatewayModels = C8O.gatewayModels || {};
   };
   var OFF = /^(off|none|disabled)$/i;
   var MODEL_ID = /^[A-Za-z0-9._\/:-]+$/;
-  // the models our code knows to read images (the Bridge's gatewayModelSupportsImages)
-  var IMAGE_ALIAS = /^(?:mistral-large-4|deepseek-v4-1-flash)(?:[-.]|$)/i;
+  // the models our code knows to read images (the Bridge's gatewayModelSupportsImages); Mistral 5 Flash and Nano under
+  // both spellings Mistral publishes (mistral-5-0-flash, mistral-5-flash), each read a test picture through the gateway
+  var IMAGE_ALIAS = /^(?:mistral-large-4|deepseek-v4-1-flash|mistral-5(?:-0)?-(?:flash|nano))(?:[-.]|$)/i;
   var LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"];
   var LIST_KEEP_MS = 5 * 60000;
   var LIST_FAILED_KEEP_MS = 60000;

@@ -393,6 +393,9 @@ test('gateway: the walk never sends a reasoning level the model of the request i
   assert.equal(agent.refusesReasoning('mistral/mistral-large-4', 'none'), true);
   assert.equal(agent.refusesReasoning('mistral/deepseek-v4-1-flash-1017', 'none'), false);
   assert.equal(agent.refusesReasoning('mistral/mistral-large-40', 'none'), false);
+  assert.equal(agent.refusesReasoning('mistral/mistral-5-0-flash', 'none'), true);
+  assert.equal(agent.refusesReasoning('mistral-5-nano', 'none'), true);
+  assert.equal(agent.refusesReasoning('mistral/mistral-5-0-nano', 'high'), false);
 });
 
 test('gateway: usage summed per request, reasoning dropped when refused, 5xx retried, key redacted', async () => {
