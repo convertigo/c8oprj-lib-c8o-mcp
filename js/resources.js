@@ -144,6 +144,28 @@ function c8oFindResourceByUri(resourceUri) {
   return null;
 }
 
+// The text of a resource for the caller of this request: convertigo://capabilities also says where the caller runs, Tigo
+// or an external agent (js/server_instructions.js), after its guidance version line. request: context.httpServletRequest;
+// without one (an internal read), the text alone.
+function c8oReadResourceForCaller(entry, request) {
+  var text = c8oReadResourceFile(entry);
+  if (!request || !entry || String(entry.uri || "").toLowerCase() !== "convertigo://capabilities") {
+    return text;
+  }
+  if (typeof C8O.serverInstructions === "undefined" || typeof C8O.serverInstructions.whereLine !== "function") {
+    include("js/server_instructions.js");
+  }
+  var line = "- " + C8O.serverInstructions.whereLine(C8O.serverInstructions.whereYouRun(request));
+  var lines = text.split("\n");
+  for (var i = 0; i < lines.length; i++) {
+    if (lines[i].indexOf("- MCP guidance version:") === 0) {
+      lines.splice(i + 1, 0, line);
+      return lines.join("\n");
+    }
+  }
+  return text + "\n" + line;
+}
+
 function c8oReadResourceFile(entry) {
   if (!entry) {
     throw new Error("Resource entry is required");

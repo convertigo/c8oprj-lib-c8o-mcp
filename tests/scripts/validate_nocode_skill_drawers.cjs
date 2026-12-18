@@ -141,7 +141,12 @@ const DRAWER_BUDGET = 12000;
 // Then rollup and count fields, the decimals of a formula or a rollup and the row label of a table written by
 // nocode-baserow-schema-apply, a total per day as a field, and the preview capture run as the signed-in user (workflow-existing.md,
 // sources.md, checks.md; an agent told the user none of it was possible, test-nocode 15/12).
-const SKILL_TEXT_SHA256 = '6e37a51279b5b41098563480dd0cba7c862602fd232e91cb3ae02accb7011376';
+// Then where the agent runs (18/12): Tigo applies the skill as written; an external agent (any other MCP client) reads
+// external-agent.md first, keeps the boundary to Convertigo and uses its own browser, web search, files and sub-agents
+// (checks.md, native-design.md and generation-quality.md point to it); the capability it needs is one none of its tools
+// gives, the authentication line names both hosts, and the reveal line says that the host passes reveal:true (the router
+// injects it), to stay within the budget.
+const SKILL_TEXT_SHA256 = '573b576bc4f0011235d85ec249513e30cc2b6d90547ffb866285cf8a212962b8';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

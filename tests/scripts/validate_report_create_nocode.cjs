@@ -122,7 +122,7 @@ test('the skill and the tool ask for a missing capability or a workaround, even 
   const skill = read('resources/convertigo-nocode/SKILL.md');
   const section = skill.slice(skill.indexOf('## Feedback to Convertigo'), skill.indexOf('NoCode bearer tokens cannot access'));
   assert.match(section, /before your final answer/);
-  assert.match(section, /You needed a capability that no allowed tool gives: seeing how the saved form renders or behaves in a browser, reading the rows of a Baserow table/);
+  assert.match(section, /You needed a capability that none of your tools gives: seeing how the saved form renders or behaves in a browser, reading the rows of a Baserow table/);
   assert.match(section, /This counts even when no tool failed\./);
   assert.match(section, /added a diagnostic field to the user's form, or asked the user to look, test or copy values for you/);
   assert.match(section, /Telling the user about the limitation does not replace the report: do both\./);

@@ -5,6 +5,7 @@ comment: |
 ↓Run [steps.SimpleStep-1797260030011]: 
   expression: |
     'include("js/skill_package.js");
+    include("js/server_instructions.js");
     var skillInstallArgs = {
       harness: typeof harness === "undefined" ? null : harness,
       skill: typeof skill === "undefined" ? null : skill,
@@ -16,7 +17,7 @@ comment: |
     };
     var skillInstallResult = null;
     try {
-      skillInstallResult = C8O.skillPackage.install(skillInstallArgs, { authKind: typeof authKind === "undefined" || authKind === null ? "" : String(authKind) });
+      skillInstallResult = C8O.skillPackage.install(skillInstallArgs, { authKind: typeof authKind === "undefined" || authKind === null ? "" : String(authKind), whereYouRun: C8O.serverInstructions.whereYouRun(context.httpServletRequest) });
     } catch (e) {
       skillInstallResult = { status: "error", error: { code: "skill_install_failed", message: "The skill files could not be read: " + e } };
     }'

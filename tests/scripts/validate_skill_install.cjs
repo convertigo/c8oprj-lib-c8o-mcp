@@ -355,7 +355,8 @@ test('the server instructions bootstrap the skill: short, the version, skill-ins
   const ctx = { C8O: {} };
   vm.createContext(ctx);
   vm.runInContext(read('js/server_instructions.js'), ctx);
-  const nocode = ctx.C8O.serverInstructions.text('nocode', VERSION);
+  // Tigo's variant (js/server_instructions.js); the external agent's one: validate_where_you_run.cjs
+  const nocode = ctx.C8O.serverInstructions.text('nocode', VERSION, 'tigo');
   const studio = ctx.C8O.serverInstructions.text('managed', VERSION);
   for (const text of [nocode, studio]) {
     assert.ok(text.includes('`' + VERSION + '`'));

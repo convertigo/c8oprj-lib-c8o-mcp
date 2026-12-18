@@ -196,7 +196,7 @@ comment: Builds the MCP initialize response
         - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
         - SmartType: 
           - ↑mode: JS
-          - →→: 'C8O.serverInstructions.text(typeof authKind === "undefined" || authKind === null ? "" : String(authKind), C8O.MCP_GUIDANCE_VERSION)'
+          - →→: 'C8O.serverInstructions.text(typeof authKind === "undefined" || authKind === null ? "" : String(authKind), C8O.MCP_GUIDANCE_VERSION, C8O.serverInstructions.whereYouRun(context.httpServletRequest))'
 ↓initProtocol [variables.RequestableVariable-1761756892361]: 
   value: 2025-06-18
 ↓authKind [variables.RequestableVariable-1797260030003]: 

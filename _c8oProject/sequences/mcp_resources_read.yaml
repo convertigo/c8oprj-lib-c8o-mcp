@@ -23,7 +23,10 @@ comment: Handles MCP resources/read requests
       throw new Error("Resource not found: " + uriText);
     }
     resourceMeta = entry;
-    resourceText = c8oReadResourceFile(entry);'
+    // convertigo://capabilities also says where the caller runs, Tigo or an external agent (js/resources.js)
+    resourceText = typeof c8oReadResourceForCaller === "function"
+      ? c8oReadResourceForCaller(entry, typeof context !== "undefined" && context ? context.httpServletRequest : null)
+      : c8oReadResourceFile(entry);'
 ↓Result [steps.JsonObjectStep-1762971761706]: 
   comment: Build MCP resources/read response
   key: 

@@ -34,3 +34,4 @@ Read it before checking or writing rows, a computed value or how a page renders.
 - A change that leaves the capture as it was may have been refused: read `saved` and `validation.issues` of the edit before trying another way.
 - `pending` with a `captureId`: call again once with that `captureId`; if it is still pending, finish without it and say that the visual check waits for the user's permission. `unavailable`: tell the user in one sentence, do not ask for a capture again in this turn (after `declined`, in this conversation, unless they ask for one), and rely on the `validation` of the last create or edit.
 - Never claim you checked the rendering without a capture: say that the visual check is pending.
+- An external agent gets no image from this tool: it checks in its own browser (`external-agent.md`).

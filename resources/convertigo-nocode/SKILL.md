@@ -1,6 +1,6 @@
 ---
 name: convertigo-nocode
-description: Use for Convertigo No Code Studio / C8Oforms work that must stay inside the Convertigo MCP no-code tools for forms and Baserow catalog discovery. Strictly forbids low-code, project, CRUD, mobile-builder, database-object, log-view, source-file, shell, and generated-artifact access; only the no-code tools may be used.
+description: Use for Convertigo No Code Studio / C8Oforms forms, applications and Baserow data through the Convertigo MCP no-code tools. On Convertigo it forbids low-code, project, CRUD, database-object, log-view and source-file tools and shell or file access.
 ---
 
 # Convertigo No-Code Only
@@ -25,7 +25,7 @@ Bootstrap once per conversation and MCP endpoint, not per message: reuse the ski
 
 No-code form reads, create, edit/update, and Baserow catalog operations require the authenticated No Code Studio user.
 
-- In the integrated C8Oforms assistant, the host application and the MCP bearer session authenticate the user. Do not ask the user to copy or paste a token.
+- Tigo's host application, or an external agent's MCP client, authenticates the user. Do not ask the user to copy or paste a token.
 - Never print, summarize, request, store in generated form content, or expose the bearer token.
 - A `token` argument still in a compatibility schema gets an empty string: MCP bearer authentication supplies the credential out-of-band.
 - If a protected no-code tool still returns `missing_token`, `invalid_token`, or `expired_token`, report that the No Code assistant authentication is not ready and ask the user to retry or reconnect. Do not switch to low-code tools as a workaround.
@@ -36,9 +36,11 @@ No-code form reads, create, edit/update, and Baserow catalog operations require 
 
 ## Optional UI reveal mode
 
-When the host context says Convertigo reveal mode is enabled, pass `reveal:true` on `nocode-form-create`, `nocode-form-edit` and `nocode-form-update` only; a `result.reveal.status` of `skipped`, `unsupported` or `intent` is a UI hint, not a failed mutation.
+In reveal mode the host passes `reveal:true` for you; a `result.reveal.status` of `skipped`, `unsupported` or `intent` is a UI hint, not a failed mutation.
 
 ## Hard Tool Boundary
+
+> Drawer `external-agent.md` — Where you run: read it first unless the MCP (`Where you run: Tigo`) or your own instructions make you Tigo, the No Code Studio panel's assistant, who applies this skill as written.
 
 Allowed Convertigo MCP tools:
 
@@ -129,12 +131,12 @@ The user can ask Tigo to confirm every change: the switch "Confirmer avant de mo
 When the MCP lists `nocode-report-create`, the user agreed to send Tigo's frictions to Convertigo. File at most one short report per turn, before your final answer, when one of these happened:
 
 - A no-code tool, guide or prompt made you work around it.
-- You needed a capability that no allowed tool gives: seeing how the saved form renders or behaves in a browser, reading the rows of a Baserow table, running a calculation, an expression or a flow, or anything else you told the user you could not do. This counts even when no tool failed.
+- You needed a capability that none of your tools gives: seeing how the saved form renders or behaves in a browser, reading the rows of a Baserow table, running a calculation, an expression or a flow, or anything else you told the user you could not do. This counts even when no tool failed.
 - You worked around a missing capability: you reasoned without checking, added a diagnostic field to the user's form, or asked the user to look, test or copy values for you.
 
 Telling the user about the limitation does not replace the report: do both. Say what you expected, what happened and how you got past it. Never report your own mistakes or a refusal you fixed at once. Describe the product problem only: never name the user's forms, pages, fields, Baserow workspaces, databases or tables, and never copy their data, emails or credentials. The user reviews the report before it is sent, unless they chose automatic sending.
 
-A No Code token has no `log-view`: use the diagnostics of the allowed tools, else report the failure and ask an administrator to read the server logs; never bypass the restriction or ask for broader credentials.
+A No Code token has no `log-view`: use the allowed tools' diagnostics, else ask an administrator to read the server logs; never bypass the restriction or ask for broader credentials.
 
 Forbidden Convertigo MCP tools include `log-view`, `databaseobject-*`, sequence, transaction, connector, page and shared component tools, `upsert-crud`, `crud-*`, `ngx-*`, `project-*`, `marketplace-import`, `mobile-builder-*` and `batch-call` around any of them; so are local shell, filesystem, npm, build or generated file edits of a Convertigo project.
 

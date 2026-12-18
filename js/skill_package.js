@@ -339,7 +339,8 @@ C8O.skillPackage = C8O.skillPackage || {};
 
   // ---- the tool ----
 
-  // args: {harness, skill, installedVersion, installedFiles, plan, file, all}; env: {authKind} (js/mcp_endpoint_router.js)
+  // args: {harness, skill, installedVersion, installedFiles, plan, file, all}; env: {authKind, whereYouRun} (js/mcp_endpoint_router.js,
+  // tools_skill_install)
   api.install = function (args, env) {
     args = args || {};
     env = env || {};
@@ -430,6 +431,10 @@ C8O.skillPackage = C8O.skillPackage || {};
       harness: harness.id,
       targetDir: targetDir
     };
+    // where the caller runs, as the server instructions say it (js/server_instructions.js): Tigo or an external agent
+    if (trim(env.whereYouRun).length && typeof C8O.serverInstructions !== "undefined" && typeof C8O.serverInstructions.whereLine === "function") {
+      result.whereYouRun = C8O.serverInstructions.whereLine(env.whereYouRun);
+    }
     if (upToDate) {
       result.message = "The installed " + slug + " skill is this version: nothing to install. Keep using it.";
       return result;
