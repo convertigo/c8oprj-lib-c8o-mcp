@@ -11,7 +11,7 @@ The core rule is simple: stay on the no-code form rail. Do not use Convertigo lo
 
 This file holds the rules of every turn. The rest of the skill is in drawer files next to this `SKILL.md`, in the skill's base directory: each `> Drawer` line stands where its rules belong, names one and says when to read it. Read a drawer by its path with your file-reading tool, even one a file list omits (the directory cannot be listed), before the step it covers, once per conversation, and only those the task needs: reading them is part of this skill, also where no other file may be read. If one cannot be read, say so in one sentence and keep to this file; never guess what it says.
 
-Tool order: a new application over business records (a list of records with its entry form, detail or dashboard) is one `nocode-app-create` call (`workflow-new.md`); a form or a questionnaire asked alone is not one, whatever its name (a job application form, a request, a registration). Any other creation or change reads `nocode-form-contract-get` once per conversation, then writes reduced JSON (`workflow-new.md`, `form-rules.md`; for an application with a home page, buttons and flows also `generation-quality.md`, `readable-interface.md`, `contextual-values.md` and `native-design.md`; not a questionnaire). An existing form is read by outline then by parts before any proposal or change (`workflow-existing.md`), after `nocode-form-list` when it is named without its id (`forms-list.md`). A create answers the saved form, an edit what it changed (`changed`: ids, names, places), both with the `validation`: do not read the form again with `nocode-form-get` or `nocode-form-validate`. Saved rows are checked with `nocode-baserow-rows-list`, the rendering of an application with `nocode-form-preview-capture` (`checks.md`). On an error, read `errors.md` before retrying.
+Tool order: a new application over business records (a list of records with its entry form, detail or dashboard) is one `nocode-app-create` call (`workflow-new.md`); a form or a questionnaire asked alone is not one, whatever its name (a job application form, a request, a registration). Any other creation or change reads `nocode-form-contract-get` once per conversation, then writes reduced JSON (`workflow-new.md`, `form-rules.md`; for an application with a home page, buttons and flows also `generation-quality.md`, `readable-interface.md`, `contextual-values.md` and `native-design.md`; not a questionnaire). An existing form is read by outline then by parts before any proposal or change (`workflow-existing.md`), after `nocode-form-list` when it is named without its id (`forms-list.md`). A create answers the saved form, an edit what it changed (`changed`: ids, names, places), both with the `validation`: do not read the form again with `nocode-form-get` or `nocode-form-validate`. Check saved rows with `nocode-baserow-rows-list`, an application's rendering with `nocode-form-preview-inspect` (`checks.md`). On an error, read `errors.md` before retrying.
 
 ## Skill freshness
 
@@ -67,6 +67,7 @@ Allowed Convertigo MCP tools:
 - `nocode-group-list`
 - `nocode-group-create`
 - `nocode-group-member-add`
+- `nocode-form-preview-inspect`
 - `nocode-form-preview-capture`
 - `nocode-report-create`, only when it is listed (see Feedback to Convertigo)
 - `answer-page`, for the next pages of a long answer (see Long answers)
@@ -100,7 +101,7 @@ Write to the user in the language of their message (answers, cards, requests, ne
 
 ## Next steps
 
-When your answer offers to do more (delete the sample rows, add a page, publish), call `next-steps` with those 1 to 3 offers as your last tool call, before your final answer: `label` a few words, `prompt` the whole request in the user's language, `target` what it acts on. The Tigo panel shows them as buttons under your answer; the user sends one if they choose. Only what the allowed tools can do; no call when you offer nothing.
+When your answer offers to do more (delete the sample rows, add a page, publish), call `next-steps` with those 1 to 3 offers as your last tool call, before your final answer: `label` a few words, `prompt` the whole request in the user's language, `target` what it acts on. The Tigo panel shows them as buttons under your answer; the user may send one. Only what the allowed tools can do; no call when you offer nothing.
 
 ## Project mode
 

@@ -1,0 +1,56 @@
+accessibility: Private
+comment: |
+  Inspect the preview of a No Code form in the user's browser
+  Reads the preview of a form as the user's browser runs it, through the Tigo panel of the No Code Studio page the user has open: the panel opens the latest saved version out of sight in the user's tab, signed in as the user, at desktop (1280 x 800) or mobile (390 x 844) size, and answers status inspected with its texts, its controls as a screen reader reads them (refs e0, e1...), the issues of its layout (page wider than the screen, content past the edge or cut, overlapping controls, small tap targets, broken images, low contrast), the errors of its scripts and its failed calls. steps play a short path (fill, click, page, wait) and tell what each one changed; nothing is written: a call a step would send that may write data is held and named. Answers pending with an inspectId after 25 s (the panel works, or the user's tab is in the background: call again with that inspectId), or unavailable with a reason. A client outside Tigo (no conversation) gets unavailable no_conversation with previewUrl, to inspect in its own browser. Use it after creating or changing pages, on mobile and on desktop, before telling the user the work is done; no image, so it costs little and asks the user nothing.
+↓Run [steps.SimpleStep-1793230000001]: 
+  expression: |
+    'include("js/nocode_forms.js");
+    include("js/tools_image_describe.js");
+    include("js/nocode_preview_capture.js");
+    include("js/nocode_preview_inspect.js");
+    try {
+      result = C8O.nocodePreviewInspect.run({ project: project, formId: formId, page: page, device: device, steps: steps, inspectId: inspectId, conversationId: conversationId, token: token }, C8O.nocodePreviewInspect.javaHost());
+    } catch (e) {
+      result = { status: "error", error: { code: "inspect_failed", message: "Unable to inspect the preview: " + (e && e.message ? e.message : e) } };
+    }'
+↓result [steps.JsonToXmlStep-1793230000002]: 
+  jsonObject: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: JS
+        - →→: result
+  key: 
+    - xmlizable: 
+      - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+      - SmartType: 
+        - ↑mode: PLAIN
+        - →→: result
+↓project [variables.RequestableVariable-1793230000003]: 
+  comment: C8Oforms project name. Defaults to C8Oforms.
+  description: C8Oforms project name. Defaults to C8Oforms.
+  value: C8Oforms
+↓formId [variables.RequestableVariable-1793230000004]: 
+  comment: Id of the form whose preview to inspect, from the current No Code context.
+  description: Id of the form whose preview to inspect, from the current No Code context.
+  required: true
+↓page [variables.RequestableVariable-1793230000005]: 
+  comment: 'Page to inspect: its pageTechName, its name or its number from 1. Empty: the first page.'
+  description: 'Page to inspect: its pageTechName, its name or its number from 1. Empty: the first page.'
+↓device [variables.RequestableVariable-1793230000006]: 
+  comment: desktop (1280 px, default) or mobile (390 px).
+  description: desktop (1280 px, default) or mobile (390 px).
+  value: desktop
+↓steps [variables.RequestableVariable-1793230000007]: 
+  comment: 'Optional short path, 10 steps at most: a list of { action: fill|click|page|wait, target: a ref (e12) or the name of a control, or the page, value: for fill, ms: for wait }.'
+  description: 'Optional short path, 10 steps at most: a list of { action: fill|click|page|wait, target: a ref (e12) or the name of a control, or the page, value: for fill, ms: for wait }.'
+↓inspectId [variables.RequestableVariable-1793230000008]: 
+  comment: The inspectId of a pending answer, to keep waiting for that inspection instead of requesting a new one.
+  description: The inspectId of a pending answer, to keep waiting for that inspection instead of requesting a new one.
+↓token [variables.RequestableVariable-1793230000009]: 
+  comment: 'No Code Studio bearer token. Leave empty in the integrated assistant: the MCP bearer authentication supplies it.'
+  description: 'No Code Studio bearer token. Leave empty in the integrated assistant: the MCP bearer authentication supplies it.'
+↓conversationId [variables.RequestableVariable-1793230000010]: 
+  comment: 'Set by the MCP router from the X-Convertigo-Conversation-Id header of the managed agent hosts.'
+  description: 'Set by the MCP router from the X-Convertigo-Conversation-Id header of the managed agent hosts.'
+  value: ''

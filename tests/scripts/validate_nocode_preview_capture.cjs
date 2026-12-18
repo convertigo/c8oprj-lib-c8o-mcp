@@ -167,7 +167,7 @@ test('the tool is declared, listed in No Code with its schema, and its sequence 
   assert.match(sequence, /↓formId \[variables\.RequestableVariable-1793030000004\]: \n/);
   assert.doesNotMatch(sequence, /^  (comment|description): [^'|].*: /m, 'a value holding ": " is quoted');
   const router = fs.readFileSync(path.join(root, 'js/mcp_endpoint_router.js'), 'utf8');
-  assert.match(router, /if \(targetSequence === "tools_nocode_form_preview_capture"\) \{\n\s+callVariables\.conversationId = managedConversationId;/,
+  assert.match(router, /if \(targetSequence === "tools_nocode_form_preview_capture"( \|\| targetSequence === "tools_nocode_form_preview_inspect")?\) \{\n\s+callVariables\.conversationId = managedConversationId;/,
     'the router always sets the conversation, even empty: the model never names one');
   const policy = { active: null };
   vm.runInNewContext(fs.readFileSync(path.join(root, 'js/nocode_tool_policy.js'), 'utf8'), policy);

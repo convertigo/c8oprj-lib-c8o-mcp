@@ -311,6 +311,10 @@ C8O.nocodePreviewCapture = C8O.nocodePreviewCapture || {};
     return answer;
   }
 
+  // The request store, shared with nocode-form-preview-inspect (js/nocode_preview_inspect.js): the same map of the
+  // conversations, the same compare-and-set and the same sweep of the requests of a conversation.
+  api.store = { readRequest: readRequest, update: update, sweep: sweep, STORE_KEY: STORE_KEY, KEEP_MS: KEEP_MS };
+
   // nocode-form-get as this tool reads it: C8O.nocodeForms.get answers the document itself when the user may read it,
   // else {fetched: false, status, error}; the user comes from the No Code token (C8O.nocodeForms.authentication).
   api.formRead = function (authenticate, get, id, project, token) {

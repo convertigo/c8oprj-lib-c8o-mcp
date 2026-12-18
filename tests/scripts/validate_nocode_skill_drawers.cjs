@@ -146,7 +146,11 @@ const DRAWER_BUDGET = 12000;
 // (checks.md, native-design.md and generation-quality.md point to it); the capability it needs is one none of its tools
 // gives, the authentication line names both hosts, and the reveal line says that the host passes reveal:true (the router
 // injects it), to stay within the budget.
-const SKILL_TEXT_SHA256 = '573b576bc4f0011235d85ec249513e30cc2b6d90547ffb866285cf8a212962b8';
+// Then nocode-form-preview-inspect (18/12): allowed in SKILL.md, the rendering of an application checked with it (tool
+// order); checks.md says when to inspect (each changed page on mobile, the desktop when its layout changed, before saying
+// done; steps for a button or a flow; held calls), the capture kept for the look; generation-quality.md, native-design.md
+// and external-agent.md name it; one sentence of the Next steps section shortened to stay within the budget.
+const SKILL_TEXT_SHA256 = 'c91542f34090f1891077de40c217bb2a652d88bd436241a9a99c5e5dae59adc1';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

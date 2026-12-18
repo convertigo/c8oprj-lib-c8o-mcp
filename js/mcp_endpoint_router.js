@@ -1172,8 +1172,8 @@ if (methodName === "initialize") {
       if (subagentSequence && managedConversationId.length) {
         callVariables.conversationId = managedConversationId;
       }
-      // The capture is requested in the conversation of the call only, never in one the model names.
-      if (targetSequence === "tools_nocode_form_preview_capture") {
+      // The capture and the inspection are requested in the conversation of the call only, never in one the model names.
+      if (targetSequence === "tools_nocode_form_preview_capture" || targetSequence === "tools_nocode_form_preview_inspect") {
         callVariables.conversationId = managedConversationId;
       }
       // next-steps tells whether a Tigo panel shows the steps: the conversation of the call, never one the model names.

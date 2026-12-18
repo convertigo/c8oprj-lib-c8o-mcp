@@ -1718,6 +1718,88 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     };
   }
 
+  // nocode-form-preview-inspect (js/nocode_preview_inspect.js): the form, its page, the device and a short path.
+  function nocodeFormPreviewInspectInputSchema() {
+    return {
+      type: "object",
+      properties: {
+        project: nocodeFormsProjectProperty(),
+        formId: {
+          type: "string",
+          description: "Id of the form whose preview to inspect, from the current No Code context (its latest saved version, published or not)."
+        },
+        page: {
+          type: "string",
+          description: "Page to inspect: its pageTechName, its name or its number from 1. Empty: the first page."
+        },
+        device: {
+          type: "string",
+          enum: ["desktop", "mobile"],
+          description: "desktop (1280 x 800, default) or mobile (390 x 844)."
+        },
+        steps: {
+          type: "array",
+          maxItems: 10,
+          description: "Optional short path played after the first read, in the same call: what each step changed is answered. Nothing is written: a call a step would send that may write data is held.",
+          items: {
+            type: "object",
+            properties: {
+              action: { type: "string", enum: ["fill", "click", "page", "wait"], description: "fill a text field, click a control (an option of an open list too), go to a page, or wait." },
+              target: { type: "string", description: "A ref of controls (e12) from this call's read, the name of a control as shown, or for page its pageTechName, name or number from 1." },
+              value: { type: "string", description: "fill: the text to type." },
+              ms: { type: "integer", minimum: 100, maximum: 5000, description: "wait: how long (1000 by default); else the pause after the step." }
+            },
+            required: ["action"],
+            additionalProperties: false
+          }
+        },
+        inspectId: {
+          type: "string",
+          description: "The inspectId of a pending answer: keeps waiting for that inspection instead of requesting a new one."
+        },
+        token: nocodeFormsTokenProperty()
+      },
+      required: ["formId"],
+      additionalProperties: false
+    };
+  }
+
+  // nocode-form-preview-inspect: inspected with the measures of the preview, pending with an inspectId, unavailable with a
+  // reason, or error. Outside Tigo (no_conversation), the viewer of the form on this server.
+  function nocodeFormPreviewInspectOutputSchema() {
+    var size = openObjectSchema({ width: { type: "integer" }, height: { type: "integer" } });
+    var finding = openObjectSchema({ kind: { type: "string" }, ref: { type: "string" }, message: { type: "string" }, info: { type: "boolean", description: "Not a defect by itself." } });
+    return openObjectSchema({
+      status: { type: "string", description: "inspected, pending, unavailable or error (error {code, message})." },
+      reason: { type: "string", description: "unavailable: why (no_conversation, no_page, hidden_tab, unsupported, inspect_failed, unknown_page, timeout)." },
+      inspectId: { type: "string" },
+      message: { type: "string" },
+      formId: { type: "string" },
+      device: { type: "string" },
+      viewport: size,
+      ready: { type: "boolean", description: "false: the application did not finish opening within 20 s." },
+      page: openObjectSchema({ number: { type: "integer" }, count: { type: "integer" }, name: { type: "string" }, pageTechName: { type: "string" } }),
+      durationMs: { type: "integer" },
+      text: { type: "string", description: "The visible texts of the page, cut." },
+      controls: { type: "array", items: { type: "string" }, description: "One line per control or heading: ref role \"name\" = \"value\" (flags) [x,y wxh]." },
+      issues: { type: "array", items: finding, description: "What is wrong with the layout at this width." },
+      pageHeight: { type: "integer", description: "The height of the page when it scrolls." },
+      errors: { type: "array", items: openObjectSchema({ message: { type: "string" }, where: { type: "string" }, count: { type: "integer" } }) },
+      errorsNote: { type: "string", description: "Why errors may be incomplete." },
+      consoleWarnings: { type: "integer" },
+      failedCalls: { type: "array", items: openObjectSchema({ call: { type: "string" }, status: { type: "integer" }, count: { type: "integer" }, studio: { type: "boolean", description: "A file of No Code Studio itself, not of the form." } }) },
+      held: { type: "array", items: { type: "string" }, description: "Calls a step would have sent that may write data: never sent." },
+      dialogs: { type: "array", items: openObjectSchema({}) },
+      popups: { type: "array", items: { type: "string" } },
+      steps: { type: "array", items: openObjectSchema({}), description: "Each step: ok or error, what appeared and disappeared, overlays, held calls, new errors; the last one also its controls and issues." },
+      left: { type: "string", description: "A step left the application: the path stopped there." },
+      next: { type: "string" },
+      previewUrl: { type: "string", description: "no_conversation: the viewer of the form on this server, to inspect in your own browser signed in as the user." },
+      pageUrl: { type: "string" },
+      error: openObjectSchema({ code: { type: "string" }, message: { type: "string" } })
+    });
+  }
+
   // nocode-form-preview-capture (js/nocode_preview_capture.js): captured with the image and its description, pending with a
   // captureId, unavailable with a reason, or error. Outside Tigo (no_conversation), the viewer of the form on this server.
   function nocodeFormPreviewCaptureOutputSchema() {
@@ -4055,6 +4137,9 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     if (seq === "tools_nocode_form_preview_capture") {
       return nocodeFormPreviewCaptureInputSchema();
     }
+    if (seq === "tools_nocode_form_preview_inspect") {
+      return nocodeFormPreviewInspectInputSchema();
+    }
     if (seq === "tools_nocode_app_create") {
       return nocodeAppCreateInputSchema();
     }
@@ -4295,6 +4380,9 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     }
     if (seq === "tools_nocode_form_preview_capture") {
       return nocodeFormPreviewCaptureOutputSchema();
+    }
+    if (seq === "tools_nocode_form_preview_inspect") {
+      return nocodeFormPreviewInspectOutputSchema();
     }
     if (seq === "tools_log_view") {
       return logViewOutputSchema();

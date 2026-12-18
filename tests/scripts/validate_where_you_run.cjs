@@ -166,7 +166,7 @@ test('the skill: one drawer for the external agent, Tigo applies the rest as wri
     /Everything else you have is yours to use, without being asked: your browser, web search, your own files and shell, your sub-agents\./,
     /every change goes through the no-code tools/,
     /^## Check what you built in your own browser$/m,
-    /it answers `unavailable` with `previewUrl`, `pageUrl` for the page you named, and `viewport`/,
+    /they answer `unavailable` with `previewUrl`, `pageUrl` for the page you named, and `viewport`/,
     /signed in to No Code Studio as the user/, /use the test account the user gave you for it, else ask the user to sign in in that browser; never ask for their password nor keep one/,
     /at the desktop `viewport` and at a phone width \(390 x 844/, /take your own screenshots and read them/,
     /read the rows back with `nocode-baserow-rows-list`, then remove the test record/,
@@ -178,8 +178,8 @@ test('the skill: one drawer for the external agent, Tigo applies the rest as wri
     assert.match(drawer, rule);
   }
   // the drawers Tigo reads point the external agent to it, without changing what Tigo does
-  assert.match(readSkillFile('checks.md'), /^- An external agent gets no image from this tool: it checks in its own browser \(`external-agent\.md`\)\.$/m);
-  assert.match(readSkillFile('native-design.md'), /When you have a browser \(an external agent: `external-agent\.md`\) or a capture, verify desktop and narrow-phone layout/);
+  assert.match(readSkillFile('checks.md'), /^- An external agent gets no image and no inspection from these tools: it checks in its own browser \(`external-agent\.md`\)\.$/m);
+  assert.match(readSkillFile('native-design.md'), /When you have a browser \(an external agent: `external-agent\.md`\), an inspection or a capture, verify desktop and narrow-phone layout/);
   assert.match(readSkillFile('generation-quality.md'), /check in your own browser if you have one \(`external-agent\.md`\), else report that the visual check is pending\. Never use Convertigo tools outside the no-code boundary/);
 });
 

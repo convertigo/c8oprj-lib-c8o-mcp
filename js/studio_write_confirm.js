@@ -127,6 +127,8 @@ C8O.studioWriteConfirm = C8O.studioWriteConfirm || {};
     tools_nocode_form_get: true,
     tools_nocode_form_list: true,
     tools_nocode_form_preview_capture: true,
+    // reads the preview in the user's browser; a call of its steps that may write is held, never sent
+    tools_nocode_form_preview_inspect: true,
     tools_nocode_form_validate: true,
     tools_nocode_group_list: true,
     tools_nocode_workflow_get: true,

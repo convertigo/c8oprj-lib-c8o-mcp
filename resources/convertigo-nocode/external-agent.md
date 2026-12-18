@@ -14,10 +14,10 @@ You are an external agent when the MCP says `Where you run: external agent` (its
 
 ## Check what you built in your own browser
 
-`nocode-form-preview-capture` takes no image for you (only the Tigo panel can): it answers `unavailable` with `previewUrl`, `pageUrl` for the page you named, and `viewport`. After a create or a visual change, and before you tell the user the work is done:
+`nocode-form-preview-capture` and `nocode-form-preview-inspect` neither take an image nor open a browser for you (only the Tigo panel can): they answer `unavailable` with `previewUrl`, `pageUrl` for the page you named, and `viewport`. After a create or a visual change, and before you tell the user the work is done:
 
 - Open `previewUrl` (or `pageUrl`) in your browser, signed in to No Code Studio as the user: the viewer shows the latest saved version with only what that user may read. If it asks to sign in, use the test account the user gave you for it, else ask the user to sign in in that browser; never ask for their password nor keep one.
-- Look at each page you changed at the desktop `viewport` and at a phone width (390 x 844, `device:"mobile"` gives it): take your own screenshots and read them. No horizontal overflow, no clipped button or text, consistent gaps, readable lists.
+- Look at each page you changed at the desktop `viewport` and at a phone width (390 x 844, `device:"mobile"` gives it): take your own screenshots and read them, with the console errors and failed requests of the page. No horizontal overflow, no clipped button or text, consistent gaps, readable lists.
 - Try what you made: click its buttons, run its flows, fill and save an announced test record, read the rows back with `nocode-baserow-rows-list`, then remove the test record (`flow-values.md`).
 - Report what your screenshots show, not what your edit intended. Fix and look again, at most 2 correction rounds, then say what is left. The 4 captures of `checks.md` count tool captures, not your screenshots.
 - Without a browser, say that the visual check is pending and rely on the `validation` of the last create or edit.
