@@ -76,7 +76,7 @@ if (typeof C8O.tigoServerGatewayKey !== "function") {
  * C8O.nocodeFormGenerate.run(params, host) holds the logic; javaHost() gives it the engine, a test gives its own host.
  */
 if (typeof C8O === "undefined") { var C8O = {}; }
-if (typeof include === "function") { include("js/gateway_models.js"); }
+if (typeof include === "function") { include("js/gateway_models.js"); include("js/user_key_server_policy.js"); }
 C8O.nocodeFormGenerate = C8O.nocodeFormGenerate || {};
 
 (function (api) {
@@ -885,7 +885,9 @@ C8O.nocodeFormGenerate = C8O.nocodeFormGenerate || {};
     function promptDir() {
       return new File(new File(C8O.tigoAgentsDirectory(String(Engine.USER_WORKSPACE_PATH), File), "nocode"), "form-generator");
     }
+    // as js/user_key_server_policy.js when loaded (also once seen since the engine started, as the Bridge), else as before
     function perUserKeys() {
+      if (C8O.userKeyServerPolicy) { return C8O.userKeyServerPolicy.active(); }
       try {
         if (Engine.isStudioMode() == true) { return false; }
         var forms = Engine.theApp.databaseObjectsManager.getOriginalProjectByName("C8Oforms");

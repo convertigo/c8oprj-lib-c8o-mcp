@@ -72,6 +72,7 @@ if (typeof C8O === "undefined") { var C8O = {}; }
 if (typeof include === "function") {
   include("js/conversation_model.js");
   try { include("js/gateway_models.js"); } catch (_noGatewayModels) {}
+  include("js/user_key_server_policy.js");
 }
 C8O.imageDescribe = C8O.imageDescribe || {};
 
@@ -582,8 +583,10 @@ C8O.imageDescribe = C8O.imageDescribe || {};
       return false;
     }
     return {
-      // the server's key: the symbol agentbridge.gateway.apikey.secret, else the key file, else KEY_ENV
+      // the server's key: the symbol agentbridge.gateway.apikey.secret, else the key file, else KEY_ENV; never on a server
+      // with per-user Tigo keys (js/user_key_server_policy.js)
       readKey: function () {
+        if (C8O.userKeyServerPolicy) { C8O.userKeyServerPolicy.assertServerKey("This image description"); }
         return str(C8O.tigoServerGatewayKey(String(Engine.USER_WORKSPACE_PATH)));
       },
       // the context of the vision model on this engine's gateway (js/gateway_models.js); keyFn gives the key of the call
@@ -676,6 +679,10 @@ C8O.imageDescribe = C8O.imageDescribe || {};
     var auth = C8O.mcpAuth.authenticateRequest(contextObject);
     if (!auth.authenticated || auth.kind === "nocode" || auth.scope !== "mcp:full") {
       throw new Error("A full Convertigo MCP bearer token is required");
+    }
+    // a server with per-user Tigo keys makes no call with the server's key, before any image is read (user_key_server_policy.js)
+    if (C8O.userKeyServerPolicy) {
+      C8O.userKeyServerPolicy.assertAllows("tools_image_describe", contextObject);
     }
     // the vision model the Agent Bridge published for the conversation of the request, if any
     if (params && C8O.conversationModel) {

@@ -1065,10 +1065,11 @@ if (methodName === "initialize") {
   if (!mappingError && gatewayPolicy && !gatewayPolicy.allows(targetSequence)) {
     mappingError = { status: "403", code: "-32601", message: gatewayPolicy.refusal(targetSequence) };
   }
-  // A server with per-user Tigo keys runs no agent outside the Bridge's confinement: whatever the bearer.
+  // A server with per-user Tigo keys runs no agent outside the Bridge's confinement and no model call with the server's
+  // key: whatever the bearer.
   var userKeyServer = C8O.userKeyServerPolicy || null;
   if (!mappingError && userKeyServer && !userKeyServer.allows(targetSequence)) {
-    mappingError = { status: "403", code: "-32601", message: userKeyServer.refusal(targetSequence), data: { code: userKeyServer.CODE } };
+    mappingError = { status: "403", code: "-32601", message: userKeyServer.refusal(targetSequence), data: { code: userKeyServer.codeOf(targetSequence) } };
   }
   // The edit profile of the conversation (js/edit_profile.js): yaml runs no tool that changes a project, nor such a
   // tool through requestable-execute or a constructor sub-agent (batch-call refuses its inner calls itself).
@@ -1077,8 +1078,9 @@ if (methodName === "initialize") {
   if (editProfileRefused.length) {
     mappingError = { status: "403", code: "-32601", message: editProfilePolicy.refusal(editProfileRefused), data: { editProfile: editProfilePolicy.current() } };
   }
-  // The text review of project-lint calls a gateway model too: the agent reviews the texts itself.
-  if (!mappingError && targetSequence === "tools_project_lint" && gatewayPolicy && gatewayPolicy.active() && toolArgs) {
+  // The text review of project-lint calls a gateway model too, with the server's key: the agent reviews the texts itself.
+  if (!mappingError && targetSequence === "tools_project_lint" && toolArgs &&
+      ((gatewayPolicy && gatewayPolicy.active()) || (userKeyServer && userKeyServer.active()))) {
     toolArgs.checkTexts = false;
   }
   if (!mappingError && C8O.nocodeToolPolicy.active() && !C8O.nocodeToolPolicy.allows(targetSequence)) {

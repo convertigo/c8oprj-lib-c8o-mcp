@@ -80,7 +80,8 @@ test('the readers take the server key from the contract only, and their errors n
   }
   assert.match(read('nocode_form_generate.js'), /function serverKey\(\) \{\n\s+return str\(C8O\.tigoServerGatewayKey\(String\(Engine\.USER_WORKSPACE_PATH\)\)\);/);
   assert.match(read('subagents.js'), /readKey: function \(\) \{\n\s+return str\(C8O\.tigoServerGatewayKey\(workspace\)\);/);
-  assert.match(read('tools_image_describe.js'), /readKey: function \(\) \{\n\s+return str\(C8O\.tigoServerGatewayKey\(String\(Engine\.USER_WORKSPACE_PATH\)\)\);/);
+  // image-describe's host first refuses on a server with per-user Tigo keys (js/user_key_server_policy.js)
+  assert.match(read('tools_image_describe.js'), /readKey: function \(\) \{\n\s+if \(C8O\.userKeyServerPolicy\) \{ C8O\.userKeyServerPolicy\.assertServerKey\("This image description"\); \}\n\s+return str\(C8O\.tigoServerGatewayKey\(String\(Engine\.USER_WORKSPACE_PATH\)\)\);/);
   // per-user keys stay first in the generator: a handle, else a refusal on a per-user server, else the server key
   assert.match(read('nocode_form_generate.js'), /if \(perUserKeys\(\)\) \{\n\s+return \{ error: \{ code: "gateway_credential_missing"[\s\S]{0,200}var key = serverKey\(\);/);
   assert.match(read('nocode_form_generate.js'), /code: "no_gateway_key", message: "No Convertigo agent key on this server: set the global symbol agentbridge\.gateway\.apikey\.secret\."/);

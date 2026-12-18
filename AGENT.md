@@ -97,7 +97,13 @@ Do not present planner/specialist routing, benchmark flows, or manual YAML editi
   `C8Oforms.tigo.server.id`, or seen since the engine started), the tools that start an agent outside the Agent Bridge
   (`subagent-run`, `browser-verify`) are refused whatever the bearer: `js/user_key_server_policy.js` removes them from
   the tool list, the router answers `agent_isolation_unavailable`, and `C8O.subagents.run` refuses to start. A tool
-  added later that starts an agent goes into its `AGENT_TOOLS`. Test: `tests/scripts/validate_user_key_server_policy.cjs`.
+  added later that starts an agent goes into its `AGENT_TOOLS`. The MCP's own gateway calls with the server's key are
+  refused there too (contract A4: no fallback to the server key): `image-describe` the same way (`SERVER_KEY_TOOLS`,
+  code `user_key_required`), and inside other tools `assertServerKey` skips the call (the description of
+  `nocode-form-preview-capture` answers `descriptionError`, the text review of `project-lint` is skipped). Flash
+  (`nocode_form_generate`) uses the user's key behind its handle and the same detection. A new tool or helper that calls
+  the gateway with the server's key goes into `SERVER_KEY_TOOLS` or calls `assertServerKey` first. Test:
+  `tests/scripts/validate_user_key_server_policy.cjs`.
 - "Confirmer avant de modifier" and "Lecture seule" of a Studio's Tigo panel: the router holds every write of a managed
   token (Tigo's agents and their sub-agents) until the user answers a card, or refuses it in read-only mode
   (`js/studio_write_confirm.js`, the wait of `js/nocode_write_confirm.js`). Every `tools_*` sequence is in its
