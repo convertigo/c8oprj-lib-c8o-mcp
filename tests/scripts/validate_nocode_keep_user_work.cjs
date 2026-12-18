@@ -424,6 +424,33 @@ test('the action a trigger listens to, marks the viewer removes and marks no flo
   assert.match(read('resources/convertigo-nocode/readable-interface.md'), /`<div data-c8o-click="fruits"><h3>Fruits<\/h3><\/div>` and the trigger `\{on:"content_click", field:"carte_fruits"\}`/);
 });
 
+// #2201: a description that shows {{ actions.<step> }}, whose step of computation marks its parts with api.clickable, was
+// told content_click_unmarked while the click worked in the preview. The marks are read through {{ actions.<step> }} and
+// through the steps a formula reads; a formula that marks nothing is still told.
+test('content_click reads the marks of a step shown as {{ actions.<step> }} and of the steps it reads (#2201)', () => {
+  const h = harness();
+  const id = created(h, { name: 'Arbre', navigationMode: 'custom', pages: [{ name: 'A', fields: [
+    { type: 'description', name: 'arbre', description: '<p>Arbre</p>{{ actions.dessin }}' },
+    { type: 'description', name: 'relayee', description: '{{ actions.relais }}' },
+    { type: 'description', name: 'muette', description: '{{ actions.texte }}' },
+    { type: 'text', name: 'ouverts', label: 'Ouverts' }
+  ] }], flows: [
+    { id: 'formulas', name: 'Formules', elements: [
+      { type: 'business_logic', name: 'dessin', expression: "['a', 'b'].map(k => `<li ${api.clickable(k, 'toggle')}>${api.escape(k)}</li>`).join('')" },
+      { type: 'business_logic', name: 'relais', expression: '`<ul>${actions.dessin}</ul>`' },
+      { type: 'business_logic', name: 'texte', expression: "'<p>Rien</p>'" }
+    ] },
+    { id: 'c_arbre', name: 'Clic arbre', triggers: [{ on: 'content_click', field: 'arbre', action: 'toggle' }], elements: [{ type: 'set_value', targetField: 'ouverts', value: '{{ api.event.value }}', mode: 'toggle' }] },
+    { id: 'c_relayee', name: 'Clic relayé', triggers: [{ on: 'content_click', field: 'relayee', action: 'toggle' }], elements: [{ type: 'set_value', targetField: 'ouverts', value: '{{ api.event.value }}', mode: 'toggle' }] },
+    { id: 'c_muette', name: 'Clic muet', triggers: [{ on: 'content_click', field: 'muette' }], elements: [{ type: 'set_value', targetField: 'ouverts', value: '{{ api.event.value }}' }] }
+  ] });
+  const form = h.state.forms[id];
+  assert.equal(form.formulaire.find(item => item.name === 'arbre').config.html, '<p>Arbre</p>{{ actions.dessin }}', 'the HTML keeps the token as written');
+  const told = clickCodes(clone(h.client.validate(form, h.auth)).validation);
+  assert.deepEqual(told.map(w => w.code + ' ' + w.message.split(', but ')[0]), ['content_click_unmarked The flow "Clic muet" runs on a click in the description muette']);
+  assert.match(told[0].message, /its HTML has no mark of a click \(data-c8o-click\), and no formula it shows marks one/);
+});
+
 // ---- 4. the rules of every turn --------------------------------------------------------------------------------------
 
 test('the core of the skill, read at every turn, keeps the user\'s work and answers questions, within its budget', () => {

@@ -2095,7 +2095,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         navigationMode: { type: "string", enum: ["tabs", "buttons", "custom"], description: "Navigation used for an added page. Omit to inherit the adjacent page's navigation; custom disables automatic tabs/buttons." },
         pageObject: { type: "object", additionalProperties: true, description: "Page payload for add_page/update_page, for example {name:'Details', iconName:'people', enabledTab:true}." },
         fieldObject: { type: "object", additionalProperties: true, description: "Component payload for add_field/add_component. Use reduced component shape: {type:'text', name:'child_name', description:'Child name', mandatory:true} or {type:'layout', name:'row', children:[...]}." },
-        patch: { type: "object", additionalProperties: true, description: "JSON merge patch for set_root/update_page/update_field/update_flow/update_flow_element. For component config, patch under config, e.g. {config:{mandatory:false, label:'Name'}}. update_flow: {name, triggers, elements}, each list whole." },
+        patch: { type: "object", additionalProperties: true, description: "JSON merge patch for set_root/update_page/update_field/update_flow/update_flow_element. For component config, patch under config, e.g. {config:{mandatory:false, label:'Name'}}. update_flow: {name, triggers, elements}, each list whole. update_flow_element with another type: the step is replaced (its id, name and place kept), not merged." },
         pageData: { type: "object", additionalProperties: true, description: "Page object for add_page/update_page." },
         flowData: { type: "object", additionalProperties: true, description: "Flow object for add_flow/update_flow." }
       },

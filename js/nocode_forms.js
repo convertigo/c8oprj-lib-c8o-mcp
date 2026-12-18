@@ -682,22 +682,52 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       found.honored++;
       if (named == null || named === "") { found.bare = true; } else { action(named); }
     });
-    // the formulas the description shows: {{ name }} or {{ name(...) }}, and the $$START<id>...END<id>$$ of No Code Studio
+    // the formulas the description shows: {{ name }} or {{ name(...) }}, {{ actions.<name> }} (#2201: the marks of a step of
+    // computation shown that way were not read, and its trigger was told unmarked while the click worked), and the
+    // $$START<id>...END<id>$$ of No Code Studio
     var shown = [];
-    html.replace(/\{\{\s*([A-Za-z_$][\w$]*)/g, function (all, name) { if (formulas.byName[name]) { shown.push(formulas.byName[name]); } return all; });
+    html.replace(/\{\{\s*([A-Za-z_$][\w$]*)/g, function (all, name) { if (name !== "actions" && formulas.byName[name]) { shown.push(formulas.byName[name]); } return all; });
+    html.replace(/\{\{\s*actions\s*\.\s*([A-Za-z_$][\w$]*)/g, function (all, name) { if (formulas.byName[name]) { shown.push(formulas.byName[name]); } else { found.unknown = true; } return all; });
     html.replace(/\$\$START(\d+)/g, function (all, id) { if (formulas.byId[id]) { shown.push(formulas.byId[id]); } return all; });
-    shown.forEach(function (formula) {
-      var script = JSON.stringify(formula.sources || formula.expression || "");
-      var calls = script.match(/api\.clickable\s*\(/g) || [];
-      var literal = [];
-      script.replace(/api\.clickable\s*\(\s*[^,()]*,\s*\\?["'`]([A-Za-z][A-Za-z0-9_-]{0,39})\\?["'`]\s*\)/g, function (all, name) { literal.push(name); return all; });
-      var single = (script.match(/api\.clickable\s*\(\s*[^,()]*\)/g) || []).length;
-      // a formula that reads a step: actions.<x> as written, or the reference No Code Studio (and the tools) save for it
-      if (/\bactions\.[A-Za-z_$]/.test(script) || /pathPrefix\\*"\s*:\s*\\*"actions\\*"/.test(script) || literal.length + single < calls.length || /data-c8o-click/.test(script)) { found.unknown = true; }
-      if (calls.length) { found.honored += calls.length; }
-      if (single) { found.bare = true; }
-      literal.forEach(action);
+    // a reference to a step that is no formula: what it shows is not known
+    html.replace(/\$\$START(\d+)(\{[\s\S]*?\})END\1\$\$/g, function (all, id, meta) { if (!formulas.byId[id] && /"pathPrefix"\s*:\s*"actions"/.test(meta)) { found.unknown = true; } return all; });
+    var seen = {};
+    shown.forEach(function (formula) { formulaClickMarks(formula, formulas, found, action, seen); });
+    return found;
+  }
+  // The texts of a step (its expression and every text of its sources), as the viewer runs them.
+  function stepTexts(value, out) {
+    if (typeof value === "string") { out.push(value); } else if (Array.isArray(value)) { value.forEach(function (item) { stepTexts(item, out); }); } else if (isPlainObjectValue(value)) { Object.keys(value).forEach(function (key) { stepTexts(value[key], out); }); }
+    return out;
+  }
+  // The marks a formula writes (api.clickable), and those of the formulas it reads (actions.<name>, or the reference No Code
+  // Studio and the tools save for a step, pathPrefix actions), followed from one to the next (#2201). Its marks cannot be
+  // read (unknown) when it names an action in a variable, writes data-c8o-click itself, or reads a step that is no formula.
+  function formulaClickMarks(formula, formulas, found, action, seen) {
+    var key = String(formula.id != null ? formula.id : formula.name);
+    if (seen[key]) { return; }
+    seen[key] = true;
+    var script = stepTexts([formula.sources, formula.expression], []).join("\n");
+    var calls = script.match(/api\.clickable\s*\(/g) || [];
+    var literal = [];
+    script.replace(/api\.clickable\s*\(\s*[^,()]*,\s*\\?["'`]([A-Za-z][A-Za-z0-9_-]{0,39})\\?["'`]\s*\)/g, function (all, name) { literal.push(name); return all; });
+    var single = (script.match(/api\.clickable\s*\(\s*[^,()]*\)/g) || []).length;
+    if (literal.length + single < calls.length || /data-c8o-click/.test(script)) { found.unknown = true; }
+    if (calls.length) { found.honored += calls.length; }
+    if (single) { found.bare = true; }
+    literal.forEach(action);
+    var reads = [];
+    var references = 0;
+    script.replace(/\bactions\s*\.\s*([A-Za-z_$][\w$]*)/g, function (all, name) { if (formulas.byName[name]) { reads.push(formulas.byName[name]); } else { found.unknown = true; } return all; });
+    script.replace(/\$\$START(\d+)(\{[\s\S]*?\})END\1\$\$/g, function (all, id, meta) {
+      if (!/"pathPrefix"\s*:\s*"actions"/.test(meta)) { return all; }
+      references++;
+      if (formulas.byId[id]) { reads.push(formulas.byId[id]); } else { found.unknown = true; }
+      return all;
     });
+    // a reference saved otherwise than as a text (pathPrefix actions in an object of its sources): not followed
+    if (!references && /pathPrefix\\*"\s*:\s*\\*"actions\\*"/.test(JSON.stringify(formula.sources || ""))) { found.unknown = true; }
+    reads.forEach(function (read) { formulaClickMarks(read, formulas, found, action, seen); });
     return found;
   }
   function clickWarnings(form, byId, indexOf) {
@@ -3952,6 +3982,10 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       var step = stepOfOperation(flow, op);
       if (!step) { return op; }
       var patch = op[carrier];
+      // #2203: a patch of another type replaces the step; C8Oforms compiles it whole as add_flow_element compiles a step
+      // (c8oforms-v140), and probing its keys on the old type would refuse what the new type reads
+      var patchType = hasOwn(patch, "type") && patch.type != null ? trimmed(patch.type) : "";
+      if (patchType.length && (patchType === "confirm" ? "if_else" : patchType) !== step.type) { return op; }
       var readByForms = STEP_PATCH_READ_BY_FORMS[step.type] || [];
       var reduced = Object.keys(patch).filter(function (key) { return !hasOwn(step, key) && STEP_NATIVE_KEYS.indexOf(key) < 0 && readByForms.indexOf(key) < 0; });
       if (!reduced.length) { return op; }

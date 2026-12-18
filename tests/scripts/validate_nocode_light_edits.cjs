@@ -627,6 +627,26 @@ test('update_flow_element reads a patch in the reduced shape as add_flow_element
   assert.deepEqual(step('pose').sources.self.vars.selfVar, { str: 'api.event.value', type: 'ts' });
 });
 
+// #2203: a « Message » step turned « Envoyer » through update_flow_element kept the text and the settings of the toast. A
+// patch of another type replaces the step in C8Oforms (c8oforms-v140); its reduced keys are no longer probed on the old type.
+test('update_flow_element with another type replaces the step, its reduced keys read for the new type (#2203)', () => {
+  const h = harness();
+  const created = clone(h.client.create(clickFlowPage(), h.auth));
+  assert.equal(created.saved, true, JSON.stringify(created.validation || created.error));
+  const steps = () => h.state.forms[created.id].flows.find(f => f.id === 'clic').elements;
+  const before = steps().find(e => e.name === 'msg');
+  const order = steps().map(e => String(e.id));
+  const r = clone(h.client.edit(created.id, [{ action: 'update_flow_element', flowId: 'clic', elementName: 'msg', patch: { type: 'set_value', targetField: 'autre', value: '{{ api.event.value }}' } }], h.auth));
+  assert.equal(r.saved, true, JSON.stringify(r.error || r.validation));
+  const step = steps().find(e => e.name === 'msg');
+  assert.equal(step.type, 'set_value');
+  assert.equal(String(step.id), String(before.id));
+  assert.deepEqual(steps().map(e => String(e.id)), order);
+  assert.equal(String(step.config.targetElement), String(h.state.forms[created.id].formulaire.find(f => f.name === 'autre').id));
+  assert.equal(step.sources.self.vars.selfVar.str, '{{ api.event.value }}');
+  for (const key of ['position', 'color', 'duration', 'closeBtn']) { assert.ok(!(key in step.config), 'config.' + key + ' of the toast is gone'); }
+});
+
 test('update_flow_element refuses a key that changes nothing or adds steps, and a write that changes nothing is not saved', () => {
   const h = harness();
   const created = clone(h.client.create(clickFlowPage(), h.auth));
