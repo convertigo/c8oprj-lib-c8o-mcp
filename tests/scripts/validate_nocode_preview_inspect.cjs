@@ -288,11 +288,14 @@ test('the tool is wired: sequence, project, router, No Code profile, schemas, re
   assert.match(project, /↓tools_nocode_form_preview_inspect \[sequences\.GenericSequence\]: 🗏 sequences\/tools_nocode_form_preview_inspect\.yaml/);
   const sequence = fs.readFileSync(path.join(root, '_c8oProject/sequences/tools_nocode_form_preview_inspect.yaml'), 'utf8');
   assert.match(sequence, /include\("js\/nocode_preview_capture\.js"\);\n\s+include\("js\/nocode_preview_inspect\.js"\);/);
-  assert.match(sequence, /C8O\.nocodePreviewInspect\.run\(\{ project: project, formId: formId, page: page, device: device, steps: steps, detail: detail, parents: parents, inspectId: inspectId, conversationId: conversationId, token: token \}/);
-  for (const name of ['project', 'formId', 'page', 'device', 'steps', 'detail', 'parents', 'inspectId', 'token', 'conversationId']) {
+  assert.match(sequence, /C8O\.nocodePreviewInspect\.run\(\{ project: project, formId: formId, page: page, device: device, steps: stepList, detail: detail, parents: parents, inspectId: inspectId, conversationId: conversationId, token: token \}/);
+  // an engine drops a sequence variable named steps: the argument steps reaches stepList through the router's aliases
+  assert.doesNotMatch(sequence, /↓steps \[variables/);
+  for (const name of ['project', 'formId', 'page', 'device', 'stepList', 'detail', 'parents', 'inspectId', 'token', 'conversationId']) {
     assert.match(sequence, new RegExp('↓' + name + ' \\[variables\\.RequestableVariable-\\d+\\]: \\n'), name + ' with the trailing space of the export');
   }
   const router = fs.readFileSync(path.join(root, 'js/mcp_endpoint_router.js'), 'utf8');
+  assert.match(router, /tools_nocode_form_preview_inspect: \{ steps: "stepList" \}/);
   assert.match(router, /if \(targetSequence === "tools_nocode_form_preview_capture" \|\| targetSequence === "tools_nocode_form_preview_inspect"\) \{\n\s+callVariables\.conversationId = managedConversationId/);
   const policy = {};
   vm.runInNewContext(fs.readFileSync(path.join(root, 'js/nocode_tool_policy.js'), 'utf8'), policy);

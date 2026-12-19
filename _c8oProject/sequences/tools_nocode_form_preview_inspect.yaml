@@ -9,7 +9,7 @@ comment: |
     include("js/nocode_preview_capture.js");
     include("js/nocode_preview_inspect.js");
     try {
-      result = C8O.nocodePreviewInspect.run({ project: project, formId: formId, page: page, device: device, steps: steps, detail: detail, parents: parents, inspectId: inspectId, conversationId: conversationId, token: token }, C8O.nocodePreviewInspect.javaHost());
+      result = C8O.nocodePreviewInspect.run({ project: project, formId: formId, page: page, device: device, steps: stepList, detail: detail, parents: parents, inspectId: inspectId, conversationId: conversationId, token: token }, C8O.nocodePreviewInspect.javaHost());
     } catch (e) {
       result = { status: "error", error: { code: "inspect_failed", message: "Unable to inspect the preview: " + (e && e.message ? e.message : e) } };
     }'
@@ -41,7 +41,7 @@ comment: |
   comment: desktop (1280 px, default) or mobile (390 px).
   description: desktop (1280 px, default) or mobile (390 px).
   value: desktop
-↓steps [variables.RequestableVariable-1793230000007]: 
+↓stepList [variables.RequestableVariable-1793230000007]: 
   comment: 'Optional short path, 10 steps at most: a list of { action: fill|click|run|page|wait, target: a ref (e12) or the name of a control, for run a button or a flow name, or the page, value: for fill, ms: for wait }. run plays a flow as a dry run.'
   description: 'Optional short path, 10 steps at most: a list of { action: fill|click|run|page|wait, target: a ref (e12) or the name of a control, for run a button or a flow name, or the page, value: for fill, ms: for wait }. run plays a flow as a dry run.'
 ↓detail [variables.RequestableVariable-1793230000011]: 

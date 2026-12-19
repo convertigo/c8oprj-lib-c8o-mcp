@@ -615,6 +615,9 @@ var ARGUMENT_ALIASES = {
   tools_nocode_decision_ask: { choices: "options", request: "requestId" },
   tools_nocode_validation_ask: { formId: "id", applicationId: "id", appId: "id", pageName: "page", pageTechName: "page", request: "requestId" },
   tools_nocode_publish_ask: { formId: "id", applicationId: "id", appId: "id" },
+  // nocode-form-preview-inspect: its steps reach the variable stepList, as for next-steps (the live proof of 19/12 ran
+  // every inspection without its steps)
+  tools_nocode_form_preview_inspect: { steps: "stepList" },
   tools_next_steps: { steps: "stepList", nextSteps: "stepList", next_steps: "stepList", items: "stepList", suggestions: "stepList", offers: "stepList", followUps: "stepList" },
   // Its answer gives nextCursor and says to browse with cursor, which the sequence reads as _nextCursor: an agent that
   // passed cursor got the first page again.
