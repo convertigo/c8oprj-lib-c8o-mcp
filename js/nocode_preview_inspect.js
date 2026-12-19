@@ -31,10 +31,13 @@ C8O.nocodePreviewInspect = C8O.nocodePreviewInspect || {};
   var POLL_MS = 250;
   var EXPIRES_MS = 60000;
   var DEVICES = { desktop: true, mobile: true };
-  var ACTIONS = { fill: true, click: true, page: true, wait: true };
+  var ACTIONS = { fill: true, click: true, run: true, page: true, wait: true };
   var MAX_STEPS = 10;
   var MAX_TREE = 80;
   var MAX_TEXT = 1500;
+  var MAX_DETAIL = 3;
+  var MAX_PARENTS = 5;
+  var MAX_HTML = 8192;
 
   var REASONS = {
     no_page: "No No Code Studio page with this Tigo conversation took the request: the preview can only be inspected while the user has No Code Studio open with Tigo.",
@@ -65,7 +68,8 @@ C8O.nocodePreviewInspect = C8O.nocodePreviewInspect || {};
   }
 
   // The steps of a short path, as the agent gives them (an array, or its JSON text: a client may send arrays as text).
-  // Each is { action: fill|click|page|wait, target, value, ms }; null with an error when one is not.
+  // Each is { action: fill|click|run|page|wait, target, value, ms }; null with an error when one is not. run plays the flow
+  // of a button, or a flow by its name, as a dry run.
   api.steps = function (value) {
     var list = value;
     // on the engine a tool argument arrives as a Java string (typeof "object"): read every non-array as text
@@ -96,11 +100,11 @@ C8O.nocodePreviewInspect = C8O.nocodePreviewInspect || {};
       var step = list[i] || {};
       var action = trimmed(step.action).toLowerCase();
       if (!ACTIONS[action]) {
-        return { error: "Step " + (i + 1) + ": action is fill, click, page or wait." };
+        return { error: "Step " + (i + 1) + ": action is fill, click, run, page or wait." };
       }
       var target = trimmed(step.target);
       if (action !== "wait" && !target.length) {
-        return { error: "Step " + (i + 1) + ": target is the ref of a control (e12, from this tool's controls), its name as shown, or for page the page." };
+        return { error: "Step " + (i + 1) + ": target is the ref of a control (e12, from this tool's controls), its name as shown, for run a button or a flow name, or for page the page." };
       }
       if (target.length > 120) {
         return { error: "Step " + (i + 1) + ": target is 120 characters at most." };
@@ -118,6 +122,86 @@ C8O.nocodePreviewInspect = C8O.nocodePreviewInspect || {};
       steps.push(out);
     }
     return { steps: steps };
+  };
+
+  // The elements to read in detail after the steps: refs of this tool's controls (e12) or names they show, as a list,
+  // its JSON text or a text with commas; parents is how many boxes around each one (0 to 5).
+  api.detail = function (value, parents) {
+    var list = value;
+    if (list != null && !Array.isArray(list)) {
+      list = String(list);
+    }
+    if (typeof list === "string") {
+      var text = trimmed(list);
+      if (!text.length) {
+        return { detail: null };
+      }
+      if (text.charAt(0) === "[") {
+        try {
+          list = JSON.parse(text);
+        } catch (_notJson) {
+          return { error: "detail is a list of refs (e12) or names, as JSON or separated by commas." };
+        }
+      } else {
+        list = text.split(",");
+      }
+    }
+    if (list == null) {
+      return { detail: null };
+    }
+    if (!Array.isArray(list)) {
+      return { error: "detail is a list of refs (e12) or names." };
+    }
+    var targets = [];
+    for (var i = 0; i < list.length; i++) {
+      var target = trimmed(list[i]);
+      if (!target.length) {
+        continue;
+      }
+      if (target.length > 120) {
+        return { error: "A detail target is 120 characters at most." };
+      }
+      if (targets.indexOf(target) < 0) {
+        targets.push(target);
+      }
+    }
+    if (!targets.length) {
+      return { detail: null };
+    }
+    if (targets.length > MAX_DETAIL) {
+      return { error: "At most " + MAX_DETAIL + " elements in detail per call." };
+    }
+    var depth = parents == null || !trimmed(parents).length ? 0 : Number(trimmed(parents));
+    if (!isFinite(depth) || depth < 0) {
+      return { error: "parents is a number from 0 to " + MAX_PARENTS + "." };
+    }
+    return { detail: { targets: targets, parents: Math.min(Math.floor(depth), MAX_PARENTS) } };
+  };
+
+  // One element in detail, as the panel read it, within the limits of the answer.
+  api.detailOf = function (item) {
+    item = item && typeof item === "object" ? item : {};
+    if (item.error) {
+      return { target: trimmed(item.target), error: trimmed(item.error).substring(0, 300) };
+    }
+    var out = { target: trimmed(item.target) };
+    ["ref", "tag", "masked"].forEach(function (key) {
+      if (item[key] != null && trimmed(item[key]).length) {
+        out[key] = item[key];
+      }
+    });
+    var html = trimmed(item.html);
+    out.html = html.length > MAX_HTML ? html.substring(0, MAX_HTML) + "…" : html;
+    if (trimmed(item.shadowHtml).length) {
+      out.shadowHtml = trimmed(item.shadowHtml).substring(0, 2000);
+    }
+    if (item.styles && typeof item.styles === "object") {
+      out.styles = item.styles;
+    }
+    if (Array.isArray(item.parents) && item.parents.length) {
+      out.parents = item.parents.slice(0, MAX_PARENTS);
+    }
+    return out;
   };
 
   // A control of the report as one line: e5 textbox "Full name" = "Ada" (required) [58,427 269x23]
@@ -331,7 +415,7 @@ C8O.nocodePreviewInspect = C8O.nocodePreviewInspect || {};
           out.target = step.target;
         }
         out.ok = step.ok === true;
-        ["error", "left", "page", "overlays", "dialogs", "popups", "held", "newErrors", "newFailedCalls"].forEach(function (key) {
+        ["error", "left", "page", "overlays", "dialogs", "popups", "held", "newErrors", "newFailedCalls", "values", "flows", "flowSteps", "calls"].forEach(function (key) {
           if (step[key] != null && !(Array.isArray(step[key]) && !step[key].length)) {
             out[key] = step[key];
           }
@@ -353,13 +437,20 @@ C8O.nocodePreviewInspect = C8O.nocodePreviewInspect || {};
     if (report.left) {
       answer.left = report.left;
     }
+    if (report.trace === "values") {
+      answer.traceNote = "This viewer shows no flow steps (an older No Code Studio): values and held calls only.";
+    }
+    if (Array.isArray(report.details) && report.details.length) {
+      answer.details = report.details.slice(0, MAX_DETAIL).map(api.detailOf);
+    }
     var defects = answer.issues.filter(function (issue) { return !issue.info; }).length;
     answer.next = answer.ready
       ? (defects || answer.errors.length || answer.failedCalls.some(function (call) { return !call.studio; })
         ? "Fix in the form what issues, errors and failedCalls show (not the files of No Code Studio, studio: true), then inspect again (at most 2 rounds). "
         : "Nothing wrong was measured at this width. ") +
         "These are measures of the saved form in the user's browser at " + viewport.width + " px, as that user sees it. held: calls a step would " +
-        "have sent and that may write data, never sent; to test a write, write announced test data with the no-code tools. The refs (e12) " +
+        "have sent and that may write data, never sent; a flow runs as a dry run: notSent is what it would have sent, flowSteps what each " +
+        "step computed, values the fields a step changed. To test a real write, write announced test data with the no-code tools. The refs (e12) " +
         "of this page hold for the steps of your next call on it; controls lists what a screen reader reads."
       : answer.message;
     return answer;
@@ -401,6 +492,10 @@ C8O.nocodePreviewInspect = C8O.nocodePreviewInspect || {};
     var parsed = api.steps(params.steps);
     if (parsed.error) {
       return { status: "error", error: { code: "invalid_steps", message: parsed.error } };
+    }
+    var detail = api.detail(params.detail, params.parents);
+    if (detail.error) {
+      return { status: "error", error: { code: "invalid_detail", message: detail.error } };
     }
     var read = host.getForm(formId, trimmed(params.project) || "C8Oforms", trimmed(params.token));
     if (!read || read.status === "auth_required") {
@@ -451,6 +546,7 @@ C8O.nocodePreviewInspect = C8O.nocodePreviewInspect || {};
         page: pageDef ? trimmed(pageDef.pageTechName) : trimmed(params.page),
         device: device,
         steps: parsed.steps,
+        detail: detail.detail,
         createdAt: now,
         expiresAt: now + EXPIRES_MS,
         status: "pending",

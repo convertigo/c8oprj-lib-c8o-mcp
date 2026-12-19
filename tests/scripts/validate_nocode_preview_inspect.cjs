@@ -15,7 +15,7 @@ vm.runInNewContext(fs.readFileSync(path.join(root, 'js/nocode_preview_inspect.js
 const inner = sandbox.C8O.nocodePreviewInspect;
 // the answers of the sandbox as plain values of this realm
 const plain = value => value === undefined ? value : JSON.parse(JSON.stringify(value));
-const api = { run: (params, host) => plain(inner.run(params, host)), steps: value => plain(inner.steps(value)) };
+const api = { run: (params, host) => plain(inner.run(params, host)), steps: value => plain(inner.steps(value)), detail: (value, parents) => plain(inner.detail(value, parents)) };
 
 class FakeMap {
   constructor() { this.m = new Map(); }
@@ -217,6 +217,59 @@ test('the refusals: no form, device, steps, page, rights', () => {
   assert.equal(api.run({ formId: '1' }, anonymous.host).error.code, 'auth_required');
 });
 
+test('a dry run and elements in detail: the request carries them, the answer says what the flow computed and would have sent', () => {
+  let seen = null;
+  const report = Object.assign({}, REPORT, {
+    trace: 'flows',
+    held: [],
+    steps: [
+      { action: 'fill', target: 'Quantity', ok: true, appeared: [], disappeared: [], values: { qty: '3', total: '37.5' }, tree: [], issues: [] },
+      { action: 'run', target: 'Order', ok: true, appeared: ['Order sent'], disappeared: [],
+        flows: [{ flow: 'Send order', steps: 2, notSent: [{ step: 'sendOrder', actions: { 'lib_BaseRow.forms_create': { enabled: true, vars: { amount: '37.5', password: '•••' } } } }] }],
+        flowSteps: [{ name: 'computeTotal', type: 'business_logic', flow: 'Send order', value: '37.5', vars: { selfVar: '37.5' } }, { name: 'sendOrder', type: 'submit', flow: 'Send order' }],
+        calls: [{ requestable: 'lib_BaseRow.forms_list', params: { table: 12 } }],
+        tree: [{ ref: 'e3', role: 'button', name: 'Order', box: [10, 400, 120, 40] }], issues: [] }
+    ],
+    details: [
+      { target: 'e3', ref: 'e3', tag: 'ion-button', html: '<ion-button>Order</ion-button>' + 'x'.repeat(9000), shadowHtml: '<button class="button-native"></button>',
+        styles: { box: [10, 400, 120, 40], display: 'inline-block', padding: '0px 16px' }, parents: [{ tag: 'div', class: 'actions', styles: { display: 'flex', gap: '8px' } }] },
+      { target: 'Nope', error: 'No element "Nope" on the page.' }
+    ]
+  });
+  const w = world({ play: (now, map) => {
+    const r = requestIn(map);
+    if (r.status === 'pending') { seen = r; set(map, { status: 'taken', takenAt: now }); }
+    else if (r.status === 'taken') set(map, { status: 'done', result: { report } });
+  } });
+  const answer = api.run({ formId: '1797616184534', device: 'mobile', steps: '[{"action":"fill","target":"Quantity","value":"3"},{"action":"run","target":"Order"}]', detail: 'e3, Nope', parents: '2' }, w.host);
+  assert.deepEqual(seen.steps, [{ action: 'fill', target: 'Quantity', value: '3' }, { action: 'run', target: 'Order' }]);
+  assert.deepEqual(seen.detail, { targets: ['e3', 'Nope'], parents: 2 });
+  assert.deepEqual(answer.steps[0].values, { qty: '3', total: '37.5' });
+  assert.equal(answer.steps[1].flows[0].notSent[0].actions['lib_BaseRow.forms_create'].vars.amount, '37.5');
+  assert.deepEqual(answer.steps[1].flowSteps.map(x => x.name), ['computeTotal', 'sendOrder']);
+  assert.equal(answer.steps[1].calls[0].requestable, 'lib_BaseRow.forms_list');
+  assert.equal(answer.details[0].tag, 'ion-button');
+  assert.ok(answer.details[0].html.length <= 8193, 'the HTML is capped at 8 KB');
+  assert.equal(answer.details[0].parents[0].styles.display, 'flex');
+  assert.match(answer.details[1].error, /No element "Nope"/);
+  assert.match(answer.next, /a flow runs as a dry run: notSent is what it would have sent/);
+  assert.equal(answer.traceNote, undefined);
+  assert.equal(inner.answer({ id: 'x', device: 'mobile' }, Object.assign({}, REPORT, { trace: 'values' })).traceNote.length > 0, true, 'an older viewer: values and held calls only');
+});
+
+test('detail is checked and bounded; run is a step', () => {
+  assert.deepEqual(api.detail('', null), { detail: null });
+  assert.deepEqual(api.detail('["e1","e1"," Order "]', 9), { detail: { targets: ['e1', 'Order'], parents: 5 } });
+  assert.deepEqual(api.detail(['e1'], undefined), { detail: { targets: ['e1'], parents: 0 } });
+  assert.match(api.detail('e1,e2,e3,e4').error, /At most 3 elements/);
+  assert.match(api.detail('e1', -1).error, /parents is a number from 0 to 5/);
+  assert.match(api.detail('[oops').error, /detail is a list of refs/);
+  assert.deepEqual(api.steps([{ action: 'run', target: 'Send order' }]), { steps: [{ action: 'run', target: 'Send order' }] });
+  assert.match(api.steps([{ action: 'run' }]).error, /for run a button or a flow name/);
+  const w = world();
+  assert.equal(api.run({ formId: '1', detail: 'e1,e2,e3,e4' }, w.host).error.code, 'invalid_detail');
+});
+
 test('steps arrive as JSON text on the engine and are checked and bounded', () => {
   const parsed = api.steps('[{"action":"FILL","target":"e3","value":"' + 'x'.repeat(600) + '"},{"action":"wait","ms":99999},{"action":"page","target":"2"}]');
   assert.equal(parsed.error, undefined);
@@ -235,8 +288,8 @@ test('the tool is wired: sequence, project, router, No Code profile, schemas, re
   assert.match(project, /↓tools_nocode_form_preview_inspect \[sequences\.GenericSequence\]: 🗏 sequences\/tools_nocode_form_preview_inspect\.yaml/);
   const sequence = fs.readFileSync(path.join(root, '_c8oProject/sequences/tools_nocode_form_preview_inspect.yaml'), 'utf8');
   assert.match(sequence, /include\("js\/nocode_preview_capture\.js"\);\n\s+include\("js\/nocode_preview_inspect\.js"\);/);
-  assert.match(sequence, /C8O\.nocodePreviewInspect\.run\(\{ project: project, formId: formId, page: page, device: device, steps: steps, inspectId: inspectId, conversationId: conversationId, token: token \}/);
-  for (const name of ['project', 'formId', 'page', 'device', 'steps', 'inspectId', 'token', 'conversationId']) {
+  assert.match(sequence, /C8O\.nocodePreviewInspect\.run\(\{ project: project, formId: formId, page: page, device: device, steps: steps, detail: detail, parents: parents, inspectId: inspectId, conversationId: conversationId, token: token \}/);
+  for (const name of ['project', 'formId', 'page', 'device', 'steps', 'detail', 'parents', 'inspectId', 'token', 'conversationId']) {
     assert.match(sequence, new RegExp('↓' + name + ' \\[variables\\.RequestableVariable-\\d+\\]: \\n'), name + ' with the trailing space of the export');
   }
   const router = fs.readFileSync(path.join(root, 'js/mcp_endpoint_router.js'), 'utf8');

@@ -122,14 +122,14 @@ test('the skill and the tool ask for a missing capability or a workaround, even 
   const skill = read('resources/convertigo-nocode/SKILL.md');
   const section = skill.slice(skill.indexOf('## Feedback to Convertigo'), skill.indexOf('NoCode bearer tokens cannot access'));
   assert.match(section, /before your final answer/);
-  assert.match(section, /You needed a capability that none of your tools gives: seeing how the saved form renders or behaves in a browser, reading the rows of a Baserow table/);
-  assert.match(section, /This counts even when no tool failed\./);
+  // the examples it gave (a browser view, Baserow rows, a calculation or a flow run) are tools now (19/12)
+  assert.match(section, /You needed a capability that none of your tools gives: anything you told the user you could not do, even when no tool failed\./);
   assert.match(section, /added a diagnostic field to the user's form, or asked the user to look, test or copy values for you/);
   assert.match(section, /Telling the user about the limitation does not replace the report: do both\./);
   assert.match(section, /never name the user's forms, pages, fields, Baserow workspaces, databases or tables/);
   assert.match(skill, /say exactly which no-code limitation blocks it\. Offer the closest no-code-safe alternative if one exists\. When `nocode-report-create` is listed, also file that limitation/);
   const tool = read('_c8oProject/sequences/tools_nocode_report_create.yaml');
-  assert.match(tool, /a capability you needed that no no-code tool gives \(seeing the saved form in a browser, reading the rows of a Baserow table, running a calculation\)/);
+  assert.match(tool, /a capability you needed that no no-code tool gives \(anything you told the user you could not do\)/);
   assert.match(tool, /File it before your final answer, even when no tool failed\./);
 });
 

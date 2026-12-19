@@ -1,7 +1,7 @@
 accessibility: Private
 comment: |
   Inspect the preview of a No Code form in the user's browser
-  Reads the preview of a form as the user's browser runs it, through the Tigo panel of the No Code Studio page the user has open: the panel opens the latest saved version out of sight in the user's tab, signed in as the user, at desktop (1280 x 800) or mobile (390 x 844) size, and answers status inspected with its texts, its controls as a screen reader reads them (refs e0, e1...), the issues of its layout (page wider than the screen, content past the edge or cut, overlapping controls, small tap targets, broken images, low contrast), the errors of its scripts and its failed calls. steps play a short path (fill, click, page, wait) and tell what each one changed; nothing is written: a call a step would send that may write data is held and named. Answers pending with an inspectId after 25 s (the panel works, or the user's tab is in the background: call again with that inspectId), or unavailable with a reason. A client outside Tigo (no conversation) gets unavailable no_conversation with previewUrl, to inspect in its own browser. Use it after creating or changing pages, on mobile and on desktop, before telling the user the work is done; no image, so it costs little and asks the user nothing.
+  Reads the preview of a form as the user's browser runs it, through the Tigo panel of the No Code Studio page the user has open: the panel opens the latest saved version out of sight in the user's tab, signed in as the user, at desktop (1280 x 800) or mobile (390 x 844) size, and answers status inspected with its texts, its controls as a screen reader reads them (refs e0, e1...), the issues of its layout (page wider than the screen, content past the edge or cut, overlapping controls, small tap targets, broken images, low contrast), the errors of its scripts and its failed calls. steps play a short path (fill, click, run, page, wait) and tell what each one changed: the texts, the field values it computed (formulas), and for a flow each of its steps and what it would have sent; a flow runs as a dry run and nothing is written: a call a step would send that may write data is held and named. detail returns the HTML (secret values masked) and the computed styles of up to 3 elements, and of the boxes around them with parents. Answers pending with an inspectId after 25 s (the panel works, or the user's tab is in the background: call again with that inspectId), or unavailable with a reason. A client outside Tigo (no conversation) gets unavailable no_conversation with previewUrl, to inspect in its own browser. Use it after creating or changing pages, on mobile and on desktop, before telling the user the work is done; no image, so it costs little and asks the user nothing.
 ↓Run [steps.SimpleStep-1793230000001]: 
   expression: |
     'include("js/nocode_forms.js");
@@ -9,7 +9,7 @@ comment: |
     include("js/nocode_preview_capture.js");
     include("js/nocode_preview_inspect.js");
     try {
-      result = C8O.nocodePreviewInspect.run({ project: project, formId: formId, page: page, device: device, steps: steps, inspectId: inspectId, conversationId: conversationId, token: token }, C8O.nocodePreviewInspect.javaHost());
+      result = C8O.nocodePreviewInspect.run({ project: project, formId: formId, page: page, device: device, steps: steps, detail: detail, parents: parents, inspectId: inspectId, conversationId: conversationId, token: token }, C8O.nocodePreviewInspect.javaHost());
     } catch (e) {
       result = { status: "error", error: { code: "inspect_failed", message: "Unable to inspect the preview: " + (e && e.message ? e.message : e) } };
     }'
@@ -42,8 +42,14 @@ comment: |
   description: desktop (1280 px, default) or mobile (390 px).
   value: desktop
 ↓steps [variables.RequestableVariable-1793230000007]: 
-  comment: 'Optional short path, 10 steps at most: a list of { action: fill|click|page|wait, target: a ref (e12) or the name of a control, or the page, value: for fill, ms: for wait }.'
-  description: 'Optional short path, 10 steps at most: a list of { action: fill|click|page|wait, target: a ref (e12) or the name of a control, or the page, value: for fill, ms: for wait }.'
+  comment: 'Optional short path, 10 steps at most: a list of { action: fill|click|run|page|wait, target: a ref (e12) or the name of a control, for run a button or a flow name, or the page, value: for fill, ms: for wait }. run plays a flow as a dry run.'
+  description: 'Optional short path, 10 steps at most: a list of { action: fill|click|run|page|wait, target: a ref (e12) or the name of a control, for run a button or a flow name, or the page, value: for fill, ms: for wait }. run plays a flow as a dry run.'
+↓detail [variables.RequestableVariable-1793230000011]: 
+  comment: 'Optional, up to 3 elements to read in detail after the steps: refs (e12) of this tool''s controls or names they show. Gives their HTML (secret values masked) and computed styles.'
+  description: 'Optional, up to 3 elements to read in detail after the steps: refs (e12) of this tool''s controls or names they show. Gives their HTML (secret values masked) and computed styles.'
+↓parents [variables.RequestableVariable-1793230000012]: 
+  comment: 'With detail: how many boxes around each element to read too (their tag, class and layout styles), 0 to 5, 0 by default.'
+  description: 'With detail: how many boxes around each element to read too (their tag, class and layout styles), 0 to 5, 0 by default.'
 ↓inspectId [variables.RequestableVariable-1793230000008]: 
   comment: The inspectId of a pending answer, to keep waiting for that inspection instead of requesting a new one.
   description: The inspectId of a pending answer, to keep waiting for that inspection instead of requesting a new one.

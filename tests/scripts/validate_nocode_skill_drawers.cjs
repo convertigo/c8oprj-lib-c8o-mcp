@@ -150,7 +150,10 @@ const DRAWER_BUDGET = 12000;
 // order); checks.md says when to inspect (each changed page on mobile, the desktop when its layout changed, before saying
 // done; steps for a button or a flow; held calls), the capture kept for the look; generation-quality.md, native-design.md
 // and external-agent.md name it; one sentence of the Next steps section shortened to stay within the budget.
-const SKILL_TEXT_SHA256 = 'c91542f34090f1891077de40c217bb2a652d88bd436241a9a99c5e5dae59adc1';
+// Then the dry run of flows and the detail of elements (19/12): checks.md says how to check a calculation or a flow with
+// steps (values, flowSteps, notSent) and a layout defect with detail; the line on missing capabilities drops its examples,
+// tools now (a browser view, Baserow rows, a calculation or a flow run).
+const SKILL_TEXT_SHA256 = '60f7dabe9a00eb1bae699df49a223f86e44913b12514192b14dbcbb20aafe63b';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

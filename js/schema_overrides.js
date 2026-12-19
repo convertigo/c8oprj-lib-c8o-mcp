@@ -1740,18 +1740,30 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         steps: {
           type: "array",
           maxItems: 10,
-          description: "Optional short path played after the first read, in the same call: what each step changed is answered. Nothing is written: a call a step would send that may write data is held.",
+          description: "Optional short path played after the first read, in the same call: what each step changed is answered (texts, field values computed, the steps of a flow). Nothing is written: a flow runs as a dry run and a call a step would send that may write data is held.",
           items: {
             type: "object",
             properties: {
-              action: { type: "string", enum: ["fill", "click", "page", "wait"], description: "fill a text field, click a control (an option of an open list too), go to a page, or wait." },
-              target: { type: "string", description: "A ref of controls (e12) from this call's read, the name of a control as shown, or for page its pageTechName, name or number from 1." },
+              action: { type: "string", enum: ["fill", "click", "run", "page", "wait"], description: "fill a text field, click a control (an option of an open list too), run the flow of a button or a flow by its name as a dry run, go to a page, or wait." },
+              target: { type: "string", description: "A ref of controls (e12) from this call's read, the name of a control as shown, for run a button or a flow name, or for page its pageTechName, name or number from 1." },
               value: { type: "string", description: "fill: the text to type." },
               ms: { type: "integer", minimum: 100, maximum: 5000, description: "wait: how long (1000 by default); else the pause after the step." }
             },
             required: ["action"],
             additionalProperties: false
           }
+        },
+        detail: {
+          type: "array",
+          maxItems: 3,
+          items: { type: "string" },
+          description: "Optional, up to 3 elements read in detail after the steps: refs (e12) of controls or names they show. Answers their HTML (secret values masked, 8 KB at most) and computed styles (box, margin, padding, border, display, overflow, font, colors, z-index)."
+        },
+        parents: {
+          type: "integer",
+          minimum: 0,
+          maximum: 5,
+          description: "With detail: how many boxes around each element to read too (tag, class, layout styles). 0 by default."
         },
         inspectId: {
           type: "string",
@@ -1791,7 +1803,9 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
       held: { type: "array", items: { type: "string" }, description: "Calls a step would have sent that may write data: never sent." },
       dialogs: { type: "array", items: openObjectSchema({}) },
       popups: { type: "array", items: { type: "string" } },
-      steps: { type: "array", items: openObjectSchema({}), description: "Each step: ok or error, what appeared and disappeared, overlays, held calls, new errors; the last one also its controls and issues." },
+      steps: { type: "array", items: openObjectSchema({}), description: "Each step: ok or error, what appeared and disappeared, values (fields it changed), flows (each run with notSent: what it would have sent), flowSteps (each step of a flow with its value and the vars its formulas gave), calls, overlays, held calls, new errors; the last one also its controls and issues." },
+      details: { type: "array", items: openObjectSchema({}), description: "The elements asked in detail: html, shadowHtml, styles, parents; or error." },
+      traceNote: { type: "string", description: "Why flow steps are missing." },
       left: { type: "string", description: "A step left the application: the path stopped there." },
       next: { type: "string" },
       previewUrl: { type: "string", description: "no_conversation: the viewer of the form on this server, to inspect in your own browser signed in as the user." },

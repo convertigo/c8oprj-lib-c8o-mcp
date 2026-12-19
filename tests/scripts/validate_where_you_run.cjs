@@ -151,7 +151,7 @@ test('the skill: one drawer for the external agent, Tigo applies the rest as wri
   // the description and the boundary read as Convertigo's, not as the agent's whole toolset
   assert.doesNotMatch(skill, /Strictly forbids|only the no-code tools may be used/);
   assert.match(skill, /^description: .*On Convertigo it forbids low-code, project, CRUD, database-object, log-view and source-file tools and shell or file access\.$/m);
-  assert.match(skill, /You needed a capability that none of your tools gives: seeing how the saved form renders or behaves in a browser/);
+  assert.match(skill, /You needed a capability that none of your tools gives: anything you told the user you could not do/);
   assert.match(skill, /Tigo's host application, or an external agent's MCP client, authenticates the user\. Do not ask the user to copy or paste a token\./);
   // the rules of the Tigo panel are kept in SKILL.md as they were
   for (const rule of [/call `next-steps` with those 1 to 3 offers as your last tool call/, /The Tigo panel shows them as buttons under your answer/,
