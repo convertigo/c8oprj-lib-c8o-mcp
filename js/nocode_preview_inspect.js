@@ -450,7 +450,7 @@ C8O.nocodePreviewInspect = C8O.nocodePreviewInspect || {};
         : "Nothing wrong was measured at this width. ") +
         "These are measures of the saved form in the user's browser at " + viewport.width + " px, as that user sees it. held: calls a step would " +
         "have sent and that may write data, never sent; a flow runs as a dry run: notSent is what it would have sent, flowSteps what each " +
-        "step computed, values the fields a step changed. To test a real write, write announced test data with the no-code tools. The refs (e12) " +
+        "step computed (skipped: a step that would send or leave the page; a page step goes to another page), values the fields a step changed. To test a real write, write announced test data with the no-code tools. The refs (e12) " +
         "of this page hold for the steps of your next call on it; controls lists what a screen reader reads."
       : answer.message;
     return answer;

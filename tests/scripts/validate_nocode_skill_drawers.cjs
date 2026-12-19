@@ -153,7 +153,9 @@ const DRAWER_BUDGET = 12000;
 // Then the dry run of flows and the detail of elements (19/12): checks.md says how to check a calculation or a flow with
 // steps (values, flowSteps, notSent) and a layout defect with detail; the line on missing capabilities drops its examples,
 // tools now (a browser view, Baserow rows, a calculation or a flow run).
-const SKILL_TEXT_SHA256 = '60f7dabe9a00eb1bae699df49a223f86e44913b12514192b14dbcbb20aafe63b';
+// Then api.debug of C8Oforms 2.4.1 (19/12): checks.md says a step that would send or leave the page is skipped in a dry run,
+// and that a formula failing on a fill shows in flowSteps.
+const SKILL_TEXT_SHA256 = 'ed5f552eb456bbfe84f3903c85d93c4cbe622f11fed58b7b668ceb9c5c04927c';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);
