@@ -988,16 +988,18 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
     return aliases[value] || value;
   }
 
+  // the color of a choice given as a plain value, by its place among the values
+  var SELECT_DEFAULT_COLORS = ["light-blue", "light-green", "light-orange", "light-red", "light-purple", "light-pink", "light-gray"];
+
   function normalizeSelectOptions(values) {
     var array = ensureArray(values);
     var out = [];
-    var colors = ["light-blue", "light-green", "light-orange", "light-red", "light-purple", "light-pink", "light-gray"];
     for (var i = 0; i < array.length; i++) {
       var value = array[i];
       if (value && typeof value === "object") {
         out.push(value);
       } else if (trimmed(value).length) {
-        out.push({ value: trimmed(value), color: colors[i % colors.length] });
+        out.push({ value: trimmed(value), color: SELECT_DEFAULT_COLORS[i % SELECT_DEFAULT_COLORS.length] });
       }
     }
     return out;
@@ -2261,7 +2263,9 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
               requestedType: field.type,
               message: "Existing field type differs from requested type. The tool does not change field types automatically."
             });
-          } else if ((field.type === "single_select" || field.type === "multiple_select") && field.values != null) {
+          } else if (field.values != null && (field.type === "single_select" || field.type === "multiple_select" ||
+              (!trimmed(field.raw.type).length && /^(single|multiple)_select$/.test(normalizeFieldType(existing.type))))) {
+            // the values of a select given without its type change it too (convertigo/C8Oforms#2225)
             updateSelectOptions(plan, tableSpec, existing, field, apply);
           } else if (field.type === "number") {
             updateNumberOptions(plan, tableSpec, existing, field, apply, bearer);
@@ -2438,50 +2442,147 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
       ". The tool widens an existing number field the schema lists; it never narrows one.";
   }
 
-  function selectOptionValueMap(options) {
-    var map = {};
-    var list = ensureArray(options);
-    for (var i = 0; i < list.length; i++) {
-      var value = list[i] && typeof list[i] === "object" ? list[i].value : list[i];
-      if (trimmed(value).length) {
-        map[trimmed(value)] = true;
-      }
-    }
-    return map;
+  // ---- the choices of an existing select (convertigo/C8Oforms#2225) ------------------------------------------------
+  // The values of an existing single or multiple select: a choice given by its id (without an id, by its value) takes the
+  // label and the color given, a choice the field does not have is added, a choice left out stays as it is (never
+  // deleted). A plain value gives no color: an existing choice keeps its own. What cannot be changed is warned.
+  function selectOptionText(option) {
+    return trimmed(option && typeof option === "object" ? option.value : option);
+  }
+
+  function selectOptionsList(options) {
+    return options.length ? options.map(function (o) { return selectOptionText(o) + " (" + o.id + ")"; }).join(", ") : "none";
   }
 
   function updateSelectOptions(plan, tableSpec, existing, field, apply) {
-    var desired = normalizeSelectOptions(field.values);
+    var given = ensureArray(field.values);
     var existingOptions = ensureArray(existing.select_options || existing.selectOptions);
-    var existingMap = selectOptionValueMap(existingOptions);
+    var options = existingOptions.map(function (o) { return { id: o.id, value: o.value, color: o.color }; });
+    var changed = [];
     var missing = [];
-    for (var i = 0; i < desired.length; i++) {
-      if (!existingMap[trimmed(desired[i].value)]) {
-        missing.push(desired[i]);
+    var unknown = [];
+    for (var i = 0; i < given.length; i++) {
+      var item = given[i];
+      var isObject = item != null && typeof item === "object";
+      var value = selectOptionText(item);
+      var color = isObject ? trimmed(item.color) : "";
+      var id = isObject ? numberOrNull(item.id) : null;
+      var match = null;
+      for (var o = 0; o < options.length && !match; o++) {
+        if (id != null ? numberOrNull(options[o].id) === id : (value.length && selectOptionText(options[o]) === value)) {
+          match = options[o];
+        }
+      }
+      if (!match && id != null) {
+        unknown.push(id + (value.length ? " (" + value + ")" : ""));
+        continue;
+      }
+      if (!match) {
+        if (value.length) {
+          var added = { value: value, color: color || SELECT_DEFAULT_COLORS[i % SELECT_DEFAULT_COLORS.length] };
+          options.push(added);
+          missing.push(added);
+        }
+        continue;
+      }
+      var was = { value: match.value, color: match.color };
+      var labelChanges = value.length && value !== selectOptionText(match);
+      var colorChanges = color.length && color !== trimmed(match.color);
+      if (!labelChanges && !colorChanges) {
+        continue;
+      }
+      if (labelChanges) {
+        match.value = value;
+      }
+      if (colorChanges) {
+        match.color = color;
+      }
+      if (match.id == null) {
+        continue; // a choice added by this call, given twice: it is added as given last
+      }
+      var change = changed.filter(function (c) { return c.id === match.id; })[0];
+      if (change) {
+        change.value = match.value;
+        change.color = match.color;
+      } else {
+        changed.push({ id: match.id, value: match.value, color: match.color, was: was });
       }
     }
-    if (!missing.length) {
+    if (unknown.length) {
+      plan.warnings.push({
+        code: "select_option_unknown",
+        table: tableSpec.name,
+        field: field.name,
+        message: tableSpec.name + "." + field.name + " has no choice of id " + unknown.join(", ") + ": nothing was changed for " +
+          (unknown.length > 1 ? "them" : "it") + ". Its choices are " + selectOptionsList(existingOptions) +
+          ". Give the id of one of them to change it, or a value without id to add a choice."
+      });
+    }
+    if (!changed.length && !missing.length) {
       return;
     }
-    var combined = existingOptions.concat(missing);
-    pushAction(plan, "update_select_options", "Append missing select options.", {
+    var said = [];
+    if (changed.length) {
+      said.push("change " + changed.map(function (c) { return selectOptionText(c.was) + " (" + c.id + ")"; }).join(", "));
+    }
+    if (missing.length) {
+      said.push("add " + missing.map(function (m) { return m.value; }).join(", "));
+    }
+    pushAction(plan, "update_select_options", "Choices: " + said.join("; ") + ". The other choices stay as they are.", {
       table: tableSpec.name,
       field: field.name,
       fieldId: existing.id,
+      changedOptions: changed,
       missingOptions: missing
     });
     if (!apply) {
       return;
     }
-    callBaserowJson("_api_database_fields__field_id___PATCH", {
-      field_id: baserowId(existing.id),
-      __body: JSON.stringify({
-        name: existing.name,
-        type: existing.type,
-        select_options: combined
-      }),
-      __header_Authorization: getBaserowBearer()
+    var selectOptions = options.map(function (o) {
+      return o.id != null ? { id: o.id, value: o.value, color: o.color } : { value: o.value, color: o.color };
     });
+    var saved;
+    try {
+      // the account these choices were always changed with
+      saved = patchField(existing.id, { name: existing.name, type: existing.type, select_options: selectOptions }, getBaserowBearer());
+    } catch (patchError) {
+      throw new Error(formatLibWriteError("Change the choices of " + tableSpec.name + "." + field.name, patchError) + ". No choice of the field was changed.");
+    }
+    var savedOptions = saved && Array.isArray(saved.select_options) ? saved.select_options : null;
+    if (!savedOptions) {
+      existing.select_options = selectOptions;
+      return;
+    }
+    existing.select_options = savedOptions;
+    var notKept = [];
+    changed.forEach(function (c) {
+      var now = savedOptions.filter(function (s) { return numberOrNull(s && s.id) === numberOrNull(c.id); })[0];
+      var name = selectOptionText(c.was) + " (" + c.id + ")";
+      if (!now) {
+        notKept.push(name + ": no longer among the choices");
+        return;
+      }
+      if (selectOptionText(now) !== selectOptionText(c)) {
+        notKept.push(name + ": value " + selectOptionText(c) + " asked, " + selectOptionText(now) + " kept");
+      }
+      if (trimmed(c.color).length && trimmed(now.color) !== trimmed(c.color)) {
+        notKept.push(name + ": color " + c.color + " asked, " + trimmed(now.color) + " kept");
+      }
+    });
+    missing.forEach(function (m) {
+      if (!savedOptions.some(function (s) { return selectOptionText(s) === m.value; })) {
+        notKept.push(m.value + ": not added");
+      }
+    });
+    if (notKept.length) {
+      plan.warnings.push({
+        code: "select_options_not_changed",
+        table: tableSpec.name,
+        field: field.name,
+        message: "Baserow did not keep these choices of " + tableSpec.name + "." + field.name + " as asked: " + notKept.join("; ") +
+          ". A color is one of the names of Baserow (light-blue, blue, dark-blue, darker-blue, and so for green, orange, red, purple, pink, gray...)."
+      });
+    }
   }
 
   function normalizeRowValue(value, field, rowKeyLookup) {

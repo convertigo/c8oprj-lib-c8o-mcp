@@ -1286,7 +1286,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         description: { type: "string", description: "Optional Baserow field description." },
         values: {
           type: "array",
-          description: "Options for single_select or multiple_select. Items can be strings or Baserow option objects.",
+          description: "Choices of a single_select or multiple_select: strings, or Baserow option objects { value, color }. On an existing field, a choice given by its id ({ id, value, color }) or by its value takes the value and the color given, a value the field does not have is added, and the choices left out stay as they are (none is deleted); a string gives no color to a choice the field has.",
           items: {
             oneOf: [
               { type: "string" },
