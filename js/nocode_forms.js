@@ -1347,7 +1347,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
   // agent that did not know it removed the flow a user had made and added its own (usage feedback 11/12).
   var UPDATE_FLOW_OPERATION = {
     action: "update_flow", requiredOneOf: ["flowId", "flowName"], required: ["patch"],
-    note: "Completes a flow the form has, one the user made in No Code Studio included: never add_flow with its id (duplicate_flow_id), never remove it to add another one. patch merges name, triggers (the whole list, as flowAuthoring.triggers) and elements (the whole list: reduced steps on a flow without steps, or with its steps removed earlier in the same call, or with replace: true at the root of the operation, which removes its steps and adds these in one save; else add_flow_element, update_flow_element, remove_flow_element).",
+    note: "Completes a flow the form has, one the user made in No Code Studio included: never add_flow with its id (duplicate_flow_id), never remove it to add another one. patch merges name, triggers (the whole list, as flowAuthoring.triggers) and elements (the whole list: reduced steps on a flow without steps, or with its steps removed earlier in the same call, or with replace: true at the root of the operation, which removes its steps and adds these in one save; steps as saved, with id and config, replace them as given, replace: true or not; never both shapes in one list; else add_flow_element, update_flow_element, remove_flow_element).",
     example: { action: "update_flow", flowId: "flow_1797000000000", patch: { triggers: [{ on: "page_enter", page: "Details" }], elements: [{ type: "toast", message: "Loaded", color: "success" }] } }
   };
   function listsUpdateFlow(operations) {
@@ -2828,14 +2828,35 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       if (action !== "update_flow") { out.push(op); return; }
       var carrier = isPlainObject(op.patch) ? "patch" : isPlainObject(op.flowData) ? "flowData" : isPlainObject(op.flow) ? "flow" : null;
       var steps = carrier && Array.isArray(op[carrier].elements) ? op[carrier].elements : null;
-      var replace = op.replace === true;
-      if (!steps || (!steps.length && !replace) || (steps.every(isSavedStep) && !replace)) { out.push(op); return; }
+      // #2227: replace is read at the root of the operation, and in the patch where an agent may put it
+      var replace = op.replace === true || op[carrier] && op[carrier].replace === true;
+      // #2227: steps as saved (id, config, parentRef, childrenRefs, as nocode-form-get flow shows them) are the whole new list
+      // of the flow: C8Oforms stores them as given, in place of its steps. With replace: true they were refused, and the
+      // refusal said to add replace: true. replace is taken out of the operation, as C8Oforms does not read it.
+      if (steps && steps.length && steps.every(isSavedStep)) {
+        if (replace) {
+          var saved = clone(op, {});
+          delete saved.replace;
+          delete saved[carrier].replace;
+          out.push(saved);
+        } else {
+          out.push(op);
+        }
+        return;
+      }
+      if (!steps || (!steps.length && !replace)) { out.push(op); return; }
       var flow = flowOfOperation(current, op);
       if (!flow) { out.push(op); return; }
       var at = "operations[" + index + "] (update_flow)";
       var label = JSON.stringify(trimmed(flow.name) || trimmed(flow.id));
       var left = flowStepsLeft(flow, removedByFlow[String(flow.id)] || {});
-      if (!steps.every(function (step) { return isPlainObject(step) && !isSavedStep(step); }) || (left.length && !replace)) {
+      var savedCount = steps.filter(isSavedStep).length;
+      if (savedCount && savedCount < steps.length) {
+        throw formsError("reduced_flow_elements", "Nothing was saved: " + at + ": " + carrier + ".elements mixes " + savedCount + " step" + (savedCount > 1 ? "s" : "") + " as saved (with id and config) and " +
+          (steps.length - savedCount) + " in the reduced shape (type and its settings, without config). Write them all in one shape: all as saved, as nocode-form-get flow shows them " +
+          "(they replace the steps of the flow " + label + " as given), or all in the reduced shape" + (left.length ? " with replace: true at the root of the operation (update_flow { flowId, replace: true, " + carrier + ": { elements: [...] } } removes its steps, then adds these)" : "") + ".");
+      }
+      if (!steps.every(isPlainObject) || (left.length && !replace)) {
         throw formsError("reduced_flow_elements", "Nothing was saved: " + at + ": " + carrier + ".elements replaces every step of the flow " + label +
           (left.length ? ", which has " + flowSteps(left, [], 0).length + " of them," : "") + " and takes steps as saved (with id and config, as nocode-form-get flow shows them). " +
           "To write all its steps again in this call, add replace: true (update_flow { flowId, replace: true, " + carrier + ": { elements: [...] } } removes its steps, then adds these, written in the reduced shape), or remove its steps first in the same call (remove_flow_element). " +
@@ -2844,6 +2865,7 @@ C8O.nocodeForms = C8O.nocodeForms || {};
       }
       var rest = clone(op, {});
       delete rest.replace;
+      delete rest[carrier].replace;
       delete rest[carrier].elements;
       if (Object.keys(rest[carrier]).length) { out.push(rest); }
       // replace: the steps left, top-level ones (a block takes its own steps with it)
