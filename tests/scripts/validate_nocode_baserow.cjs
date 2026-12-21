@@ -66,10 +66,26 @@ function fakeBaserow(options = {}) {
         return { document: {} };
       }
       case '_api_database_fields__field_id___PATCH': {
-        assert.equal(params.__header_Authorization, 'JWT user-token', 'a field is changed with the user\'s account');
         const field = Object.values(state.fields).flat().find(f => f.id === Number(params.field_id));
         const patch = JSON.parse(params.__body);
+        // the options of a select are changed with the account they always were (lib_BaseRow's), any other change with the user's
+        assert.equal(params.__header_Authorization, patch.select_options ? 'JWT admin-token' : 'JWT user-token', 'the account of a field change');
         state.patches = (state.patches || []).concat([{ id: field.id, body: patch }]);
+        if (patch.select_options) {
+          if (state.refuseSelectOptions) {
+            return { document: { object: { error: 'ERROR_REQUEST_BODY_VALIDATION', detail: { select_options: [{ error: 'Invalid color.', code: 'invalid' }] } } } };
+          }
+          // as Baserow: an option with an id changes that option, one without is created, one left out is deleted
+          let next = 9000;
+          const before = field.select_options || [];
+          field.select_options = patch.select_options.map(o => {
+            const known = o.id != null && before.find(b => b.id === o.id);
+            if (o.id != null && !known) return null;
+            const color = state.keepSelectColors && known ? known.color : o.color;
+            return { id: known ? known.id : next++, value: o.value, color };
+          }).filter(Boolean);
+          return { document: { object: { ...field, ...patch, select_options: field.select_options } } };
+        }
         // as Baserow: a change naming the formula type asks for the formula, even unchanged
         if (patch.type === 'formula' && !patch.formula) {
           return { document: { object: { error: 'ERROR_REQUEST_BODY_VALIDATION', detail: { formula: [{ error: 'This field is required.', code: 'required' }] } } } };
@@ -837,6 +853,81 @@ test('schema-apply renames a field, changes a formula, and deletes a field only 
   // the primary field is never deleted; a rename to a name the table has is refused
   assert.match(run('apply', [{ name: 'Name', delete: true, confirmDelete: true }]).error.message, /primary field of its table: Baserow never deletes it/);
   assert.match(run('apply', [{ name: 'Phase', rename: 'Total' }]).error.message, /already has a field Total/);
+});
+
+// convertigo/C8Oforms#2225: the values of an existing select gave its choices new colors and labels by their ids, and the
+// apply answered field_exists only, the choices left as they were.
+test('schema-apply changes the color and the label of the existing choices of a single select, given by their ids', () => {
+  const fake = fakeBaserow();
+  const run = (mode, fields) => plain(load(fake.transport).C8O.nocodeBaserow.schemaApply({ token: 't', mode, schema: { baseId: 20, tables: [{ name: 'Deals', fields }] } }));
+  const values = [{ id: 1, value: 'Opened', color: 'darker-blue' }, { id: 2, value: 'Won', color: 'darker-green' }, { value: 'Lost', color: 'red' }];
+  const plan = run('plan', [{ name: 'Stage', type: 'single_select', values }]);
+  assert.equal(plan.status, 'ok', JSON.stringify(plan.error));
+  const planned = plan.actions.find(a => a.type === 'update_select_options');
+  assert.ok(planned, JSON.stringify(plan.actions));
+  assert.deepEqual(planned.changedOptions, [
+    { id: 1, value: 'Opened', color: 'darker-blue', was: { value: 'Open', color: 'blue' } },
+    { id: 2, value: 'Won', color: 'darker-green', was: { value: 'Won', color: 'green' } }
+  ]);
+  assert.deepEqual(planned.missingOptions, [{ value: 'Lost', color: 'red' }]);
+  assert.ok(!(fake.state.patches || []).length, 'a plan changes nothing');
+  const done = run('apply', [{ name: 'Stage', type: 'single_select', values }]);
+  assert.equal(done.status, 'ok', JSON.stringify(done.error));
+  assert.deepEqual(done.warnings, []);
+  assert.deepEqual(fake.state.patches.map(p => p.body.select_options), [[
+    { id: 1, value: 'Opened', color: 'darker-blue' }, { id: 2, value: 'Won', color: 'darker-green' }, { value: 'Lost', color: 'red' }
+  ]]);
+  assert.deepEqual(fake.state.fields[30].find(f => f.name === 'Stage').select_options.map(o => [o.id, o.value, o.color]),
+    [[1, 'Opened', 'darker-blue'], [2, 'Won', 'darker-green'], [9000, 'Lost', 'red']]);
+  // the same values again: nothing to change, no call
+  const again = run('apply', [{ name: 'Stage', type: 'single_select', values: [{ id: 1, value: 'Opened', color: 'darker-blue' }] }]);
+  assert.equal(again.status, 'ok');
+  assert.ok(!again.actions.some(a => a.type === 'update_select_options'));
+  assert.equal(fake.state.patches.length, 1);
+});
+
+test('schema-apply keeps the choices it is not given, and changes those of a multiple select given by their value', () => {
+  const fake = fakeBaserow();
+  fake.state.fields[30].push({ id: 304, name: 'Tags', type: 'multiple_select', table_id: 30,
+    select_options: [{ id: 5, value: 'Hot', color: 'light-red' }, { id: 6, value: 'Cold', color: 'light-blue' }, { id: 7, value: 'Later', color: 'light-gray' }] });
+  const run = fields => plain(load(fake.transport).C8O.nocodeBaserow.schemaApply({ token: 't', mode: 'apply', schema: { baseId: 20, tables: [{ name: 'Deals', fields }] } }));
+  // a choice by its value with a color, a choice by its id with a new label, a plain value already there (its color
+  // kept: a string gives no color), a new plain value; the type left out on an existing select
+  const done = run([{ name: 'Tags', values: [{ value: 'Hot', color: 'dark-red' }, { id: 6, value: 'Frozen' }, 'Later', 'Maybe'] }]);
+  assert.equal(done.status, 'ok', JSON.stringify(done.error));
+  assert.deepEqual(done.warnings, []);
+  assert.deepEqual(fake.state.fields[30].find(f => f.name === 'Tags').select_options.map(o => [o.id, o.value, o.color]),
+    [[5, 'Hot', 'dark-red'], [6, 'Frozen', 'light-blue'], [7, 'Later', 'light-gray'], [9000, 'Maybe', 'light-red']]);
+  // the choices left out stay, none is deleted
+  const kept = run([{ name: 'Tags', type: 'multiple_select', values: [{ id: 5, color: 'darker-red' }] }]);
+  assert.equal(kept.status, 'ok', JSON.stringify(kept.error));
+  assert.deepEqual(fake.state.fields[30].find(f => f.name === 'Tags').select_options.map(o => [o.id, o.value, o.color]),
+    [[5, 'Hot', 'darker-red'], [6, 'Frozen', 'light-blue'], [7, 'Later', 'light-gray'], [9000, 'Maybe', 'light-red']]);
+});
+
+test('schema-apply warns when a choice cannot be changed: an unknown id, a change Baserow did not keep, a change Baserow refused', () => {
+  const fake = fakeBaserow();
+  const run = (mode, fields) => plain(load(fake.transport).C8O.nocodeBaserow.schemaApply({ token: 't', mode, schema: { baseId: 20, tables: [{ name: 'Deals', fields }] } }));
+  const unknown = run('plan', [{ name: 'Stage', type: 'single_select', values: [{ id: 99, value: 'Open', color: 'darker-blue' }] }]);
+  assert.equal(unknown.status, 'ok', JSON.stringify(unknown.error));
+  const warning = unknown.warnings.find(w => w.code === 'select_option_unknown');
+  assert.ok(warning, JSON.stringify(unknown.warnings));
+  assert.match(warning.message, /Stage has no choice of id 99.*Open \(1\), Won \(2\)/);
+  assert.ok(!unknown.actions.some(a => a.type === 'update_select_options'), 'nothing to change');
+  // Baserow answers the field with the old color
+  fake.state.keepSelectColors = true;
+  const ignored = run('apply', [{ name: 'Stage', type: 'single_select', values: [{ id: 1, color: 'darker-blue' }] }]);
+  assert.equal(ignored.status, 'ok', JSON.stringify(ignored.error));
+  const notKept = ignored.warnings.find(w => w.code === 'select_options_not_changed');
+  assert.ok(notKept, JSON.stringify(ignored.warnings));
+  assert.match(notKept.message, /Open \(1\): color darker-blue asked, blue kept/);
+  // Baserow refuses the change: the apply says so and nothing of the field changed
+  fake.state.keepSelectColors = false;
+  fake.state.refuseSelectOptions = true;
+  const refused = run('apply', [{ name: 'Stage', type: 'single_select', values: [{ id: 1, color: 'not-a-color' }] }]);
+  assert.equal(refused.status, 'error');
+  assert.match(refused.error.message, /Change the choices of Deals\.Stage.*Invalid color/);
+  assert.deepEqual(fake.state.fields[30].find(f => f.name === 'Stage').select_options.map(o => o.color), ['blue', 'green']);
 });
 
 // Usage feedback (07/12): a formula field renamed alone was refused ("formula: This field is required"), the apply sending
