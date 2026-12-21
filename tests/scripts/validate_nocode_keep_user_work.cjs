@@ -221,6 +221,66 @@ test('update_flow writes the steps of a flow again in one call: after remove_flo
   assert.match(refused.error.message, /or remove its steps first in the same call \(remove_flow_element\)/);
 });
 
+// #2227: update_flow { replace: true } with the steps as saved (id, config, parentRef, childrenRefs) was refused with
+// reduced_flow_elements, whose message said to add replace: true. The steps as saved now replace those of the flow, replace
+// read at the root or in the patch; an empty flow takes them with no option; steps of both shapes in one list are refused
+// with a message that says so, not to add replace: true.
+test('#2227 update_flow with replace: true and the steps as saved replaces the steps of the flow', () => {
+  const h = harness();
+  const id = created(h, catalogue());
+  const page = h.state.forms[id].pages.find(p => p.name === 'Légumes');
+  const steps = clone(flowOf(h, id, 'voir_fruits').elements);
+  assert.ok(steps.length > 0 && steps.every(e => e.id != null && e.config));
+  steps[0].config.targetPage = page.pageTechName;
+  for (const operation of [
+    { action: 'update_flow', flowId: 'voir_fruits', replace: true, patch: { name: 'Voir les légumes', elements: steps } },
+    { action: 'update_flow', flowId: 'voir_fruits', patch: { replace: true, name: 'Les légumes', elements: steps } }
+  ]) {
+    const r = clone(h.client.edit(id, [operation], h.auth));
+    assert.equal(r.saved, true, JSON.stringify(r.error || r.validation));
+    const flow = flowOf(h, id, 'voir_fruits');
+    assert.equal(flow.name, operation.patch.name);
+    assert.deepEqual(flow.elements.map(e => String(e.id)), steps.map(e => String(e.id)));
+    assert.equal(flow.elements[0].config.targetPage, page.pageTechName);
+    assert.equal(flow.replace, undefined, 'replace is not stored');
+  }
+});
+
+test('#2227 an empty flow takes the steps of patch.elements with no option, in either shape', () => {
+  const h = harness();
+  const id = created(h, catalogue());
+  const full = clone(flowOf(h, id, 'voir_fruits').elements);
+  const emptied = clone(h.client.edit(id, [{ action: 'add_flow', flowId: 'vide', name: 'Vide', flowData: { elements: [] } }], h.auth));
+  assert.equal(emptied.saved, true, JSON.stringify(emptied.error || emptied.validation));
+  const reduced = clone(h.client.edit(id, [{ action: 'update_flow', flowId: 'vide', patch: { elements: [{ type: 'toast', message: 'Un', color: 'success' }] } }], h.auth));
+  assert.equal(reduced.saved, true, JSON.stringify(reduced.error || reduced.validation));
+  assert.deepEqual(flowOf(h, id, 'vide').elements.map(e => e.type), ['toast']);
+  const other = clone(h.client.edit(id, [{ action: 'add_flow', flowId: 'vide2', name: 'Vide 2', flowData: { elements: [] } }], h.auth));
+  assert.equal(other.saved, true);
+  const saved = full.map(e => Object.assign(clone(e), { id: String(e.id) + '9' }));
+  saved.forEach(e => {
+    if (e.parentRef != null) { e.parentRef = String(e.parentRef) + '9'; }
+    ['childrenRefs', 'childrenRefsElse'].forEach(key => { if (Array.isArray(e[key])) { e[key] = e[key].map(ref => String(ref) + '9'); } });
+  });
+  const asSaved = clone(h.client.edit(id, [{ action: 'update_flow', flowId: 'vide2', patch: { elements: saved } }], h.auth));
+  assert.equal(asSaved.saved, true, JSON.stringify(asSaved.error || asSaved.validation));
+  assert.equal(flowOf(h, id, 'vide2').elements.length, saved.length);
+});
+
+test('#2227 steps of both shapes in one list are refused, with a message that names the shapes, not replace', () => {
+  const h = harness();
+  const id = created(h, catalogue());
+  const stored = JSON.stringify(h.state.forms[id]);
+  const steps = clone(flowOf(h, id, 'voir_fruits').elements);
+  const r = clone(h.client.edit(id, [{ action: 'update_flow', flowId: 'voir_fruits', replace: true, patch: { elements: steps.concat([{ type: 'toast', message: 'Plus' }]) } }], h.auth));
+  assert.equal(r.saved, false);
+  assert.equal(r.error.code, 'reduced_flow_elements');
+  assert.match(r.error.message, /patch\.elements mixes \d+ steps? as saved \(with id and config\) and 1 in the reduced shape/);
+  assert.match(r.error.message, /Write them all in one shape/);
+  assert.doesNotMatch(r.error.message, /add replace: true/);
+  assert.equal(JSON.stringify(h.state.forms[id]), stored);
+});
+
 test('update_flow is listed wherever the tools list the edit operations', () => {
   const h = harness();
   const editTool = clone(h.client.contract({ sections: ['editTool'] })).sections.editTool;
