@@ -415,7 +415,7 @@ C8O.nocodePreviewInspect = C8O.nocodePreviewInspect || {};
           out.target = step.target;
         }
         out.ok = step.ok === true;
-        ["error", "left", "page", "overlays", "dialogs", "popups", "held", "newErrors", "newFailedCalls", "values", "flows", "flowSteps", "calls"].forEach(function (key) {
+        ["error", "left", "page", "overlays", "dialogs", "popups", "held", "newErrors", "newFailedCalls", "values", "flows", "flowSteps", "wouldOpen", "calls"].forEach(function (key) {
           if (step[key] != null && !(Array.isArray(step[key]) && !step[key].length)) {
             out[key] = step[key];
           }
@@ -453,6 +453,18 @@ C8O.nocodePreviewInspect = C8O.nocodePreviewInspect || {};
         "step computed (skipped: a step that would send or leave the page; a page step goes to another page), values the fields a step changed. To test a real write, write announced test data with the no-code tools. The refs (e12) " +
         "of this page hold for the steps of your next call on it; controls lists what a screen reader reads."
       : answer.message;
+    // the pages a dry run did not open (a skipped push_page): a page step goes there
+    var opened = [];
+    (answer.steps || []).forEach(function (step) {
+      (Array.isArray(step.wouldOpen) ? step.wouldOpen : []).forEach(function (to) {
+        if (to && to.page && opened.length < 3) {
+          opened.push(to.page + (to.name ? " (" + to.name + ")" : ""));
+        }
+      });
+    });
+    if (answer.ready && opened.length) {
+      answer.next += " A step the dry run skipped would have opened page " + opened.join(", ") + ": to inspect it, add a page step with that number.";
+    }
     return answer;
   };
 

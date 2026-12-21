@@ -228,7 +228,10 @@ test('a dry run and elements in detail: the request carries them, the answer say
         flows: [{ flow: 'Send order', steps: 2, notSent: [{ step: 'sendOrder', actions: { 'lib_BaseRow.forms_create': { enabled: true, vars: { amount: '37.5', password: '•••' } } } }] }],
         flowSteps: [{ name: 'computeTotal', type: 'business_logic', flow: 'Send order', value: '37.5', vars: { selfVar: '37.5' } }, { name: 'sendOrder', type: 'submit', flow: 'Send order' }],
         calls: [{ requestable: 'lib_BaseRow.forms_list', params: { table: 12 } }],
-        tree: [{ ref: 'e3', role: 'button', name: 'Order', box: [10, 400, 120, 40] }], issues: [] }
+        tree: [{ ref: 'e3', role: 'button', name: 'Order', box: [10, 400, 120, 40] }], issues: [] },
+      { action: 'run', target: 'Next page', ok: true, appeared: [], disappeared: [],
+        flowSteps: [{ name: 'goNext', type: 'push_page', flow: 'Next page', skipped: 'dry run', opens: { page: 2, name: 'Thanks', pageTechName: 'Done' } }],
+        wouldOpen: [{ page: 2, name: 'Thanks', pageTechName: 'Done' }], tree: [{ ref: 'e3', role: 'button', name: 'Order', box: [10, 400, 120, 40] }], issues: [] }
     ],
     details: [
       { target: 'e3', ref: 'e3', tag: 'ion-button', html: '<ion-button>Order</ion-button>' + 'x'.repeat(9000), shadowHtml: '<button class="button-native"></button>',
@@ -253,6 +256,9 @@ test('a dry run and elements in detail: the request carries them, the answer say
   assert.equal(answer.details[0].parents[0].styles.display, 'flex');
   assert.match(answer.details[1].error, /No element "Nope"/);
   assert.match(answer.next, /a flow runs as a dry run: notSent is what it would have sent/);
+  assert.deepEqual(answer.steps[2].wouldOpen, [{ page: 2, name: 'Thanks', pageTechName: 'Done' }]);
+  assert.equal(answer.steps[2].flowSteps[0].skipped, 'dry run');
+  assert.match(answer.next, /A step the dry run skipped would have opened page 2 \(Thanks\): to inspect it, add a page step with that number\./);
   assert.equal(answer.traceNote, undefined);
   assert.equal(inner.answer({ id: 'x', device: 'mobile' }, Object.assign({}, REPORT, { trace: 'values' })).traceNote.length > 0, true, 'an older viewer: values and held calls only');
 });

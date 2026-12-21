@@ -1803,7 +1803,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
       held: { type: "array", items: { type: "string" }, description: "Calls a step would have sent that may write data: never sent." },
       dialogs: { type: "array", items: openObjectSchema({}) },
       popups: { type: "array", items: { type: "string" } },
-      steps: { type: "array", items: openObjectSchema({}), description: "Each step: ok or error, what appeared and disappeared, values (fields it changed), flows (each run with notSent: what it would have sent), flowSteps (each step of a flow with its value and the vars its formulas gave), calls, overlays, held calls, new errors; the last one also its controls and issues." },
+      steps: { type: "array", items: openObjectSchema({}), description: "Each step: ok or error, what appeared and disappeared, values (fields it changed), flows (each run with notSent: what it would have sent), flowSteps (each step of a flow with its value and the vars its formulas gave; skipped: a step the dry run did not play), wouldOpen (the page a skipped step would have opened), calls, overlays, held calls, new errors; the last one also its controls and issues." },
       details: { type: "array", items: openObjectSchema({}), description: "The elements asked in detail: html, shadowHtml, styles, parents; or error." },
       traceNote: { type: "string", description: "Why flow steps are missing." },
       left: { type: "string", description: "A step left the application: the path stopped there." },
