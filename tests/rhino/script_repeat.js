@@ -60,6 +60,24 @@ test("a value Rhino cannot convert: two failures with debut = x, the run with de
   });
 });
 
+test("a refusal is given once: the identical call after it runs, and a new failure brings it back (trial 3 of 23/12)", function () {
+  var ctx = conversation("rhino-once");
+  var code = "var s = new java.lang.String('abcdef'); s.substring(debut);";
+  var keys = R.scriptKeys("R1223.convert", { debut: "x" }, code);
+  R.recordScriptFailure(ctx, "R1223.convert", REAL.errors.convert, keys, "");
+  R.recordScriptFailure(ctx, "R1223.convert", REAL.errors.convert, keys, "");
+  assert.ok(R.scriptRefusal(ctx, keys, ""), "refused at the third run");
+  assert.equal(R.scriptRefusal(ctx, keys, ""), null, "the identical call after the refusal runs");
+  assert.equal(R.recordScriptFailure(ctx, "R1223.convert", REAL.errors.convert, keys, "").count, 3);
+  assert.ok(R.scriptRefusal(ctx, keys, ""), "failing again the same way, refused once more");
+  assert.equal(R.scriptRefusal(ctx, keys, ""), null, "and the call after it runs");
+  // another signed-in user or other before calls make another run
+  assert.equal(R.scriptRefusal(ctx, R.scriptKeys("R1223.convert", { debut: "x" }, code, { authenticatedUser: "user@example.test" }), ""), null);
+  assert.equal(R.scriptRefusal(ctx, R.scriptKeys("R1223.convert", { debut: "x" }, code, { before: [{ requestable: "R1223.login" }] }), ""), null);
+  assert.equal(R.scriptKeys("R1223.convert", { debut: "x" }, code, { authenticatedUser: "", before: null }).values, keys.values,
+    "an anonymous call without before is the same run");
+});
+
 test("data errors are never refused, however many times they come back", function () {
   var ctx = conversation("rhino-3");
   ["runtime", "parse", "wrapped", "thrower", "newFunction"].forEach(function (kind) {

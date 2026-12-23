@@ -9,7 +9,10 @@ if (typeof C8O === "undefined") {
 // notes an identical call only, same tool and same arguments). Per requestable, the count of its failures in a row with
 // the same cause is kept: from NOTE_FROM on, the answer says so. A cause the database gives while it reads the statement
 // (LEXICAL: an unreadable character, a token out of place) comes back for the same SQL and the same values: that same
-// run is refused without running anything. A success of the requestable clears its count.
+// run is refused once without running anything. Only once: a setting of the database changed by a statement (HSQLDB
+// reads `name` after SET DATABASE SQL SYNTAX MYS TRUE, trial 3 of 23/12) changes how it reads the same text, and no
+// digest sees it; the identical call after a refusal runs, and its failure makes the next one refused again. A success of
+// the requestable clears its count.
 //
 // Keyed like js/before_guard.js (a digest of X-Convertigo-Conversation-Id, else of the bearer), in context.server under
 // STORE_KEY: a map from that key to a JSON text {"at": <ms>, "c": {<requestable digest>: {"k": <cause digest>, "n": <count>,
@@ -153,13 +156,20 @@ if (typeof C8O === "undefined") {
   }
 
   // The run (its digest, null when the source of the requestable cannot be read) already failed with a cause it gives
-  // again: {cause} to refuse it, else null.
+  // again, and the identical call before was not refused already: {cause} to refuse it, else null. The refusal is kept on
+  // the run ("g"): the identical call after it runs.
   api.check = function (store, scope, run, now) {
     if (!store || !scope || !run) {
       return null;
     }
-    var known = readScope(store, scope, now).s[run];
-    return known && api.LEXICAL.test(String(known.cause || "")) ? { cause: String(known.cause) } : null;
+    var state = readScope(store, scope, now);
+    var known = state.s[run];
+    if (!known || !api.LEXICAL.test(String(known.cause || "")) || known.g === 1) {
+      return null;
+    }
+    known.g = 1;
+    writeScope(store, scope, state, now);
+    return { cause: String(known.cause) };
   };
 
   // A failure of requestable with error: its count of failures in a row with that cause (1 for a new cause).
@@ -209,14 +219,16 @@ if (typeof C8O === "undefined") {
   // ---- A script error that comes back on unchanged code and values ------------------------------------------------
   // A sequence failed 12 times in a row on the same script error (TigoAccess 40903a3a, 22/12). A script error is kept
   // per run: the requestable, the digest of its code (its steps, the sequences and transactions they call and the js/
-  // files included, followed through) and the values of the call. From the SCRIPT_REFUSE_FROM-th run with this same code
-  // and these same values, with nothing written in the conversation since the last failure, a run that failed each time
-  // on an error the engine reports as "A Javascript evaluation error" (not a wrapped Java exception) is refused. That
-  // text covers a script Rhino cannot compile, but also a value Rhino cannot convert or a Java method it cannot find for
-  // the values given ("new java.lang.String(s).substring(debut)" with debut = "x", trial of 23/12): run with other values,
-  // or with a branch or an include the values choose, the run goes ahead and the failure is only noted. Any other script
-  // error (TypeError, a SyntaxError of JSON.parse or eval, ReferenceError) may depend on the data, the symbols or the
-  // session: it is only noted.
+  // files included, followed through), the values of the call and how it is run (authenticatedUser, the before calls).
+  // From the SCRIPT_REFUSE_FROM-th run with this same code, these same values and this same way of running, with nothing
+  // written through the MCP since the last failure, a run that failed each time on an error the engine reports as "A
+  // Javascript evaluation error" (not a wrapped Java exception) is refused once. That text covers a script Rhino cannot
+  // compile, but also a value Rhino cannot convert or a Java method it cannot find for the values given
+  // ("new java.lang.String(s).substring(debut)" with debut = "x", trial of 23/12), and such a value may come from what the
+  // digest cannot see: a row a transaction of the project updated, the session, a js/ file whose name a variable gives and
+  // that was edited outside the MCP (trial 3 of 23/12). So a refusal is never final: the identical call right after it
+  // runs; if it fails again the same way, the next one is refused once more. Any other script error (TypeError, a
+  // SyntaxError of JSON.parse or eval, ReferenceError) is only noted.
   api.SCRIPT = /\b(EcmaError|EvaluatorException|SyntaxError|ReferenceError|TypeError|RangeError|URIError|InternalError)\b|A Javascript (runtime |evaluation )?error has occured/;
   // The engine's own text for an error Rhino raised while it evaluated the script (Step.java: "A Javascript evaluation
   // error has occured: <Rhino message>", the Rhino message in the engine's language), the fixed part only: a script it
@@ -226,13 +238,16 @@ if (typeof C8O === "undefined") {
   api.SCRIPT_REFUSE_FROM = 3;
 
   // {code, values}: the digests a run of requestable is known by, from the digest source of its code; values adds the
-  // values of the call. null without code.
-  api.scriptKeys = function (requestable, variables, code) {
+  // values of the call and how it runs (how: {authenticatedUser, before}, when given). null without code.
+  api.scriptKeys = function (requestable, variables, code, how) {
     if (!text(code).length) {
       return null;
     }
     var base = "repeated-failure 1\nscript\n" + text(requestable) + "\n" + String(code);
-    return { code: api.host.digest(base), values: api.host.digest(base + "\n" + canonical(variables || {})) };
+    var user = how && typeof how === "object" ? text(how.authenticatedUser) : "";
+    var before = how && typeof how === "object" && how.before !== null && how.before !== undefined ? canonical(how.before) : "";
+    var values = base + "\n" + canonical(variables || {}) + (user.length || before.length ? "\nuser " + user + "\nbefore " + before : "");
+    return { code: api.host.digest(base), values: api.host.digest(values) };
   };
 
   // All an error answer says: its message and cause, the engine message, the details and the stack trace.
@@ -256,16 +271,22 @@ if (typeof C8O === "undefined") {
     return line.length > 300 ? line.substring(0, 299) + "…" : line;
   };
 
-  // {cause, count} when the run (its keys: same code, same values) already failed SCRIPT_REFUSE_FROM - 1 times on the same
-  // evaluation error, and nothing was written since (writeMark unchanged), else null.
+  // {cause, count} when the run (its keys: same code, same values, same way of running) already failed
+  // SCRIPT_REFUSE_FROM - 1 times on the same evaluation error, nothing was written since (writeMark unchanged) and the last
+  // identical call was not refused already; else null. A refusal is kept on the run ("g"): the identical call after it
+  // runs, and its failure (scriptFailed) makes the next one refused again.
   api.scriptCheck = function (store, scope, keys, now, writeMark) {
     if (!store || !scope || !keys) {
       return null;
     }
-    var known = readScope(store, scope, now).e[keys.values];
-    if (!known || known.c !== 1 || Number(known.n) < api.SCRIPT_REFUSE_FROM - 1 || text(known.w) !== text(writeMark)) {
+    var state = readScope(store, scope, now);
+    var known = state.e[keys.values];
+    if (!known || known.c !== 1 || Number(known.n) < api.SCRIPT_REFUSE_FROM - 1 || text(known.w) !== text(writeMark) ||
+      known.g === 1) {
       return null;
     }
+    known.g = 1;
+    writeScope(store, scope, state, now);
     return { cause: String(known.cause), count: Number(known.n) };
   };
 

@@ -1,14 +1,16 @@
 // Run: node --test tests/scripts/validate_script_repeat.cjs
 // A sequence failed 12 times on the same script error while its code did not change (TigoAccess 40903a3a, 22/12).
 // requestable-execute keeps a script error of a sequence per run: the digest of its code, followed through (its steps,
-// the sequences and transactions they call, the js/ files included and the files they include), and the values of the
-// call. Only an error the engine reports as "A Javascript evaluation error has occured" (not a wrapped Java exception) is
-// refused at the third run with the same code and the same values, and only while nothing was written in the
-// conversation since: that text covers a script Rhino cannot compile, but also a value it cannot convert or a Java
-// method it cannot find for the values given (trial of 23/12), so other values always run. Any other script error
-// (TypeError, a SyntaxError of JSON.parse, a wrapped Java exception, a thrown Error) may depend on the data and is only
-// noted. The error texts are real answers of an 8.5 engine; the same cases run in Rhino 1.9.3
-// (validate_rhino_round_2312.cjs).
+// the sequences and transactions they call, the js/ files included and the files they include), the values of the call
+// and how it runs (authenticatedUser, the before calls). Only an error the engine reports as "A Javascript evaluation
+// error has occured" (not a wrapped Java exception) is refused, at the third run with the same code, the same values and
+// the same way of running, while nothing was written through the MCP since; and only once: what the run reads may have
+// changed where no digest sees it (a row a transaction updated, the session, a js/ file whose name a variable gives,
+// edited outside the MCP: trial 3 of 23/12), so the identical call after a refusal runs. That text covers a script Rhino
+// cannot compile, but also a value it cannot convert or a Java method it cannot find for the values given (trial of
+// 23/12), so other values always run. Any other script error (TypeError, a SyntaxError of JSON.parse, a wrapped Java
+// exception, a thrown Error) may depend on the data and is only noted. The error texts are real answers of an 8.5
+// engine; the same cases run in Rhino 1.9.3 (validate_rhino_round_2312.cjs).
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -78,7 +80,8 @@ function engine(code) {
   return { R: ctx.C8O.requestable, project, sequence, headers, mark, server: { values } };
 }
 
-const plan = variables => ({ requestable: 'Shop.importAll', project: 'Shop', name: 'importAll', isSequence: true, variables });
+const plan = (variables, how) => Object.assign({ requestable: 'Shop.importAll', project: 'Shop', name: 'importAll', isSequence: true,
+  variables }, how || {});
 // Real answers of an 8.5 engine (French locale), tests/fixtures/engine-errors/r1222-8.5-fr.json: a script the engine
 // cannot compile (in the step, in a file included by an included file), errors of a script that runs (TypeError, a
 // SyntaxError of JSON.parse, a wrapped Java exception, a thrown Error), and an error that is no script error.
@@ -90,26 +93,35 @@ const COMPILE = 'compile';
 const code0 = () => ({ main: 'include("js/import.js"); main();', inner: 'x = 1;', helper: 'include("js/helper.js");', sql: 'SELECT 1',
   files: { 'js/import.js': 'include("js/lib.js"); function main() { }', 'js/lib.js': 'var a = 1 b', 'js/helper.js': 'var h = 1;' } });
 
-function run(e, variables, answer) {
-  const call = plan(variables);
+function run(e, variables, answer, how) {
+  const call = plan(variables, how);
   e.R.guardScriptRun(call, e.project, e.sequence);
   e.R.afterCall(call, answer);
   return answer;
 }
 
-const refusedRun = e => assert.throws(() => e.R.guardScriptRun(plan({ id: '1' }), e.project, e.sequence), /Refused without running anything/);
-const runs = (e, why) => assert.doesNotThrow(() => e.R.guardScriptRun(plan({ id: '1' }), e.project, e.sequence), why);
+const refusedRun = (e, how) => assert.throws(() => e.R.guardScriptRun(plan({ id: '1' }, how), e.project, e.sequence), /Refused once, without running anything/);
+const runs = (e, why, how) => assert.doesNotThrow(() => e.R.guardScriptRun(plan({ id: '1' }, how), e.project, e.sequence), why);
 
-test('an evaluation error is refused at the third run with the same code and the same values; other values run', () => {
+test('an evaluation error is refused once at the third run with the same code and the same values; the call after runs', () => {
   const code = code0();
   const e = engine(code);
   run(e, { id: '1' }, fail(COMPILE));
   const second = run(e, { id: '1' }, fail(COMPILE));
-  assert.match(second.error.scriptNote, /^Failure 2 of Shop\.importAll with this same script error, on this same code and these same values: the next run with this code and these values is refused, until one of them changes or something is written\./);
+  assert.match(second.error.scriptNote, /^Failure 2 of Shop\.importAll with this same script error, on this same code and these same values: the next identical call is not run, once \(the one after it runs\)\. Fix the step/);
   // the cause as the engine gives it, with the place the Rhino message names; the refusal never says the script cannot
-  // compile: the same run failed twice, change the code or the values
+  // compile, nor that nothing changed: it says how to have the call run
   assert.throws(() => e.R.guardScriptRun(plan({ id: '1' }), e.project, e.sequence),
-    /^Error: Refused without running anything: this same run of Shop\.importAll, with the same code \(its steps, the sequences and transactions they call, the js\/ files included\) and the same values, already failed 2 times in this conversation on this error, with nothing written since: "Step R1222\.sq:compile\.st:Script \(SimpleStep\) failed: erreur de syntaxe \(expression#1\)"\. Running it again as it is gives that error\. Change the code .* or the values of the call, then run it;/);
+    /^Error: Refused once, without running anything: this same call of Shop\.importAll \(the same code: its steps, the sequences and transactions they call, the js\/ files included; the same values, authenticatedUser and before\) already failed 2 times in this conversation on this error: "Step R1222\.sq:compile\.st:Script \(SimpleStep\) failed: erreur de syntaxe \(expression#1\)"\. As it is, it gives that error again\. Change the code .* or the values of the call\. If something changed that this check cannot see \(data in a database, the session or the signed-in user, a file changed outside the Convertigo tools\), call it again exactly as it is: that call runs\./);
+  assert.doesNotMatch(String((() => { try { e.R.guardScriptRun(plan({ id: '9' }), e.project, e.sequence); } catch (x) { return x.message; } return ''; })()), /nothing written|cannot compile/);
+  // the engine gave this same text (instance r1224, project R1224)
+  assert.match(REAL.scriptRefusal, /^Refused once, without running anything: this same call of R1224\.compile \(the same code: its steps, the sequences and transactions they call, the js\/ files included; the same values, authenticatedUser and before\) already failed 2 times in this conversation on this error: "Step R1224\.sq:compile\.st:Script \(SimpleStep\) failed: erreur de syntaxe \(expression#1\)"\. As it is, it gives that error again\. .* call it again exactly as it is: that call runs\./);
+  // the identical call right after the refusal runs; failing again the same way, the next one is refused once more
+  runs(e, 'the call after a refusal runs');
+  const third = run(e, { id: '1' }, fail(COMPILE));
+  assert.match(third.error.scriptNote, /^Failure 3 of Shop\.importAll/);
+  refusedRun(e);
+  runs(e, 'and the one after runs again');
   assert.doesNotThrow(() => e.R.guardScriptRun(plan({ id: '3' }), e.project, e.sequence), 'other values run');
   // failures with values that change each time are never refused
   const changing = engine(code0());
@@ -121,11 +133,41 @@ test('an evaluation error is refused at the third run with the same code and the
   const inc = engine(code0());
   run(inc, { id: '1' }, fail('includer'));
   run(inc, { id: '1' }, fail('includer'));
-  assert.throws(() => inc.R.guardScriptRun(plan({ id: '1' }), inc.project, inc.sequence), /with nothing written since: "Step R1222\.sq:includer\.st:Script \(SimpleStep\) failed: erreur de syntaxe \(js\/inner\.js#1\)"/);
-  e.headers['X-Convertigo-Conversation-Id'] = 'conv-2';
-  runs(e, 'another conversation runs it');
-  e.headers['X-Convertigo-Conversation-Id'] = 'conv-1';
+  assert.throws(() => inc.R.guardScriptRun(plan({ id: '1' }), inc.project, inc.sequence), /on this error: "Step R1222\.sq:includer\.st:Script \(SimpleStep\) failed: erreur de syntaxe \(js\/inner\.js#1\)"/);
+  const other = engine(code0());
+  run(other, { id: '1' }, fail(COMPILE));
+  run(other, { id: '1' }, fail(COMPILE));
+  other.headers['X-Convertigo-Conversation-Id'] = 'conv-2';
+  runs(other, 'another conversation runs it');
+  other.headers['X-Convertigo-Conversation-Id'] = 'conv-1';
+  refusedRun(other);
+});
+
+test('another signed-in user, other before calls, or a change the digest cannot see: the call runs (trial 3 of 23/12)', () => {
+  // two failures as an anonymous call, on a value the engine cannot convert
+  const fresh = () => {
+    const e = engine(code0());
+    run(e, { id: '1' }, fail('convert'));
+    run(e, { id: '1' }, fail('convert'));
+    return e;
+  };
+  runs(fresh(), 'with authenticatedUser', { authenticatedUser: 'user@example.test' });
+  runs(fresh(), 'with before (sign in first)', { before: [{ requestable: 'Shop.login', variables: { user: 'u' } }] });
+  // signed in the same way twice, failing twice: refused once, like an anonymous call
+  const signed = engine(code0());
+  const as = { authenticatedUser: 'user@example.test' };
+  run(signed, { id: '1' }, fail('convert'), as);
+  run(signed, { id: '1' }, fail('convert'), as);
+  runs(signed, 'anonymous: another way of running', {});
+  refusedRun(signed, as);
+  runs(signed, 'then it runs', as);
+  // a row a transaction of the project corrected, or a js/ file whose name comes from a variable, edited outside the MCP:
+  // nothing the digest sees changed; refused once, then the same call runs and succeeds
+  const e = fresh();
   refusedRun(e);
+  runs(e, 'the identical call after the refusal');
+  run(e, { id: '1' }, { status: 'ok', payload: {} });
+  runs(e, 'a success forgets the failures');
 });
 
 test('a value Rhino cannot convert, or a Java method it cannot find for the values, never blocks the run with the right value (trial of 23/12)', () => {
@@ -139,10 +181,10 @@ test('a value Rhino cannot convert, or a Java method it cannot find for the valu
     assert.doesNotThrow(() => e.R.guardScriptRun(plan({ debut: '2' }), e.project, e.sequence), kind + ': the corrected value runs');
     run(e, { debut: '2' }, { status: 'ok', payload: {} });
     assert.doesNotThrow(() => e.R.guardScriptRun(plan({ debut: 'x' }), e.project, e.sequence), kind + ': a success forgot the failures');
-    // the same wrong value a third time, nothing changed: it fails again, the run is refused
+    // the same wrong value a third time, nothing changed: it fails again, the next identical run is refused once
     run(e, { debut: 'x' }, fail(kind));
     run(e, { debut: 'x' }, fail(kind));
-    assert.throws(() => e.R.guardScriptRun(plan({ debut: 'x' }), e.project, e.sequence), /this same run of Shop\.importAll/, kind);
+    assert.throws(() => e.R.guardScriptRun(plan({ debut: 'x' }), e.project, e.sequence), /this same call of Shop\.importAll/, kind);
   }
 });
 
@@ -159,15 +201,17 @@ test('a fix anywhere in the code it runs, or any write of the conversation, runs
     const e = engine(code);
     run(e, { id: '1' }, fail(COMPILE));
     run(e, { id: '1' }, fail(COMPILE));
-    refusedRun(e);
+    const saved = JSON.parse(JSON.stringify(code));
     change(code);
     runs(e, what);
+    // the code as it was: refused
+    Object.assign(code, saved);
+    refusedRun(e);
   }
   // a write recorded in the conversation (a fix outside what the digest follows): it runs, and counts from 1 again
   const e = engine(code0());
   run(e, { id: '1' }, fail(COMPILE));
   run(e, { id: '1' }, fail(COMPILE));
-  refusedRun(e);
   e.mark.value = '1766400000000:1';
   runs(e, 'a write since the last failure');
   run(e, { id: '1' }, fail(COMPILE));

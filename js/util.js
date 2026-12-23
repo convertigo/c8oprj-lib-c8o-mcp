@@ -1242,15 +1242,17 @@ C8O.requestable._writeMark = function () {
 };
 
 // A sequence run that failed twice on the same evaluation error of a script (a script Rhino cannot compile, a value it
-// cannot convert, a Java method it cannot find), with this same code and these same values and nothing written in the
-// conversation since, is refused before a third run: it gives that error again (js/repeated_failure.js).
+// cannot convert, a Java method it cannot find), with this same code, these same values, this same authenticatedUser and
+// these same before calls, and nothing written through the MCP since, is refused once before a third run; the identical
+// call after the refusal runs, since what it reads may have changed where no digest sees it (js/repeated_failure.js).
 C8O.requestable.guardScriptRun = function (executionPlan, project, sequence) {
   var repeated = C8O.requestable._repeatedFailure();
   if (!repeated || typeof repeated.scriptKeys !== 'function' || !project || !sequence) {
     return;
   }
   executionPlan.scriptKeys = repeated.scriptKeys(executionPlan.requestable, executionPlan.variables || {},
-    C8O.requestable._sequenceSource(project, sequence));
+    C8O.requestable._sequenceSource(project, sequence),
+    { authenticatedUser: executionPlan.authenticatedUser || '', before: executionPlan.before || null });
   if (!executionPlan.scriptKeys) {
     return;
   }
@@ -1259,16 +1261,18 @@ C8O.requestable.guardScriptRun = function (executionPlan, project, sequence) {
   if (!refused) {
     return;
   }
-  throw new Error('Refused without running anything: this same run of ' + executionPlan.requestable + ', with the same code ' +
-    '(its steps, the sequences and transactions they call, the js/ files included) and the same values, already failed ' +
-    refused.count + ' times in this conversation on this error, with nothing written since: "' + refused.cause + '". ' +
-    'Running it again as it is gives that error. Change the code (read the step or the js/ file it names with ' +
-    'databaseobject-tree-get or project-js-get, then fix it) or the values of the call, then run it; if nothing explains ' +
-    'it, tell the user what fails instead of trying again.');
+  throw new Error('Refused once, without running anything: this same call of ' + executionPlan.requestable + ' (the same code: its steps, the ' +
+    'sequences and transactions they call, the js/ files included; the same values, authenticatedUser and before) already ' +
+    'failed ' + refused.count + ' times in this conversation on this error: "' + refused.cause + '". As it is, it gives that ' +
+    'error again. Change the code (read the step or the js/ file it names with databaseobject-tree-get or project-js-get, ' +
+    'then fix it) or the values of the call. If something changed that this check cannot see (data in a database, the ' +
+    'session or the signed-in user, a file changed outside the Convertigo tools), call it again exactly as it is: that ' +
+    'call runs. If nothing explains the error, tell the user what fails instead of trying again.');
 };
 
 // A transaction run with the SQL and the values that the database already refused while reading them answers the same
-// error: it is refused without running, with the cause and the hints for that SQL.
+// error: it is refused once without running, with the cause and the hints for that SQL; the identical call after it runs
+// (a setting of the database may have changed how it reads the same text).
 C8O.requestable.guardRepeatedRun = function (executionPlan) {
   var repeated = C8O.requestable._repeatedFailure();
   if (!repeated || executionPlan.isSequence) {
@@ -1293,10 +1297,12 @@ C8O.requestable.guardRepeatedRun = function (executionPlan) {
   } catch (_noHints) {
     hints = [];
   }
-  throw new Error('Refused without running anything: ' + executionPlan.requestable + ' already failed in this conversation with ' +
-    'this same SQL and these same values, on "' + refused.cause + '", an error the database gives while it reads the statement: ' +
-    'it fails again. Change the SQL first (databaseobject-tree-apply on the transaction), or what it is read with (the ' +
-    'values, the defaults of the variables, the connector).' + (hints.length ? ' ' + hints.join(' ') : ''));
+  throw new Error('Refused once, without running anything: ' + executionPlan.requestable + ' already failed in this conversation ' +
+    'with this same SQL and these same values, on "' + refused.cause + '", an error the database gives while it reads the ' +
+    'statement: as it is, it fails again. Change the SQL first (databaseobject-tree-apply on the transaction), or what it is ' +
+    'read with (the values, the defaults of the variables, the connector).' + (hints.length ? ' ' + hints.join(' ') : '') +
+    ' If a setting of the database changed since (a SET statement run by another transaction), call it again exactly as it ' +
+    'is: that call runs.');
 };
 
 // After the call, its compact answer in hand (tools_requestable_execute BuildCompactResult): an error of a sign-in run
@@ -1335,7 +1341,7 @@ C8O.requestable.afterCall = function (executionPlan, result) {
     if (script && script.count >= repeated.SCRIPT_REFUSE_FROM - 1) {
       result.error.scriptNote = 'Failure ' + script.count + ' of ' + executionPlan.requestable + ' with this same script ' +
         'error, on this same code and these same values' + (script.compile ?
-          ': the next run with this code and these values is refused, until one of them changes or something is written. ' :
+          ': the next identical call is not run, once (the one after it runs). ' :
           ': it fails again unless the data, the symbols or the session it reads changed. ') +
         'Fix the step or the js/ file the error names, or the values, first.';
     }

@@ -3,7 +3,7 @@
 // no character and js/sql_dialect.js only had a hint for @@IDENTITY. The hints now name the character HSQLDB cannot
 // read outside a string (@x, #, \', &&, `) and its HSQLDB form, and requestable-execute counts the failures of a
 // requestable with the same cause (js/repeated_failure.js): the third one says so, and the same SQL with the same values
-// after a lexical error is refused without running.
+// after a lexical error is refused once without running (the identical call after the refusal runs).
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -126,7 +126,7 @@ test('the third failure in a row with the same cause says so; a success or anoth
   assert.equal(after.error.repeated, undefined, 'a success cleared the count');
 });
 
-test('the same SQL with the same values after an unknown token is refused without running, with the hints', () => {
+test('the same SQL with the same values after an unknown token is refused once without running, with the hints', () => {
   const sql = { text: 'SELECT * FROM orders WHERE customer = @customer' };
   const { R, headers } = engine(sql);
   const first = plan({ customer: 'c1' });
@@ -134,8 +134,23 @@ test('the same SQL with the same values after an unknown token is refused withou
   assert.match(first.runDigest, /^[0-9a-f]{64}$/);
   R.afterCall(first, failure('unknown token:'));
   assert.throws(() => R.guardRepeatedRun(plan({ customer: 'c1' })),
-    /^Error: Refused without running anything: Shop\.shopdb\.list_orders already failed in this conversation with this same SQL and these same values, on "unknown token:", an error the database gives while it reads the statement: it fails again\. Change the SQL first \(databaseobject-tree-apply on the transaction\), or what it is read with \(the values, the defaults of the variables, the connector\)\. HSQLDB cannot read @ outside a string \(at "@customer"\): write \{customer\}/);
+    /^Error: Refused once, without running anything: Shop\.shopdb\.list_orders already failed in this conversation with this same SQL and these same values, on "unknown token:", an error the database gives while it reads the statement: as it is, it fails again\. Change the SQL first \(databaseobject-tree-apply on the transaction\), or what it is read with \(the values, the defaults of the variables, the connector\)\. HSQLDB cannot read @ outside a string \(at "@customer"\): write \{customer\}.* If a setting of the database changed since \(a SET statement run by another transaction\), call it again exactly as it is: that call runs\.$/);
+  // the engine gave this text to a `name` HSQLDB read in MYS mode once SET DATABASE SQL SYNTAX MYS TRUE had run (r1224)
+  const real = JSON.parse(read('tests/fixtures/engine-errors/r1222-8.5-fr.json')).sqlRefusal;
+  assert.match(real, /^Refused once, without running anything: R1224\.db\.backtick already failed in this conversation with this same SQL and these same values, on "unexpected token:", .* If a setting of the database changed since \(a SET statement run by another transaction\), call it again exactly as it is: that call runs\.$/);
+  // only once: a setting of the database may have changed how it reads the same text (SET DATABASE SQL SYNTAX MYS TRUE
+  // and a `name`, trial 3 of 23/12); failing again, the next identical call is refused once more
+  const again = plan({ customer: 'c1' });
+  assert.doesNotThrow(() => R.guardRepeatedRun(again), 'the identical call after a refusal runs');
+  R.afterCall(again, failure('unknown token:'));
+  assert.throws(() => R.guardRepeatedRun(plan({ customer: 'c1' })), /Refused once, without running anything/);
   assert.doesNotThrow(() => R.guardRepeatedRun(plan({ customer: 'c2' })), 'other values run');
+  const refuse = () => {
+    const call = plan({ customer: 'c1' });
+    R.guardRepeatedRun(call);
+    R.afterCall(call, failure('unknown token:'));
+  };
+  refuse();
   headers['X-Convertigo-Conversation-Id'] = 'conv-2';
   assert.doesNotThrow(() => R.guardRepeatedRun(plan({ customer: 'c1' })), 'another conversation runs it');
   headers['X-Convertigo-Conversation-Id'] = 'conv-1';
@@ -143,7 +158,8 @@ test('the same SQL with the same values after an unknown token is refused withou
   sql.defaults.limit = '10';
   assert.doesNotThrow(() => R.guardRepeatedRun(plan({ customer: 'c1' })), 'a default value of a variable changed');
   delete sql.defaults.limit;
-  assert.throws(() => R.guardRepeatedRun(plan({ customer: 'c1' })), /Refused without running anything/);
+  assert.throws(() => R.guardRepeatedRun(plan({ customer: 'c1' })), /Refused once, without running anything/);
+  refuse();
   sql.url = 'jdbc:hsqldb:file:other';
   assert.doesNotThrow(() => R.guardRepeatedRun(plan({ customer: 'c1' })), 'the connector changed');
   sql.url = 'jdbc:hsqldb:file:shop';
