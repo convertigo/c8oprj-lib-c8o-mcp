@@ -20,10 +20,13 @@ responseTimeout: 300
       // the lock of the go (js/nocode_pm_tools.js publishGate): in a Tigo conversation whose panel declared the project mode,
       // a publication takes the pass written by the click of the user on the go card, once, and publishes with its access key
       var goGate = askedPublishId.length ? { applies: false } : C8O.nocodePmTools.publishGate({ id: id == null ? "" : String(id), rev: publishInput.rev, confirm: publishInput.confirm }, { project: project, token: writeOptions.token, conversationId: typeof conversationId === "undefined" || conversationId == null ? "" : String(conversationId) });
-      if (goGate.applies && !goGate.refusal) {
+      if (goGate.applies && !goGate.refusal && !goGate.answer) {
         publishInput.accessKey = goGate.accessKey || "";
       }
-      if (goGate.refusal) {
+      if (goGate.answer) {
+        // the version online is already this revision: nothing to publish, no go to take or ask
+        result = goGate.answer;
+      } else if (goGate.refusal) {
         result = goGate.refusal;
       } else if (!writeOwner.length || (!askedPublishId.length && String(publishInput.confirm).trim().toLowerCase() !== "true")) {
         // nothing to run in a thread: no bearer, or no confirm, which publishes nothing

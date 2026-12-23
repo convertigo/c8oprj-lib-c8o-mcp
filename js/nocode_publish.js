@@ -213,6 +213,10 @@ C8O.nocodePublish = C8O.nocodePublish || {};
     var base = trimmed(root) || linkRoot();
     return base ? base + "/projects/" + project + "/DisplayObjects/" + subPath : null;
   }
+  // for the answer "already online" of the project mode (js/nocode_pm_tools.js alreadyOnline)
+  C8O.nocodePublish.publishedLink = function (project, publishedDoc, publishedId, root) {
+    return publishedLink(trimmed(project) || "C8Oforms", publishedDoc, publishedId, root);
+  };
 
   // The names of No Code Studio in its five languages (js/nocode_ui_labels.js, usage feedback M44): an English name in
   // a message, its labels in uiLabels for the agent to say the user's one.

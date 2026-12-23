@@ -820,6 +820,27 @@ C8O.nocodePmTools = C8O.nocodePmTools || {};
     return api.withGoCard(result, id, { declared: true, pm: true, user: mode.user, random: options.random }, host);
   };
 
+  // The answer of nocode-form-publish when the version online is already the revision asked: no refusal, nothing
+  // published, the version online and its link to give to the user. The pass of a go, if any, is left as it is.
+  api.ALREADY_ONLINE_NEXT = "Nothing was published: this revision is already the version online. Tell the user it is already online, " +
+    "with its version and link; do not ask a go nor publish it again. Publish after a new change only.";
+  api.alreadyOnline = function (formId, rev, online, host) {
+    var answer = { status: "ok", published: false, alreadyOnline: true, id: formId, rev: rev, publishedId: "published_" + formId };
+    answer.version = online.version.length ? online.version : null;
+    answer.access = online.access;
+    var link = null;
+    try {
+      link = host && typeof host.link === "function" ? host.link(formId, online.doc) : null;
+    } catch (_noLink) {
+      link = null;
+    }
+    if (link) {
+      answer.link = link;
+    }
+    answer.next = api.ALREADY_ONLINE_NEXT;
+    return answer;
+  };
+
   // The gate as nocode-form-publish runs it, before a publication starts. The project mode is a Tigo conversation (the
   // router sets its id) whose panel declared it; elsewhere (No Code Studio, an older panel, a client without a
   // conversation) nothing changes. A call that publishes nothing by itself (no confirm, no id or rev, a publishId that
@@ -847,6 +868,12 @@ C8O.nocodePmTools = C8O.nocodePmTools || {};
       draftRev = draft && draft.fetched !== false ? text(draft._rev).trim() : "";
     } catch (_unread) {
       draftRev = "";
+    }
+    // The version online is already the revision asked, as the draft still is: nothing to publish, so no go to take nor
+    // to ask (feedback group b509a003: this was refused go_required, with no card since there was nothing new).
+    var online = draftRev.length && draftRev === text(args.rev).trim() ? onlineOf(host, id) : null;
+    if (online && online.parentRev === draftRev) {
+      return { applies: true, answer: api.alreadyOnline(id, draftRev, online, host) };
     }
     var gate = api.goGate({ pm: true, user: user, formId: id, rev: args.rev, draftRev: draftRev, now: options.now }, host.passes);
     if (gate.refusal && gate.refusal.error.reason !== "other_revision") {
@@ -904,6 +931,14 @@ C8O.nocodePmTools = C8O.nocodePmTools || {};
         delete checked._attachments;
         delete checked._c8oMeta;
         return C8O.nocodeForms.validate(checked, { project: project }).validation;
+      },
+      // the link of the version online, as nocode-form-publish gives it after a publication
+      link: function (id, publishedDoc) {
+        try {
+          return publishModule().publishedLink(project, publishedDoc, "published_" + id);
+        } catch (_noLink) {
+          return null;
+        }
       },
       accessPreview: function (id) {
         try {

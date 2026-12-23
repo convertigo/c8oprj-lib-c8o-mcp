@@ -395,12 +395,40 @@ test('go lock: each refusal names its reason; another revision keeps the pass an
   const other = gate(gateHost({ passes: passStore({ 'ines|f1': passOf() }) }), { rev: '6-old' }).refusal;
   assert.deepEqual(other, { status: 'refused', published: false, error: { code: 'go_required', message: other.error.message, reason: 'other_revision' }, rev: '7-abc' });
   assert.match(other.error.message, /^The go of the user is for revision 7-abc: publish that revision\./);
-  // the version online is this revision: nothing to publish, so no card
+  // the draft is online but the call names an older revision: nothing new, so no card
   const host = gateHost();
   host.readDocument = id => (id === 'published_f1' ? { _id: 'published_f1', version: '2', parentRev: '7-abc' } : null);
-  const nothing = gate(host).refusal;
+  const nothing = gate(host, { rev: '6-old' }).refusal;
   assert.equal(nothing.card, undefined);
   assert.equal(nothing.error.message, 'No go of the user was found for this application. No new go card could be posed: The version online is this revision of the application: there is nothing new to publish.');
+});
+
+// feedback group b509a003 (12/12): the revision asked was already online, and the publication was refused go_required
+test('go lock: the revision asked is already the version online: answered already online, no refusal, no card, no pass taken', () => {
+  const passes = passStore({ 'ines|f1': passOf() });
+  const host = gateHost({ passes });
+  host.readDocument = id => (id === 'published_f1' ? { _id: 'published_f1', version: '2', parentRev: '7-abc', sharedAnonymous: false, pwa_subPath: 'pwas/published_f1/index.html' } : null);
+  host.link = (id, doc) => 'https://server/convertigo/projects/C8Oforms/DisplayObjects/' + doc.pwa_subPath;
+  const answer = gate(host);
+  assert.equal(answer.applies, true);
+  assert.equal(answer.refusal, undefined);
+  assert.deepEqual(answer.answer, {
+    status: 'ok', published: false, alreadyOnline: true, id: 'f1', rev: '7-abc', publishedId: 'published_f1', version: '2',
+    access: 'authenticated', link: 'https://server/convertigo/projects/C8Oforms/DisplayObjects/pwas/published_f1/index.html', next: api.ALREADY_ONLINE_NEXT
+  });
+  assert.match(answer.answer.next, /^Nothing was published: this revision is already the version online\. Tell the user it is already online/);
+  assert.equal(passes.map.size, 1, 'the pass is neither taken nor dropped');
+  assert.deepEqual(passes.ops, [], 'the passes are not even read');
+  // no link known: the answer stands without it; a draft saved since is no longer online
+  const bare = gateHost();
+  bare.readDocument = host.readDocument;
+  assert.equal(gate(bare).answer.link, undefined);
+  const newer = gateHost({ rev: '8-new' });
+  newer.readDocument = host.readDocument;
+  assert.equal(gate(newer, { rev: '8-new' }).answer, undefined);
+  assert.equal(gate(newer, { rev: '8-new' }).refusal.error.code, 'go_required');
+  // outside the project mode the gate does not apply: nocode-publish answers as before
+  assert.deepEqual(gate(host, {}, { conversationId: '' }), { applies: false });
 });
 
 test('go lock: access_moved in the project mode carries the new go card instead of its own access', () => {
@@ -596,6 +624,12 @@ test('go lock: nocode-form-publish runs the gate before any publication, in the 
   assert.equal(published.jobs[0].input.accessKey, 'k1', 'the key of the pass, not the one of the agent');
   assert.equal(passes.map.size, 0);
   assert.match(yaml, /if \(result && result\.status === "refused"\) \{\n\s+result = C8O\.nocodePmTools\.publishRefusalCard\(result, /, 'a refusal of the publication gets its card');
+  const onlineHost = gateHost();
+  onlineHost.readDocument = id => (id === 'published_f1' ? { _id: 'published_f1', version: '2', parentRev: '7-abc' } : null);
+  const already = runWith(onlineHost);
+  assert.deepEqual([already.result.status, already.result.published, already.result.alreadyOnline, already.result.version], ['ok', false, true, '2']);
+  assert.equal(already.result.error, undefined, 'no refusal');
+  assert.equal(already.jobs.length, 0, 'nothing published');
   const elsewhere = runWith(gateHost(), { conversationId: new String('') });
   assert.equal(elsewhere.jobs[0].input.accessKey, 'agent-key', 'outside the project mode the call is as before');
 });

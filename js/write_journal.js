@@ -492,8 +492,9 @@ if (typeof C8O === "undefined") {
     return function (r, args) {
       // running: a large form written in a thread of its own (js/nocode_form_write_job.js); the answer of the call that
       // waits for it is recorded, once. repeated: a creation sent again, answered with the form made before (recorded then).
+      // alreadyOnline: a publication of the revision already online, which publishes nothing (js/nocode_pm_tools.js).
       if (text(args.mode).toLowerCase() === "plan" || text(r.mode).toLowerCase() === "plan" || truthy(r.dryRun) || r.saved === false ||
-        text(r.status).toLowerCase() === "running" || filled(r.repeated)) {
+        text(r.status).toLowerCase() === "running" || filled(r.repeated) || r.alreadyOnline === true) {
         return null;
       }
       var response = isObject(r.response) ? r.response : {};
