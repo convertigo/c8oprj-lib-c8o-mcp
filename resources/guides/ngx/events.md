@@ -69,6 +69,7 @@ Use `CallSequenceAction` when:
 Use `CallFullSyncAction` when:
 - the page is working against synchronized local data
 - offline/local query semantics are the right source of truth
+- then bind its answer as in `convertigo://guides/ngx/fullsync-reads` (unique `marker`, `__live`, Database source)
 
 Do not hide these calls inside arbitrary custom wrappers when a normal action stack already expresses the flow clearly.
 

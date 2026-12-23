@@ -3092,6 +3092,16 @@
     "parentUri": "convertigo://guides/ngx"
   },
   {
+    "uri": "convertigo://guides/ngx/fullsync-reads",
+    "name": "Convertigo Frontend NGX — FullSync reads in the UI",
+    "description": "Open for binding FullSync data in a page: FullSyncViewAction or FullSyncGetAction with a unique marker and __live, a Database SmartSource, counts, lists, agGrid, the empty local database.",
+    "mimeType": "text/markdown",
+    "file": "guides/ngx/fullsync-reads.md",
+    "guideId": "convertigo/frontend-ngx/fullsync-reads",
+    "guidanceLevel": "drawer",
+    "parentUri": "convertigo://guides/ngx"
+  },
+  {
     "uri": "convertigo://guides/ngx/action-data",
     "name": "Convertigo Frontend NGX — Iterator scope and data along action chains",
     "description": "Open for Iterator scope and data along action chains.",
@@ -3175,6 +3185,7 @@
       "convertigo://guides/ngx/forms",
       "convertigo://guides/ngx/form-submit",
       "convertigo://guides/ngx/smartsource",
+      "convertigo://guides/ngx/fullsync-reads",
       "convertigo://guides/ngx/action-data",
       "convertigo://guides/ngx/custom-actions",
       "convertigo://guides/ngx/dependencies",

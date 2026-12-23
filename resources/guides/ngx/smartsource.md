@@ -1,7 +1,7 @@
 # SmartSource shapes, modes and directives
 
 Read when: SmartSource shapes, modes and directives. Summary: `convertigo://guides/ngx`.
-Previous: `convertigo://guides/ngx/form-submit`. Next: `convertigo://guides/ngx/action-data`.
+Previous: `convertigo://guides/ngx/form-submit`. Next: `convertigo://guides/ngx/fullsync-reads`.
 
 ---
 
@@ -76,3 +76,4 @@ Why this matters:
 Use palette structural directives for Angular structural behavior:
 - Use `UIControlDirective#UIControlDirective` with `directiveName=ForEach` for repeated UI.
 - Use `directiveItemName` and `directiveIndexName` so Convertigo owns the generated scope.
+- Data of a FullSync database (a view, a document, live): `convertigo://guides/ngx/fullsync-reads`.

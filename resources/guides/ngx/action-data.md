@@ -1,7 +1,7 @@
 # Iterator scope and data along action chains
 
 Read when: Iterator scope and data along action chains. Summary: `convertigo://guides/ngx`.
-Previous: `convertigo://guides/ngx/smartsource`. Next: `convertigo://guides/ngx/custom-actions`.
+Previous: `convertigo://guides/ngx/fullsync-reads`. Next: `convertigo://guides/ngx/custom-actions`.
 
 ---
 

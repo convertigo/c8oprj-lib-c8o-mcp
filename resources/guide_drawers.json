@@ -1209,7 +1209,7 @@
         "when": "Result storage and source binding examples",
         "sha256": "923bdae424454120130e9374814428b28ffa8068984799b946366d9561a9cab9",
         "bodyOffset": 258,
-        "servedSha256": "523a9da77f33b4570d695b404b65ff190460820d5c8ec569ebc06083cc4da8a9",
+        "servedSha256": "627f31bdcdec31fa28baefccd11b5047844138b578075665536120bea62ac60e",
         "trailingSourceNewlines": 1
       },
       {
@@ -1407,7 +1407,7 @@
         "when": "Action execution order and business errors",
         "sha256": "3f69446de03bf32fb1fbf12bbd98a8199ed2524f3bada706b8e6e0b926911b73",
         "bodyOffset": 240,
-        "servedSha256": "c7d591557c384bc45575be7b125a1f0100d3acd99dbc730ee6edd4e02bf51608"
+        "servedSha256": "985e03d57b7d28f94721596f318eb3865a6a70f042a40efa656d576150837c5d"
       },
       {
         "uri": "convertigo://guides/ngx/http-search",
@@ -1457,16 +1457,23 @@
         "file": "guides/ngx/smartsource.md",
         "when": "SmartSource shapes, modes and directives",
         "sha256": "f55b14687aa961a8e7887473606145c872174f8c087a763e061ac9ed54c07846",
-        "bodyOffset": 233,
-        "servedSha256": "20da2afc953c6e6ca68c5f58a679530d74d38396ffff8358177c0e6f30af1a7f"
+        "bodyOffset": 236,
+        "servedSha256": "d3abcd3ed8fc9a8edd16de3c53bc4a147a64f22598592e66a175ff6fcec65352"
+      },
+      {
+        "uri": "convertigo://guides/ngx/fullsync-reads",
+        "file": "guides/ngx/fullsync-reads.md",
+        "when": "FullSync data in a page",
+        "bodyOffset": 200,
+        "servedSha256": "81ba13a0ec52963c0ea9d13e8c23f5571292d1464ca29d315b55eaa0f300d275"
       },
       {
         "uri": "convertigo://guides/ngx/action-data",
         "file": "guides/ngx/action-data.md",
         "when": "Iterator scope and data along action chains",
         "sha256": "5e796a95cb5c0d22ee09a5f972bc23ce8568329be54ecc43d9f70b76042f9d57",
-        "bodyOffset": 242,
-        "servedSha256": "5c8c9c82b0727cb588163ab30a9c70ae2881c370727e88c0b243ee70bca15c89"
+        "bodyOffset": 245,
+        "servedSha256": "67daca74eef1ef288444971a3eba67b32d521f726882d437cec829d3953871d8"
       },
       {
         "uri": "convertigo://guides/ngx/custom-actions",
@@ -1512,7 +1519,7 @@
         "servedSha256": "72df05db2b0bb856ce099158c903cd4682c7f2d036447ce205744ce327bd1838"
       }
     ],
-    "summarySha256": "c8462a074a9432ae1629d723b02a58fcad255818e009a68fdee41097d1dc0239"
+    "summarySha256": "1e3d19396f4d4228a2902d0d7ee29ca12d04fa7b5c9fc3854bc4f5876c93349d"
   },
   {
     "oldUri": "convertigo://resources/convertigo-validation-and-evidence",

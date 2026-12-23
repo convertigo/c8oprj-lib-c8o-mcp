@@ -18,6 +18,7 @@ Use palette-modeled NGX objects, not a UICustom page body. Backend calls belong 
 - `convertigo://guides/ngx/forms` — Forms, labels, validation and Form SmartSources.
 - `convertigo://guides/ngx/form-submit` — Existing form data and submit chains.
 - `convertigo://guides/ngx/smartsource` — SmartSource shapes, modes and directives.
+- `convertigo://guides/ngx/fullsync-reads` — FullSync data in a page.
 - `convertigo://guides/ngx/action-data` — Iterator scope and data along action chains.
 - `convertigo://guides/ngx/custom-actions` — Cache, expression contexts and custom actions.
 - `convertigo://guides/ngx/dependencies` — NPM dependencies and common data-page states.
