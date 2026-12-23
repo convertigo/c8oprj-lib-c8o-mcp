@@ -124,6 +124,46 @@ test('notes: secrets masked when read, a text holding one refused when written',
     '# Notes\n- Styles live in AppLayout.\n- Demo account demo@x.io (password given to the user).');
 });
 
+test('notes: the three field rules of the trial of 23/12 pass, a password among words does not (Rhino-safe rules)', () => {
+  const brief = load();
+  for (const prose of ['- mot de passe: champ obligatoire de la page Login', '- Mot de passe : minimum 8 caract\u00e8res, une majuscule',
+    "- Mot de passe : saisi par l'utilisateur, jamais \u00e9crit", "- Mot de passe : voir le coffre de l'\u00e9quipe."]) {
+    assert.equal(brief.maskSecrets(prose).masked, 0, prose);
+    assert.equal(brief.checkNotesText(prose), prose);
+  }
+  for (const secret of ['- password: soleil for the admin account', '- password: soleil 2024 for admin', '- mdp: azerty',
+    '- Mot de passe : \u00c9t\u00e9Chaud']) {
+    assert.throws(() => brief.checkNotesText(secret), /never write a secret/, secret);
+  }
+  // the limit, written in project_brief.js: a lowercase word that reads as prose after the label passes
+  for (const limit of ['- password: blessed for admin', '- Mot de passe : \u00e9t\u00e9 pour la recette']) {
+    assert.equal(brief.maskSecrets(limit).masked, 0, limit);
+  }
+});
+
+test('notes that exist but cannot be read are said unreadable, never absent', () => {
+  const context = { C8O: {} };
+  const files = { '_private/docs/PROGRESS.md': true };
+  context.java = {
+    io: { File: function (dir, rel) { this.rel = rel; this.isFile = () => !!files[rel]; this.toPath = () => rel; this.listFiles = () => null; this.getName = () => rel; this.getPath = () => String(dir); this.getAbsolutePath = () => String(dir); } },
+    lang: { String: function (bytes) { return bytes; } },
+    // what Files.readAllBytes throws on a file it cannot open
+    nio: { file: { Files: { readAllBytes: () => { throw new Error('java.nio.file.AccessDeniedException: /p/_private/docs/PROGRESS.md'); } } } }
+  };
+  vm.createContext(context);
+  vm.runInContext(read('js/project_brief.js'), context, { filename: 'project_brief.js' });
+  // the server's folders are not given, only the path in the project
+  const notes = context.C8O.projectBrief.readNotes({ getDirPath: () => '/p' });
+  assert.equal(notes.present, true);
+  assert.equal(notes.path, '_private/docs/PROGRESS.md');
+  assert.match(notes.unreadable, /^The notes _private\/docs\/PROGRESS\.md exist but could not be read \(AccessDeniedException: _private\/docs\/PROGRESS\.md\): never write them with mode replace; write with mode append, or ask the user\.$/);
+  // a value the secret rules cannot judge (as when the engine refused one of their expressions) is masked, never shown
+  context.C8O.projectBrief.looksLikeSecretValue = () => { throw new Error('invalid range in character class'); };
+  const masked = context.C8O.projectBrief.maskSecrets('- mot de passe: champ obligatoire');
+  assert.equal(masked.masked, 1);
+  assert.doesNotMatch(masked.text, /champ/);
+});
+
 test('notes live under _private/docs, never served; the legacy served file is read, then moved by the next write', () => {
   const brief = load();
   assert.equal(brief.NOTES_PATH, '_private/docs/PROGRESS.md');
