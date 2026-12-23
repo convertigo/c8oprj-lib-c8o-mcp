@@ -840,7 +840,16 @@ C8O.requestable.resetTables = function (sql) {
 
 // An agent ran init_schema by hand on an app in use to apply a schema change: its seed deleted every row and put the
 // demo rows back (usage tests 29/10). A transaction that empties or drops a table holding rows runs only with
-// allowDataReset:true; the rows are counted through the connector's JDBC metadata.
+// allowDataReset:true; the rows are counted through the connector's JDBC metadata. The refusal leaves its mark in the
+// context of the call (NOT_RUN_KEY, JSON {kind: "data_reset", requestable, tables}), which the engine copies into the
+// error document (error.context): crud-proof reads it there and shows the transaction as not run, neither failed nor
+// proven (trial 4 of 23/12).
+C8O.requestable.NOT_RUN_KEY = 'lib_ConvertigoMCP.notRun';
+C8O.requestable._clearNotRun = function () {
+  try {
+    context.remove(C8O.requestable.NOT_RUN_KEY);
+  } catch (_noContext) {}
+};
 C8O.requestable.guardDataReset = function (executionPlan) {
   if (executionPlan.allowDataReset === true) {
     return;
@@ -868,6 +877,10 @@ C8O.requestable.guardDataReset = function (executionPlan) {
     }
   }
   if (full.length) {
+    try {
+      context.set(C8O.requestable.NOT_RUN_KEY, JSON.stringify({ kind: 'data_reset', requestable: String(executionPlan.requestable),
+        tables: full }));
+    } catch (_noMark) {}
     throw new Error(executionPlan.requestable + ' empties or drops tables that hold rows: ' + full.join(', ') +
       '. On an app in use that deletes the user\'s data (an init_schema with a seed inserts the demo rows again). To change ' +
       'the schema, run upsert-crud, which keeps the rows and adds the columns, or a one-shot ALTER TABLE. Run it with ' +
@@ -1545,6 +1558,8 @@ C8O.requestable._configureExecutor = function (executionPlan) {
     throw new Error('Execution plan is missing');
   }
   C8O.requestable.runBefore(executionPlan);
+  // the mark of a refusal belongs to the call that gave it: a context reused by the next call starts without it
+  C8O.requestable._clearNotRun();
 
   var EngineLog = Packages.com.twinsoft.convertigo.engine.Engine.logEngine;
   var SequenceClassName = 'com.twinsoft.convertigo.beans.steps.SequenceStep';

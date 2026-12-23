@@ -87,6 +87,68 @@ C8O.crudProof = C8O.crudProof || {};
     return text.length > 300 ? text.substring(0, 297) + "..." : text;
   }
 
+  // The mark requestable-execute leaves on a refusal that protects the data (js/util.js guardDataReset, NOT_RUN_KEY): the
+  // engine copies the variables of the context into its error document, error.context, as variable elements ({attr:
+  // {name, value}} once read as JSON). {kind, requestable, tables} for the requestable asked, else null.
+  var NOT_RUN_KEY = "lib_ConvertigoMCP.notRun";
+  function notRunMark(error, requestable) {
+    var found = null;
+    var visit = function (node, depth) {
+      if (found || !node || typeof node !== "object" || depth > 6) {
+        return;
+      }
+      if (Array.isArray(node)) {
+        for (var i = 0; i < node.length; i++) {
+          visit(node[i], depth + 1);
+        }
+        return;
+      }
+      var attr = node.attr && typeof node.attr === "object" ? node.attr : node;
+      if (String(attr.name) === NOT_RUN_KEY && typeof attr.value === "string") {
+        try {
+          var mark = JSON.parse(attr.value);
+          if (mark && typeof mark === "object" && mark.kind) {
+            found = mark;
+          }
+        } catch (_unreadableMark) {}
+        return;
+      }
+      for (var key in node) {
+        if (Object.prototype.hasOwnProperty.call(node, key) && key !== "attr") {
+          visit(node[key], depth + 1);
+        }
+      }
+    };
+    if (error && typeof error === "object") {
+      visit(error.context, 0);
+    }
+    if (!found) {
+      return null;
+    }
+    if (found.requestable && requestable && String(found.requestable) !== String(requestable)) {
+      return null;
+    }
+    return found;
+  }
+
+  // A transaction that empties tables holding rows (init_schema of an app in use) is not run by requestable-execute: no
+  // failure of the backend, and no proof either. Never a hint to force it: the proof of an app with rows is its list and
+  // count transactions.
+  function notRunSummary(requestable, mark) {
+    var tables = Array.isArray(mark.tables) ? mark.tables.map(String) : [];
+    return {
+      requestable: requestable,
+      status: "not_run",
+      ok: false,
+      notRun: true,
+      reason: String(mark.kind),
+      message: "Not run: " + requestable + " empties or drops tables that hold rows" + (tables.length ? " (" + tables.join(", ") +
+        ")" : "") + ", and requestable-execute keeps them. This is neither a failure nor a proof, and it does not change the " +
+        "status of crud-proof. Leave it out of proofRequestables on an app with rows: its list and count transactions prove " +
+        "the backend. Never empty the tables to run it."
+    };
+  }
+
   // The run failed when its status is not a success or it carries an error. The requestable's own answer may say so too,
   // with a status of its own at its top ({ status: "error", message }); a sequence of the project that answers normally
   // without a status field is a success.
@@ -96,6 +158,10 @@ C8O.crudProof = C8O.crudProof || {};
       path: "$.runtimeEvidence." + ctx.normalizedIdentifier(requestable)
     }) : payload;
     var run = executionRun(safe);
+    var mark = notRunMark(run.error, requestable);
+    if (mark) {
+      return notRunSummary(requestable, mark);
+    }
     var answer = executionDocument(safe);
     var runStatus = ctx.normalizeStatus(run.status, "error");
     var runFailed = !ctx.isSuccessLikeStatus(runStatus) || filledError(run.error);
@@ -461,6 +527,21 @@ C8O.crudProof = C8O.crudProof || {};
       return "";
     }
     return projectName + "." + connector + "." + transactionName;
+  }
+
+  // requestable a sequence of project that requires a signed-in user (authenticatedContextRequired)?
+  function signedInSequence(ctx, projectName, requestable) {
+    try {
+      var parts = String(requestable).split(".");
+      if (parts.length !== 2) {
+        return false;
+      }
+      var project = ctx.findProjectByName ? ctx.findProjectByName(parts[0] || projectName) : null;
+      var sequence = project ? project.getSequenceByName(parts[1]) : null;
+      return !!(sequence && typeof sequence.getAuthenticatedContextRequired === "function" && sequence.getAuthenticatedContextRequired() == true);
+    } catch (_noSequence) {
+      return false;
+    }
   }
 
   function proofCheck(ctx, id, ok, message, target) {
@@ -1093,6 +1174,24 @@ C8O.crudProof = C8O.crudProof || {};
       }
       var proof = ctx.proofRequestable(qname, {}, result);
       result.requestables.push(proof);
+      if (proof.notRun === true) {
+        // neither a failure nor a proof: said apart, out of missing and of the status
+        result.notRun = result.notRun || [];
+        result.notRun.push({ requestable: qname, reason: proof.reason, message: proof.message });
+        continue;
+      }
+      if (proof.ok !== true && signedInSequence(ctx, result.project, qname)) {
+        var calledTransaction = facadeSequenceToTransactionRequestableQName(ctx, qname, result.project,
+          trimmed(ctx, opts.facadePrefix || "crud"), connectorName);
+        if (calledTransaction.length && !ctx.resolveQName(calledTransaction, { optional: true })) {
+          calledTransaction = "";
+        }
+        proof.message = qname + " requires a signed-in user (authenticatedContextRequired) and crud-proof runs without one: " +
+          "it proves nothing here. Prove it with requestable-execute and authenticatedUser (a user of the app, from the " +
+          "project notes or the user)" + (calledTransaction.length ? ", or give crud-proof the transaction it calls, " +
+          calledTransaction : "") + ". " + (proof.message ? "The engine answered: " + proof.message : "");
+        proof.message = proof.message.replace(/\s+$/, "");
+      }
       result.checks.push(proofCheck(ctx, "requestable:" + ctx.normalizedIdentifier(qname), proof.ok === true, proof.ok === true ? "" : (proof.message || "Runtime proof failed."), qname));
       if (proof.ok !== true) {
         pushMissing(ctx, result, qname);

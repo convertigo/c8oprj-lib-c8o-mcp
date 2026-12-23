@@ -9,6 +9,10 @@ function include(file) {
 load("js/crud_proof.js");
 var P = C8O.crudProof;
 var REAL = JSON.parse(readText("tests/fixtures/engine-errors/r1224-crud-proof-8.5-fr.json")).answers;
+var NOT_RUN = JSON.parse(readText("tests/fixtures/engine-errors/r1225-crud-proof-not-run-8.5-fr.json")).answers;
+for (var key in NOT_RUN) {
+  REAL[key] = NOT_RUN[key];
+}
 // as js/tools_crud.js gives them to the proof
 function normalizeStatus(value, fallback) {
   var text = value == null ? "" : String(value).trim();
@@ -46,6 +50,24 @@ test("runs that answer normally are proofs, with no status field of their own", 
     assert.equal(out.ok, true, name);
     assert.equal(out.status, "ok", name);
   });
+});
+
+// trial 4 of 23/12: init_schema refused to keep the rows is not run, known by the mark of the guard in error.context
+test("init_schema refused to keep the rows is not run; a real failure stays one", function () {
+  var refused = proof("initSchemaRefused");
+  assert.equal(refused.status, "not_run");
+  assert.equal(refused.notRun, true);
+  assert.equal(refused.ok, false);
+  assert.equal(refused.reason, "data_reset");
+  assert.match(refused.message, /contacts \(2 rows\), companies \(2 rows\)/);
+  assert.equal(/allowDataReset/.test(refused.message), false);
+  var unmarked = JSON.parse(JSON.stringify(REAL.initSchemaRefused.payload));
+  delete unmarked.error.context;
+  assert.equal(P.summarizeRequestableProof(ctx, unmarked, "MiniCRM.appdb.init_schema", { warnings: [] }).status, "error");
+  ["resetTransactionFails", "businessSequenceSignedIn"].forEach(function (name) {
+    assert.equal(proof(name).status, "error", name);
+  });
+  assert.equal(proof("listOk").ok, true);
 });
 
 done();

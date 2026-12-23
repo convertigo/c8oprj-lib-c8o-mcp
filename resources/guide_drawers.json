@@ -88,7 +88,7 @@
         "when": "Existing project edit rail",
         "sha256": "7477f0a9dcbc0d098458d90ec76a08a20d0dcfe7e873ae16c02b3300ca892ee2",
         "bodyOffset": 222,
-        "servedSha256": "2afe21233dd8f3af971de7f8364c6227d2a48bb7a788be9469d1bee5672ed1e2",
+        "servedSha256": "d0d6387e0ab5ba4595794f06f2c1304e0d39ec5054b47ddf338b86889389f7d5",
         "trailingSourceNewlines": 1
       },
       {
@@ -921,7 +921,7 @@
         "when": "Canonical SQL statements",
         "sha256": "6742c61aa78985c5642f4205c5c65917285e1a3a056749f32edc8120ff60e013",
         "bodyOffset": 219,
-        "servedSha256": "ee924c80c0f501c08edab8899173422526ab234ce12e25d33c841e94a9ddf795",
+        "servedSha256": "f65e8669cd9e20b18b0105303e23d2ad124c74f68c2e4fe954b0ab8babbc0bec",
         "trailingSourceNewlines": 1
       },
       {
@@ -956,7 +956,7 @@
         "when": "Mandatory proof sequence",
         "sha256": "df2e00c589ca4a86e573d8561189d9081f68e68e26ab9634bfc8615d31ac45de",
         "bodyOffset": 167,
-        "servedSha256": "0e313c5478d9cbe54cca540f8490004e9547596951d501f4b6cbcef9be8848b8"
+        "servedSha256": "322bcf7bf209706564669899ed85a8003e81a03531ff6095377927a29d961df6"
       }
     ],
     "summarySha256": "bccf00107163b502ccda5288430d708535ba575dfbdcba2a764433bd82c53280"
@@ -982,7 +982,7 @@
         "when": "Mandatory proof sequence",
         "sha256": "2dfcf7745ae692ba54e49d58a3e0b127f826f0b9b9a660c8cf1dbf96c02b2167",
         "bodyOffset": 161,
-        "servedSha256": "16ded71faf4eaabbb48604e25ad400512937b0132cf814f949bd3e670612a95e"
+        "servedSha256": "d133c2a7d806c6dc020a551144206002b758570adc043a172b429fcb8223dbc1"
       }
     ],
     "summarySha256": "8a9ee479122fe13c53fb2a8f0480451b4873b9b4d91112ecab0cc886797eacc3"
@@ -999,7 +999,7 @@
         "when": "HSQLDB starter NGX",
         "sha256": "457c47c468d3a288bddfd544abd1645d5ef0542eea775f34159dd3c0f6b5aa15",
         "bodyOffset": 165,
-        "servedSha256": "a6312b69fa4a5384f363984742492845f9ff7a37d83dfa3e4a78c4168455cac0",
+        "servedSha256": "428bf5f5436767632d4f6ce24b557d91a141fe4787fed3dbfa24f7f27610a88d",
         "trailingSourceNewlines": 1
       },
       {

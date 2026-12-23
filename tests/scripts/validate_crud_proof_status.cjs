@@ -15,6 +15,7 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '../..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const REAL = JSON.parse(read('tests/fixtures/engine-errors/r1224-crud-proof-8.5-fr.json')).answers;
+Object.assign(REAL, JSON.parse(read('tests/fixtures/engine-errors/r1225-crud-proof-not-run-8.5-fr.json')).answers);
 
 // normalizeStatus and isSuccessLikeStatus as js/tools_crud.js has them (its proof context hands them to crud_proof.js)
 function crudStatusFunctions() {
@@ -106,4 +107,81 @@ test('crud-proof, upsert-crud schema learning and the relation proofs read the r
   assert.match(source, /var run = executionRun\(safe\);/);
   assert.doesNotMatch(source, /ok: ctx\.isSuccessLikeStatus\(safe && safe\.status\)/);
   assert.match(read('js/crud_backend.js'), /var summary = ctx\.summarizeRequestableProof\(payload, requestable, result\);/);
+});
+
+// crud-proof answered partial on a healthy CRUD when the proof list of the guides named init_schema: on an app with rows
+// requestable-execute refuses it, which is right, and the proof counted the refusal as a missing proof (trial 4 of
+// 23/12). The refusal is neither a failure nor a proof: crud-proof reads the mark the guard leaves in the engine's error
+// document (error.context), not the text of the refusal. Real answers: r1225-crud-proof-not-run-8.5-fr.json.
+const clone = value => JSON.parse(JSON.stringify(value));
+
+test('init_schema refused to keep the rows is not run: neither failed nor proven, with the tables it keeps', () => {
+  const out = summary('initSchemaRefused');
+  assert.equal(out.status, 'not_run');
+  assert.equal(out.notRun, true);
+  assert.equal(out.ok, false, 'no proof either');
+  assert.equal(out.reason, 'data_reset');
+  assert.equal(out.requestable, 'MiniCRM.appdb.init_schema');
+  assert.match(out.message, /^Not run: MiniCRM\.appdb\.init_schema empties or drops tables that hold rows \(contacts \(2 rows\), companies \(2 rows\)\)/);
+  assert.match(out.message, /neither a failure nor a proof/);
+  assert.doesNotMatch(out.message, /allowDataReset/, 'never a hint that the reset flag is needed to succeed');
+});
+
+test('the refusal is known by the mark of the guard, never by its text', () => {
+  // the same refusal without its mark: a failure like any other
+  const payload = clone(REAL.initSchemaRefused.payload);
+  delete payload.error.context;
+  const unmarked = summary(null, payload);
+  assert.equal(unmarked.status, 'error');
+  assert.equal(unmarked.notRun, undefined);
+  // a mark for another requestable does not make this one not run
+  const other = clone(REAL.initSchemaRefused.payload);
+  other.error.context.variable.attr.value = other.error.context.variable.attr.value.replace('MiniCRM.appdb.init_schema', 'Other.db.init_schema');
+  assert.equal(summary('initSchemaRefused', other).status, 'error');
+  // the engine lists every variable of the context: the mark is found among them
+  const many = clone(REAL.initSchemaRefused.payload);
+  many.error.context.variable = [{ text: '', attr: { name: 'userAgent', value: 'x' } }, many.error.context.variable];
+  assert.equal(summary('initSchemaRefused', many).status, 'not_run');
+});
+
+test('a real failure stays a failure: a reset transaction the database refuses, a business sequence without a user', () => {
+  const reset = summary('resetTransactionFails');
+  assert.equal(reset.ok, false);
+  assert.equal(reset.status, 'error');
+  assert.match(reset.message, /object not found: NOWHERE_TABLE/);
+  const signedIn = summary('businessSequenceSignedIn');
+  assert.equal(signedIn.ok, false);
+  assert.equal(signedIn.message, 'Authentication required');
+  assert.equal(summary('listOk').ok, true);
+});
+
+test('crud-proof keeps a transaction not run out of missing and of its status, and says how to prove a signed-in sequence', () => {
+  const source = read('js/crud_proof.js');
+  const loop = source.substring(source.indexOf('var proof = ctx.proofRequestable(qname, {}, result);'));
+  const notRun = loop.indexOf('if (proof.notRun === true) {');
+  assert.ok(notRun > 0 && notRun < loop.indexOf('pushMissing('), 'a transaction not run is set apart before missing');
+  assert.match(loop.substring(notRun), /^if \(proof\.notRun === true\) \{\n[^\n]*\n[^\n]*\n\s*result\.notRun\.push\([^\n]*\);\n\s*continue;/);
+  assert.match(source, /result\.status = result\.missing\.length \? "partial" : "success";/);
+  assert.match(source, /requires a signed-in user \(authenticatedContextRequired\) and crud-proof runs without one[\s\S]{0,200}Prove it with requestable-execute and authenticatedUser/);
+  assert.doesNotMatch(source.substring(source.indexOf('function notRunSummary'), source.indexOf('function notRunSummary') + 1200), /allowDataReset/);
+  assert.match(source, /sequence\.getAuthenticatedContextRequired\(\) == true/, 'the sequence object says it, not the error text');
+  // the answer of the tool carries the list, and its closed output schema declares it
+  assert.match(read('_c8oProject/sequences/tools_crud_proof.yaml'), /↓notRun \[steps\.JsonToXmlStep-\d+\]: \n[\s\S]*?crudProofResult\.notRun : \[\]/);
+  const schemas = read('js/schema_overrides_crud.js');
+  assert.match(schemas, /notRun: \{\n\s*type: "array",/);
+  assert.match(schemas, /notRun: \{ type: "boolean", description: "true: requestable-execute did not run it/);
+});
+
+test('no proof list of the guides names init_schema or a business sequence', () => {
+  const { guidanceText } = require('../helpers/guide_transport.cjs');
+  for (const file of ['resources/guides/crud/existing-project-edit-rail.md', 'resources/guides/crud-cases/overview.md']) {
+    const text = guidanceText(file);
+    const list = text.substring(text.search(/proof requestables/i));
+    assert.doesNotMatch(list.split('\n\n').slice(0, 2).join('\n'), /- `init_schema`/, file);
+    assert.doesNotMatch(text, /- `crud_list_/, file);
+  }
+  for (const file of ['resources/guides/mariadb/mandatory-proof-sequence.md', 'resources/guides/postgresql/mandatory-proof-sequence.md',
+    'resources/guides/hsqldb/canonical-sql-statements.md']) {
+    assert.match(guidanceText(file), /1\. At creation only, on a new database: `requestable-execute` on `<PROJECT_NAME>\.<CONNECTOR_NAME>\.init_schema`[^\n]*\n[^\n]*Never on an app in use/, file);
+  }
 });

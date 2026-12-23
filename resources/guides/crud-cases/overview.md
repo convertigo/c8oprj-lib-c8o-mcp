@@ -14,8 +14,8 @@ Always validate on a fresh disposable project instead of a project already pollu
 1. Import `template_ngxBuilderIonic` with `marketplace-import` and the exact disposable project name.
 2. Open the live dev app immediately with `mobile-builder-open(wait=false)` and keep `viewerHomeUrl` if already available (never `viewerBaseUrl`, which can serve the update page).
 3. Call `upsert-crud` with `sequence=true`.
-4. Call `crud-proof` with backend proof requestables such as:
-   - `init_schema`
+4. Call `crud-proof` with the list and count transactions as proof requestables (`upsert-crud` already ran
+   `init_schema`; leave it out, and the business sequences `crud_…` too, which need a signed-in user):
    - `list_contacts`
    - `count_contacts`
    - `list_companies`

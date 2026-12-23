@@ -1,0 +1,121 @@
+{
+  "_source": "What requestablePayload (js/crud_proof.js) gets from tools_requestable_execute on a headless Convertigo 8.5 engine (engine-a19fix, French locale), 23/12/2026: the MiniCRM app of the crud-cases guide made by upsert-crud (contacts and companies, a relation, two rows each), and a reset transaction added for the test. init_schema refused to keep the rows (the mark of the refusal in error.context), a business sequence run without a signed-in user, a reset transaction that fails in the database, a list. Context ids, timestamps, signatures and stack traces removed; the demo rows are the seed of upsert-crud.",
+  "answers": {
+    "initSchemaRefused": {
+      "requestable": "MiniCRM.appdb.init_schema",
+      "payload": {
+        "error": {
+          "code": "-1",
+          "message": "An exception occured while executing step",
+          "details": "Unable to evaluate step expression code for 'expression' property or variable.\nStep: \"ConfigureCalls (priority:1763055844366)\"\nA Javascript error has occured: Error: MiniCRM.appdb.init_schema empties or drops tables that hold rows: contacts (2 rows), companies (2 rows). On an app in use that deletes the user's data (an init_schema with a seed inserts the demo rows again). To change the schema, run upsert-crud, which keeps the rows and adds the columns, or a one-shot ALTER TABLE. Run it with allowDataReset:true only when the user asked to reset these rows. (js/util.js#1549)",
+          "context": {
+            "variable": {
+              "text": "",
+              "attr": {
+                "name": "lib_ConvertigoMCP.notRun",
+                "value": "{\"kind\":\"data_reset\",\"requestable\":\"MiniCRM.appdb.init_schema\",\"tables\":[\"contacts (2 rows)\",\"companies (2 rows)\"]}"
+              }
+            }
+          },
+          "exception": "com.twinsoft.convertigo.engine.EngineException",
+          "attr": {
+            "project": "lib_ConvertigoMCP",
+            "sequence": "tools_requestable_execute",
+            "type": "c8o"
+          }
+        }
+      }
+    },
+    "businessSequenceSignedIn": {
+      "requestable": "MiniCRM.crm_list_contacts",
+      "payload": {
+        "result": {
+          "requestable": "MiniCRM.crm_list_contacts",
+          "status": "error",
+          "truncated": false,
+          "error": {
+            "code": "-1",
+            "message": "Authentication required",
+            "details": "",
+            "exception": "com.twinsoft.convertigo.engine.EngineException",
+            "attr": {
+              "project": "MiniCRM",
+              "sequence": "crm_list_contacts",
+              "type": "c8o"
+            },
+            "hint": "This sequence needs a signed-in user. Three ways: (1) authenticatedUser: the user name the login sequence sets (for example \"demo\"), to run it as that user when it only checks the user; (2) before: [{requestable: \"<project>.<login sequence>\", variables: {...}}] when it also needs what the login stores in the session (a role); (3) viewer-sign-in, for the pages of the app in the Studio viewer. A login run by an earlier call keeps no session. Take the test account from the project notes or project-brief; if none is known, ask the user once for one. Never guess or try passwords: a before sign-in that failed is refused again in this conversation."
+          }
+        }
+      }
+    },
+    "resetTransactionFails": {
+      "requestable": "MiniCRM.appdb.reset_broken",
+      "payload": {
+        "result": {
+          "requestable": "MiniCRM.appdb.reset_broken",
+          "status": "error",
+          "truncated": false,
+          "error": {
+            "code": "-1",
+            "message": "An unexpected error occured while executing transaction. Could not execute the SQL query. Cause: user lacks privilege or object not found: NOWHERE_TABLE",
+            "details": "Unable to retrieve a prepared statement for the query on connection, user lacks privilege or object not found: NOWHERE_TABLE in statement [DELETE FROM nowhere_table], user lacks privilege or object not found: NOWHERE_TABLE",
+            "exception": "com.twinsoft.convertigo.engine.EngineException",
+            "attr": {
+              "connector": "appdb",
+              "project": "MiniCRM",
+              "transaction": "reset_broken",
+              "type": "c8o"
+            },
+            "cause": "user lacks privilege or object not found: NOWHERE_TABLE"
+          }
+        }
+      }
+    },
+    "listOk": {
+      "requestable": "MiniCRM.appdb.list_contacts",
+      "payload": {
+        "result": {
+          "requestable": "MiniCRM.appdb.list_contacts",
+          "status": "ok",
+          "truncated": false,
+          "totalItems": 2,
+          "payload": {
+            "sql_output": [
+              {
+                "ID": 4,
+                "FIRSTNAME": "Camille",
+                "LASTNAME": "Martin",
+                "EMAIL": "camille.martin1@example.test",
+                "COMPANY_ID": 4,
+                "COMPANY_ID__LABEL": "Blue Orbit 1",
+                "COMPANY_NAME": "Blue Orbit 1",
+                "COMPANY_CITY": "Paris",
+                "COMPANY_INDUSTRY": "Software"
+              },
+              {
+                "ID": 5,
+                "FIRSTNAME": "Nora",
+                "LASTNAME": "Bernard",
+                "EMAIL": "nora.bernard2@example.test",
+                "COMPANY_ID": 5,
+                "COMPANY_ID__LABEL": "North Harbor 2",
+                "COMPANY_NAME": "North Harbor 2",
+                "COMPANY_CITY": "Lyon",
+                "COMPANY_INDUSTRY": "Health"
+              }
+            ],
+            "attr": {
+              "connector": "appdb",
+              "fromStub": "false",
+              "fromcache": "false",
+              "project": "MiniCRM",
+              "sequence": "",
+              "transaction": "list_contacts",
+              "version": "8.5.0_beta"
+            }
+          }
+        }
+      }
+    }
+  }
+}

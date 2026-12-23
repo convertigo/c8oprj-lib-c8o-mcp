@@ -145,7 +145,9 @@ C8O.schemaOverridesCrud = C8O.schemaOverridesCrud || {};
       total: { oneOf: [{ type: "number" }, { type: "string" }] },
       itemCount: { type: "number" },
       source: { type: "string" },
-      message: { type: "string" }
+      message: { type: "string" },
+      notRun: { type: "boolean", description: "true: requestable-execute did not run it (a transaction that empties tables holding rows); neither failed nor proven." },
+      reason: { type: "string" }
     });
   }
 
@@ -197,6 +199,15 @@ C8O.schemaOverridesCrud = C8O.schemaOverridesCrud || {};
         relationRequestable: { type: "string" }
       }),
       missing: h().stringArraySchema(),
+      notRun: {
+        type: "array",
+        description: "Proof requestables not run to keep the rows they would delete (init_schema of an app in use): neither failed nor proven, out of missing and of the status.",
+        items: h().closedObjectSchema({
+          requestable: { type: "string" },
+          reason: { type: "string" },
+          message: { type: "string" }
+        })
+      },
       warnings: h().stringArraySchema()
     });
   }

@@ -153,6 +153,19 @@ comment: |
         - SmartType: 
           - ↑mode: PLAIN
           - →→: missing
+  ↓notRun [steps.JsonToXmlStep-1798040000001]: 
+    jsonObject: 
+      - xmlizable: 
+        - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+        - SmartType: 
+          - ↑mode: JS
+          - →→: 'crudProofResult && crudProofResult.notRun ? crudProofResult.notRun : []'
+    key: 
+      - xmlizable: 
+        - ↑classname: com.twinsoft.convertigo.beans.steps.SmartType
+        - SmartType: 
+          - ↑mode: PLAIN
+          - →→: notRun
   ↓warnings [steps.JsonToXmlStep-1773414214622]: 
     jsonObject: 
       - xmlizable: 
@@ -192,8 +205,8 @@ comment: |
   comment: Optional driver family hint. Supports hsqldb, postgresql, mariadb, mysql, sqlserver, and oracle.
   description: Optional driver family hint. Supports hsqldb, postgresql, mariadb, mysql, sqlserver, and oracle.
 ↓proofRequestables [variables.RequestableVariable-1773414214639]: 
-  comment: Requestables to execute as proof. Accepts a JSON array string, an array-like object, or a comma-separated string.
-  description: Requestables to execute as proof. Accepts a JSON array string, an array-like object, or a comma-separated string.
+  comment: 'Requestables to execute as proof: the list and count transactions (list_contacts, count_contacts, ...). Accepts a JSON array string, an array-like object, or a comma-separated string. A transaction that empties tables holding rows (init_schema of an app in use) is not run: it comes in notRun, neither failed nor proven, and leaves the status as it is. A business sequence that requires a signed-in user is not proven here: run it with requestable-execute and authenticatedUser.'
+  description: 'Requestables to execute as proof: the list and count transactions (list_contacts, count_contacts, ...). Accepts a JSON array string, an array-like object, or a comma-separated string. A transaction that empties tables holding rows (init_schema of an app in use) is not run: it comes in notRun, neither failed nor proven, and leaves the status as it is. A business sequence that requires a signed-in user is not proven here: run it with requestable-execute and authenticatedUser.'
   schemaType: xsd:boolean
 ↓profile [variables.RequestableVariable-1773470568856]: 
   comment: Optional CRUD profile hint, for example crm.

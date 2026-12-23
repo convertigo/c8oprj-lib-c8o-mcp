@@ -33,13 +33,16 @@ Do not:
 `crud-proof` checks the backend only. The pages are proven by `project-lint` without error and a `browser-verify` verdict `passed`.
 
 ## Example proof requestables
-For the default `Contact` / `Company` fast path:
-- `init_schema`
+For the default `Contact` / `Company` fast path, the list and count transactions:
 - `list_contacts`
 - `count_contacts`
 - `list_companies`
 - `count_companies`
 - `list_company_contacts`
+
+Leave `init_schema` out: on an app with rows, requestable-execute does not run it (it would delete them). crud-proof then
+lists it in `notRun`, neither failed nor proven, and never needs it for `success`. The business sequences (`crud_list_…`)
+require a signed-in user: crud-proof cannot prove them; run them with `requestable-execute` and `authenticatedUser`.
 
 For a generic many-to-one relation such as `employees.company_id -> companies.id`:
 - declare the relation in `spec.relations[]`

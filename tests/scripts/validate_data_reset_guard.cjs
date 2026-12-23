@@ -12,8 +12,11 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '../..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
-function requestable(rowsByTable) {
+function requestable(rowsByTable, marks) {
   const ctx = { C8O: {}, include() {}, Packages: {}, java: {} };
+  if (marks) {
+    ctx.context = { set: (key, value) => marks.set(key, value), remove: key => marks.delete(key) };
+  }
   vm.createContext(ctx);
   vm.runInContext(read('js/util.js'), ctx);
   const R = ctx.C8O.requestable;
@@ -64,4 +67,25 @@ test('the reset flag says a fix of values is an UPDATE, not a reset', () => {
     assert.match(text, /Set true only when the user's own words ask to empty or reset the data[^\n]*UPDATE the rows concerned/);
   }
   assert.match(guidanceText('resources/convertigo_crud_edit_fastpath.md'), /fixed with an UPDATE of the rows concerned/);
+});
+
+// crud-proof counted the refusal of init_schema on an app with rows as a missing proof (trial 4 of 23/12). The guard now
+// leaves a mark in the context of the call, which the engine copies into the error document: crud-proof reads the
+// mark, not the text, and shows the transaction as not run.
+test('the refusal leaves its mark in the context of the call, and only the refusal does', () => {
+  const marks = new Map();
+  const R = requestable({ interventions: 5, clients: 3 }, marks);
+  assert.equal(R.NOT_RUN_KEY, 'lib_ConvertigoMCP.notRun');
+  assert.throws(() => R.guardDataReset(plan('init_schema')));
+  assert.deepEqual(JSON.parse(marks.get(R.NOT_RUN_KEY)), { kind: 'data_reset', requestable: 'Atelier.Atelierdb.init_schema',
+    tables: ['interventions (5 rows)', 'clients (3 rows)'] });
+  R._clearNotRun();
+  assert.equal(marks.has(R.NOT_RUN_KEY), false, 'the next call of the same context starts without it');
+  R.guardDataReset(plan('init_schema', { allowDataReset: true }));
+  R.guardDataReset(plan('delete_one'));
+  requestable({}, marks).guardDataReset(plan('init_schema'));
+  assert.equal(marks.size, 0, 'no mark when it runs');
+  assert.match(read('js/util.js'), /C8O\.requestable\.runBefore\(executionPlan\);\n[^\n]*\n  C8O\.requestable\._clearNotRun\(\);/);
+  // no context (a unit test, a caller outside a sequence): the refusal is the same
+  assert.throws(() => requestable({ clients: 1 }).guardDataReset(plan('init_schema')), /empties or drops tables that hold rows/);
 });
