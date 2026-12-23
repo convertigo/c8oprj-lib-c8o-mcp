@@ -144,6 +144,80 @@ function c8oFindResourceByUri(resourceUri) {
   return null;
 }
 
+// The listed resources closest to a URI that is not one, best first (at most max, default 3): its words (folded to their
+// singular) found in a URI or in a guide's name and description, then the edit distance of its last segment. An agent
+// guessed convertigo://guides/backend-sequences from a stale name and got a bare "Resource not found" (TigoAccess
+// 29633920): the answer now names convertigo://guides/backend.
+function c8oCloseResourceUris(resourceUri, max) {
+  var limit = max > 0 ? max : 3;
+  var fold = function (word) {
+    return word.length > 3 ? word.replace(/(ies)$/, "y").replace(/([^s])s$/, "$1") : word;
+  };
+  var wordsOf = function (value) {
+    return String(value || "").toLowerCase().replace(/^[a-z]+:\/\//, "").split(/[^a-z0-9]+/).filter(function (w) {
+      return w.length > 1 && w !== "convertigo" && w !== "guides" && w !== "resources";
+    }).map(fold);
+  };
+  var distance = function (a, b) {
+    var row = [];
+    for (var j = 0; j <= b.length; j++) {
+      row.push(j);
+    }
+    for (var i = 1; i <= a.length; i++) {
+      var previous = row[0];
+      row[0] = i;
+      for (var k = 1; k <= b.length; k++) {
+        var kept = row[k];
+        row[k] = Math.min(row[k] + 1, row[k - 1] + 1, previous + (a.charAt(i - 1) === b.charAt(k - 1) ? 0 : 1));
+        previous = kept;
+      }
+    }
+    return row[b.length];
+  };
+  var wanted = wordsOf(resourceUri);
+  var last = String(resourceUri || "").toLowerCase().replace(/\/+$/, "").split("/").pop();
+  if (!wanted.length) {
+    return [];
+  }
+  var scored = [];
+  var entries = c8oLoadResourcesIndex();
+  for (var i = 0; i < entries.length; i++) {
+    var entry = entries[i];
+    var uri = entry && entry.uri ? String(entry.uri) : "";
+    if (!uri.length || entry.aliasOf || entry.resourceKind === "template" || !/^convertigo:\/\/guides\//i.test(uri)) {
+      continue;
+    }
+    var uriWords = wordsOf(uri);
+    var textWords = wordsOf((entry.name || "") + " " + (entry.description || ""));
+    var score = 0;
+    wanted.forEach(function (w) {
+      score += uriWords.indexOf(w) >= 0 ? 3 : (textWords.indexOf(w) >= 0 ? 1 : 0);
+    });
+    var tail = uri.toLowerCase().split("/").pop();
+    var close = Math.max(0, 3 - distance(tail, last));
+    if (score + close > 0) {
+      // a shorter URI (a summary) before its drawers at the same score
+      scored.push({ uri: uri, score: score * 4 + close, length: uri.length });
+    }
+  }
+  scored.sort(function (a, b) {
+    return b.score - a.score || a.length - b.length || (a.uri < b.uri ? -1 : 1);
+  });
+  return scored.slice(0, limit).map(function (s) {
+    return s.uri;
+  });
+}
+
+// "Resource not found: <uri>", with the closest URIs and where the list is.
+function c8oResourceNotFoundMessage(resourceUri) {
+  var close = [];
+  try {
+    close = c8oCloseResourceUris(resourceUri, 3);
+  } catch (_noSuggestion) {}
+  return "Resource not found: " + resourceUri + "." + (close.length ? " Closest: " + close.join(", ") + "." : "") +
+    " Read convertigo://guides/start, or list the guides with resources/list; never guess a URI.";
+}
+
 // The text of a resource for the caller of this request: convertigo://capabilities also says where the caller runs, Tigo
 // or an external agent (js/server_instructions.js), after its guidance version line. request: context.httpServletRequest;
 // without one (an internal read), the text alone.

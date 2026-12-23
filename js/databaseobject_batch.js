@@ -1403,7 +1403,7 @@ include("js/sql_dialect.js");
     } catch (_noClass) {}
     if (/\.SmtpStep$/.test(className)) {
       pushReportWarning(report, safeQName(dbo) + ": SmtpStep never fails the sequence: a failed send only logs an ERROR (log-view q:\"SmtpStep\"). " +
-        "When the sequence must know whether the mail left, send it from a SimpleStep with javax.mail and catch the error (convertigo-backend-sequences).");
+        "When the sequence must know whether the mail left, send it from a SimpleStep with javax.mail and catch the error (convertigo://guides/backend).");
     }
   }
 
@@ -2554,9 +2554,24 @@ include("js/sql_dialect.js");
       status = "partial";
     }
 
+    // The cause on one line, without the values it may quote (js/requestable_failure.js): the feedback reads this line.
+    var stopCause = function (value) {
+      var line = String(value).replace(/\s*\n[\s\S]*$/, "").replace(/\.$/, "");
+      try {
+        if (typeof C8O.requestableFailure === "undefined" || typeof C8O.requestableFailure.withoutValues !== "function") {
+          include("js/requestable_failure.js");
+        }
+        return C8O.requestableFailure.withoutValues(line);
+      } catch (_noRedaction) {
+        return line.replace(/ in statement \[[\s\S]*$/, "").replace(/(["'])[^"'\n]*\1/g, "$1…$1");
+      }
+    };
     var message = "Batch apply completed.";
     if (status === "failed") {
-      message = "Batch apply stopped on error.";
+      // the operation and its cause in the first line: the agent and the feedback collector read that one
+      message = "Batch apply stopped on error" + (stop && stop.message ? " at " + (stop.opId || "operation " + stop.opIndex) +
+        (stop.type ? " (" + stop.type + (stop.qname ? " " + stop.qname : "") + ")" : "") + ": " +
+        stopCause(stop.message) : "") + ".";
     } else if (status === "partial") {
       message = ctx.summary.failedOps > 0 || globalErrors.length > 0
         ? "Batch apply completed with errors."

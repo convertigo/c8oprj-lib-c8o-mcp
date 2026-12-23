@@ -165,7 +165,7 @@
         "when": "HTTP payload failures and UI entry gate",
         "sha256": "25053aa2964beffa493c54f6c7c558ff0ebc692cd99539a5bd18444445b41018",
         "bodyOffset": 231,
-        "servedSha256": "394dab35cf7874cf684d8aef4e40931890cc9c49ace65326b167eff6f8900fbd"
+        "servedSha256": "26bef1742fc8aebe6f7f82dddc88bdb185c353df04cdac4bc91c0154e543253a"
       },
       {
         "uri": "convertigo://guides/vibe/locals",
@@ -222,7 +222,7 @@
         "when": "Diagnose bootstrap, backend and binding failures",
         "sha256": "7860b2db55ad9391213a1f42598b139c055aaa39c2d225aa0269635fa3eb1a87",
         "bodyOffset": 254,
-        "servedSha256": "e9d9c23d1d785ccf375e2b25b9d4946b43a40113cba74c83a0ecd2c1a003243d"
+        "servedSha256": "6400dca2fdab862e4c65996ce27bf7e279e7ca75c1aa6c7237579ccd24bf5a3e"
       },
       {
         "uri": "convertigo://guides/vibe/diagnostics-ui",
@@ -680,7 +680,7 @@
         "when": "Called sequence paths and minimal shaping",
         "sha256": "d035f50e6bdf01fe537b99b839d8ce4b84101427dc23ffa5036b9535d2bd9d81",
         "bodyOffset": 291,
-        "servedSha256": "24ebb2ecbb01c5145f15b96f93b287e0ab0456bab3cc39b736508462ce706249",
+        "servedSha256": "d6c3ed9f9e3fbcf599f88d55e75ab8c4236b1f2cd3ee9271ed021921dea12a0d",
         "trailingSourceNewlines": 1
       },
       {
@@ -723,11 +723,18 @@
         "file": "guides/backend/when-to-escalate-to-references.md",
         "when": "When to escalate to references",
         "sha256": "2019d55e967e552cc112f8fcfe9b39d9f2d3b8225d265913a6ab76f3d12d84d3",
-        "bodyOffset": 203,
-        "servedSha256": "e68c12edb850720116292c267d8deec040e605a8339c1e4ad908aaad85b86ec0"
+        "bodyOffset": 254,
+        "servedSha256": "38572d3e3af4deb9b987b6f97308ea1abac4102f487f0e6311ef4784e05f960c"
+      },
+      {
+        "uri": "convertigo://guides/backend/rest-endpoint",
+        "file": "guides/backend/rest-endpoint.md",
+        "when": "REST endpoint: URL mapping and HTTP proof",
+        "bodyOffset": 214,
+        "servedSha256": "54a04183f3e9329988ec5977d328216dcabb2815ededc1c7093cccb332f9cc9f"
       }
     ],
-    "summarySha256": "7a4610a1a0eb14d0774c03bd8e0b4e190c66c6454929062e4404dfc263ccc8ae"
+    "summarySha256": "1f732a8abd5fa8f263c10234e6aeecf721630012501ed51b15c77630839abee1"
   },
   {
     "oldUri": "convertigo://resources/convertigo-recipe-http-business-sequence",
@@ -1097,7 +1104,7 @@
         "when": "Scope, prerequisites and route selection",
         "sha256": "714ae3a2b02e7196796ce183d7cd4ff5e5c866e96c6640041e4dde93c6a0cb48",
         "bodyOffset": 190,
-        "servedSha256": "e4fea7a73dce80a19dcab2fe05b3ae5336cea01d84645eedfd01112d55b09431",
+        "servedSha256": "7a1f4d71181fd672d7d52e2ed48467e481b8b6685f95665278b1345e4df3ea53",
         "trailingSourceNewlines": 1
       },
       {
@@ -1236,7 +1243,7 @@
         "when": "Search input, public variables and shaping",
         "sha256": "cd18b20aa59a7ac79cb3f56e389f310090f72bc757302b3de55d6786173d38ad",
         "bodyOffset": 259,
-        "servedSha256": "73a81f544d52ce8c33a496770438266af23562360a4e27429d17606944b05a8b"
+        "servedSha256": "dcf27b4eabcabdff476c6387442db65ab78083b219e8e4bffd38c322acb3754d"
       },
       {
         "uri": "convertigo://guides/data-page/search-input",
@@ -1376,7 +1383,7 @@
         "when": "Cards, labels and readable page structure",
         "sha256": "bc47e31b85aac5497060f35ccfdb19aebb97238328363d643523653c079a7dbe",
         "bodyOffset": 230,
-        "servedSha256": "47bc0d89101990ab524d60fde6dc8ccba9fcc495daaba4f9a728a89d327a1d12"
+        "servedSha256": "b1715f4c0bbbde69ec5e84ade2c0315ab673cbea53dc6420a73aeab1524e863c"
       },
       {
         "uri": "convertigo://guides/ngx/i18n",
@@ -1580,7 +1587,7 @@
         "when": "Scope, prerequisites and route selection",
         "sha256": "7d87069b33c234dc07261ac429443527e1b5827869bb7eb66b89036bd19a7eeb",
         "bodyOffset": 220,
-        "servedSha256": "aeb69175fca77ce5ee9ef7b185966160258e5e8227f7fa7c2a547ab5263e1ac6",
+        "servedSha256": "1da100662311837334a437949ffb02131e791f28a005d24d57d2a83e97f10a17",
         "trailingSourceNewlines": 1
       },
       {
@@ -1589,7 +1596,7 @@
         "when": "Generators for the standard objects",
         "sha256": "1c55a4fd2821534db9176a9fdf8997f5bb8e39ee746be9c4a946371a30a7c799",
         "bodyOffset": 264,
-        "servedSha256": "cf92022b6b7e76627a9800097bb7358a1100ea65f48528deae1d0ea4650a02d2",
+        "servedSha256": "114c14e8eb440686d22f458daa7c96525d2ade3e8224d09f6d86eaf11d0c86c7",
         "trailingSourceNewlines": 1
       },
       {
@@ -1616,7 +1623,7 @@
         "when": "Business sequence shape",
         "sha256": "a648468db159537ce0c8410a5027d162f31904c13a73ae8d37c08b986421cdb5",
         "bodyOffset": 214,
-        "servedSha256": "51b719b49775f24c566a68bd284ec69e1368ff0a42dbe4e4a929481d6e123e60",
+        "servedSha256": "c03aa7c0021884459cf6eb7690402a58c75d6b6e677c45693f908da8ad1e0eec",
         "trailingSourceNewlines": 1
       },
       {
@@ -1625,7 +1632,7 @@
         "when": "Session",
         "sha256": "9362ddd530678d8d5014c3ab059515ffa2b4ad5e658294977e1c1aac7eccabd8",
         "bodyOffset": 195,
-        "servedSha256": "545b70f102ae67602e64bfbf03ca58de767e5f24574a166507550a7850dde33a",
+        "servedSha256": "06953889f7c423c8685806cc688339df21235a2be5b6a4b22304f24b3c341731",
         "trailingSourceNewlines": 1
       },
       {
@@ -1634,7 +1641,7 @@
         "when": "NGX pages",
         "sha256": "95a20d82c7d32f6a6c8591a50a40f3b694339f5b878859500c7cf39e8ec8edcb",
         "bodyOffset": 185,
-        "servedSha256": "cdd975a092a89e778e0c96c9ad2085dd9e874d83906f6482d520cafb6dc8641d"
+        "servedSha256": "c0051b0cf7387e7e2f62d3d711e2a07f7f78c970188615bf7815e3e40be159bc"
       },
       {
         "uri": "convertigo://guides/multipage/ngx-pages-2",
@@ -1642,7 +1649,7 @@
         "when": "CRUD payload shapes, build order and application proof",
         "sha256": "283063dd0d233837ed3cb4abdaa08f30320a64030b9cf1e9f345fd1caf93abd0",
         "bodyOffset": 279,
-        "servedSha256": "a7c30e37ba1df849c48648e63c729e3ac6b12d266d92498ae57dd06aa25e5e21",
+        "servedSha256": "a16610ffdab3ce3076d8d038fbd43355384d29b7cd82dcd77388ad18475ec82d",
         "trailingSourceNewlines": 1
       },
       {
@@ -1720,7 +1727,7 @@
         "when": "QNames, source priorities and precise readback",
         "sha256": "f522c05c27e04bc67be3507d6339b45eeea8b28e4fe3883592b867bf85308c0e",
         "bodyOffset": 248,
-        "servedSha256": "eaaf6921d776a28b145fdcdbe71d3200c2b8cb507dfbd921b7e3b41a43e1045f",
+        "servedSha256": "b8d9e86fd9520f7d3b7ed1c70440fd9478450b4ae5c1ec3f9aaa40e88e720255",
         "trailingSourceNewlines": 1
       },
       {

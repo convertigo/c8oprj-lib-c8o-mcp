@@ -107,7 +107,7 @@ test('notes: secrets masked when read, a text holding one refused when written',
   assert.ok(masked.masked >= 6);
   assert.throws(() => brief.checkNotesText('# Notes\n- demo account demo@x.io, password: Demo2026!'), /never write a secret in the project/);
   assert.throws(() => brief.checkNotesText('   '), /text is required/);
-  assert.throws(() => brief.checkNotesText('x'.repeat(20001)), /under 20000/);
+  assert.throws(() => brief.checkNotesText('x'.repeat(20001)), /text has 20001 characters, over the limit of 20000 for one write\. Condense it/);
   // French and English prose about where a secret lives is not a secret; a value is (triage b7bbb328)
   for (const prose of ["- le token est stocké dans la table USERS", "- mot de passe de l'utilisateur : haché avec bcrypt",
     '- mot de passe : ${db.password}', '- Le token est valable 1 h', '- mdp : voir le coffre', '- secret: {{env.SECRET}}',
@@ -151,6 +151,9 @@ test('notes live under _private/docs, never served; the legacy served file is re
   same([both.next, both.removeLegacy], ['# Private\n\n- step 3\n', true]);
   assert.throws(() => brief.planNotesWrite(null, null, '# x', 'merge'), /mode must be replace or append/);
   assert.throws(() => brief.planNotesWrite(null, null, 'token: abcdefghijklmnop0123', 'replace'), /never write a secret/);
+  // an append over the notes' limit says the sizes and the way out (triage 2f7f2518)
+  assert.throws(() => brief.planNotesWrite('# Notes\n' + 'y'.repeat(39000), null, '## Lot 9\n' + 'z'.repeat(1500), 'append'),
+    /Nothing was written: the notes would have \d+ characters \(now 39008, this text 1509\), over the limit of 40000 for the notes\. Condense them: read them, then write them again with mode replace, under 20000/);
   // the tool, the docs and the agents say the new path
   assert.match(read('_c8oProject/sequences/tools_project_notes_write.yaml'), /Writes _private\/docs\/PROGRESS\.md/);
   assert.match(read('AGENT.md'), /<project>\/_private\/docs\/PROGRESS\.md/);

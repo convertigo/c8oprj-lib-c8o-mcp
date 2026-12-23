@@ -75,3 +75,34 @@ test('the tool is listed, typed, confirmed as a write, refused in the yaml profi
   assert.match(read('js/setup_vibe.js'), /"Convertigo_databaseobject-copy"/);
   assert.match(read('js/schema_overrides.js'), /if \(seq === "tools_databaseobject_copy"\) \{\s*return databaseobjectCopyInputSchema\(\);/);
 });
+
+// A source project named like a Java package (com, java) never rewrites a class name: classname="com.twinsoft..." became
+// classname="<Target>.twinsoft..." and the engine could not read the copy back (TigoAccess 44c707a8, one way to get it).
+test('retargeting never rewrites a classname attribute nor an element name', () => {
+  const C = load();
+  const moved = C.retargetProject(XML.replace('Lib.db.q_rows', 'com.db.q_rows'), 'com', 'App', true);
+  assert.equal(moved.count, 1);
+  assert.match(moved.text, /value="App\.db\.q_rows"/);
+  assert.match(moved.text, /classname="com\.twinsoft\.convertigo\.beans\.sequences\.GenericSequence"/);
+  const java = C.retargetProject('<property name="x"><java.lang.String value="java.y"/></java.lang.String>', 'java', 'App', true);
+  assert.equal(java.text, '<property name="x"><java.lang.String value="App.y"/></java.lang.String>');
+});
+
+// The engine's "Unable to create a new instance of the object from the serialized XML data" hid its cause: the error
+// now names the object, its class and the chain of Java causes.
+test('an object the engine cannot read back is named with its class and its real cause', () => {
+  const C = load();
+  const javaError = (cls, message, cause) => ({ getClass: () => ({ getSimpleName: () => cls }), getMessage: () => message, getCause: () => cause || null });
+  const root = javaError('ClassNotFoundException', 'App.twinsoft.convertigo.beans.steps.SimpleStep');
+  const wrapped = { javaException: javaError('EngineException', 'Unable to create a new instance of the object from the serialized XML data.\nObject class: x', root) };
+  const nameProperty = { getNodeType: () => 1, getNodeName: () => 'property', getAttribute: (a) => a === 'name' ? 'name' : '',
+    getFirstChild: () => ({ getNodeType: () => 1, getAttribute: () => 'Init', getNextSibling: () => null }) };
+  const node = { getAttribute: (a) => ({ classname: 'App.twinsoft.convertigo.beans.steps.SimpleStep', priority: '1795000000002' })[a],
+    getChildNodes: () => ({ getLength: () => 1, item: () => nameProperty }) };
+  const error = C.readBackError(wrapped, node, { 1795000000002: 'Lib.sq:Model.st:Init' });
+  assert.equal(error.readBack, true);
+  assert.equal(error.message, 'the engine could not read back Lib.sq:Model.st:Init (class App.twinsoft.convertigo.beans.steps.SimpleStep, name Init): ' +
+    'EngineException: Unable to create a new instance of the object from the serialized XML data. <- ClassNotFoundException: App.twinsoft.convertigo.beans.steps.SimpleStep.' +
+    ' This engine has no class App.twinsoft.convertigo.beans.steps.SimpleStep: create the object with databaseobject-tree-apply instead.');
+  assert.equal(JSON.stringify(C.causeChain(new Error('plain\nmore'))), '["plain"]');
+});

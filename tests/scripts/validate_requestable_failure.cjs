@@ -324,4 +324,41 @@ test('batch-call reads the three shapes in a failed inner call (tools_batch_call
     assert.equal(ctx.extract({ error: { message: 'An exception occured while executing step', details: shape.details } }), shape.message, shape.kind);
   });
   assert.equal(ctx.extract({ error: { message: 'Refused', details: 'first line\nsecond' } }), 'Refused: first line');
+  // a Java step error: the step and the cause of the stack trace, as requestable-execute gives them (TigoAccess d41e066f)
+  const trace = 'com.twinsoft.convertigo.engine.EngineException: An exception occured while executing step\n\tat com.twinsoft.convertigo.beans.core.Step.execute(Step.java:1)\n' +
+    'Caused by: java.lang.IllegalArgumentException: Unknown column priority_x\n\tat com.twinsoft.convertigo.beans.steps.SimpleStep.stepExecute(SimpleStep.java:9)';
+  const javaStep = ctx.extract({ error: { message: 'An exception occured while executing step', details: '', stacktrace: trace } });
+  assert.match(javaStep, /IllegalArgumentException: Unknown column priority_x/);
+  assert.doesNotMatch(javaStep, /^An exception occured/);
+});
+
+test('the MCP endpoint and the batch answers give the cause in their first line', () => {
+  const endpoint = read('_c8oProject/sequences/mcp_endpoint.yaml');
+  assert.match(endpoint, /message = C8O\.requestableFailure\.messageOf\(err\) \|\| message;/);
+  const { api } = load();
+  assert.equal(api.messageOf({ message: 'An exception occured while executing step', details: 'A Javascript error has occured: Error: no such log line (x#3)' }), 'no such log line');
+  assert.equal(api.messageOf({ message: 'Unknown project P' }), 'Unknown project P');
+  assert.equal(api.messageOf({ message: 'An exception occured while executing step', details: '' }), 'An exception occured while executing step');
+  assert.match(read('js/databaseobject_batch.js'), /message = "Batch apply stopped on error" \+ \(stop && stop\.message \? " at "/);
+  assert.match(read('js/tools_batch_call.js'), /message = "Batch call stopped on error" \+ \(stop && stop\.message \? " at "/);
+});
+
+test('the first line of a failure never carries a value: SQL, quoted values, the object of "in object", e-mails', () => {
+  const { api } = load();
+  const hide = api.withoutValues;
+  assert.equal(hide('TypeError: Cannot set property "foo" of null to "Secret-Value-42"'), 'TypeError: Cannot set property "foo" of null to "…"');
+  assert.equal(hide('TypeError: Cannot read property "rows" from undefined'), 'TypeError: Cannot read property "rows" from undefined');
+  assert.equal(hide('TypeError: Cannot find function trim in object Secret-Value-42. (main#3)'), 'TypeError: Cannot find function trim in object …. (main#3)');
+  assert.equal(hide("Duplicate entry 'jane@example.org' for key 'PRIMARY'"), "Duplicate entry '…' for key 'PRIMARY'");
+  assert.equal(hide("user lacks privilege or object not found: ORDERS_X in statement [SELECT * FROM orders_x WHERE pwd = 'hunter2']"), 'user lacks privilege or object not found: ORDERS_X');
+  assert.equal(hide('Refused: password soleil is wrong for jane@example.org'), 'Refused: password soleil is wrong for …@…');
+  assert.equal(hide("Error: 'hunter2'"), "Error: '…'");
+  // messageOf, the stop lines of batch-call and tree-apply go through it
+  assert.equal(api.messageOf({ message: 'Value "Secret-Value-42" is not a date' }), 'Value "…" is not a date');
+  const batch = read('js/tools_batch_call.js');
+  assert.match(batch, /\(stop\.type \? " \(" \+ stop\.type \+ "\)" : ""\) \+ ": " \+ firstLineCause\(stop\.message\)/);
+  assert.match(batch, /return C8O\.requestableFailure\.withoutValues\(line\);/);
+  const apply = read('js/databaseobject_batch.js');
+  assert.match(apply, /": " \+\n\s+stopCause\(stop\.message\) : ""\) \+ "\.";/);
+  assert.match(apply, /return C8O\.requestableFailure\.withoutValues\(line\);/);
 });

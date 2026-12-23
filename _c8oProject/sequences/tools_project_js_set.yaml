@@ -1,7 +1,7 @@
 accessibility: Private
 comment: |
   Write a project helper script
-  Creates or replaces one file under the js/ directory of the given project. Send the complete file content in content, or the path of a file in contentFile, in the temporary folder of the conversation or the projects workspace (preferred for large scripts); partial patches are not supported and the response never echoes the content. A sequence loads it with a first SimpleStep whose expression is include("js/<file>.js"); see convertigo-backend-sequences section 5.
+  Creates or replaces one file under the js/ directory of the given project. Send the complete file content in content, or the path of a file in contentFile, in the temporary folder of the conversation or the projects workspace (preferred for large scripts); partial patches are not supported and the response never echoes the content. A sequence loads it with a first SimpleStep whose expression is include("js/<file>.js"); see convertigo://guides/backend.
 ↓InitContext [steps.SimpleStep-1762350567267]: 
   comment: Validate input and persist file content
   expression: |
@@ -13,7 +13,7 @@ comment: |
     var targetProject = dboManager.getOriginalProjectByName(projectName, false);
     var jsDir = new java.io.File(targetProject.getDirPath(), "js");
     var filenameText = filename == null ? "" : String(filename).trim();
-    if (!filenameText.length) { throw new Error("filename is required"); }
+    if (!filenameText.length) { throw new Error("filename is required: the file under js/ of " + projectName + ", for example {\"project\": \"" + projectName + "\", \"filename\": \"app.js\", \"content\": \"...\"}."); }
     include("js/project_js_files.js");
     var resolved = C8O.projectJsFiles.resolve(jsDir, filenameText, projectName, java.io.File);
     requestedName = resolved.name;

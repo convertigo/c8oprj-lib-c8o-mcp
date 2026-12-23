@@ -36,6 +36,21 @@ if (typeof C8O === "undefined") {
     return t.length > limit ? t.substring(0, limit - 1) + "…" : t;
   };
 
+  // A cause without the values it may quote, for a line read by agents and sent with the feedback of a conversation:
+  // the SQL statement, a quoted value (a quoted name stays after a word that names code: property, function, column…),
+  // the object of "in object …" (Rhino prints its value) and e-mail addresses. "Cannot set property "foo" of null to
+  // "1"" becomes "Cannot set property "foo" of null to "…"".
+  var NAMING = /(?:property|function|method|variable|field|column|table|key|class|step|sequence|transaction|connector|requestable|project|index|named|identifier)\s*$/i;
+  var IDENTIFIER = /^[A-Za-z_$][\w$.:\-]{0,60}$/;
+  api.withoutValues = function (value) {
+    var t = text(value).replace(/ in statement \[[\s\S]*$/, "");
+    t = t.replace(/(\bin object )([\s\S]*?)(\.\s*\(|\.?\s*$)/g, "$1…$3");
+    t = t.replace(/(["'])((?:(?!\1)[^\n])*)\1/g, function (whole, quote, inner, offset, all) {
+      return IDENTIFIER.test(inner) && NAMING.test(all.substring(Math.max(0, offset - 40), offset)) ? whole : quote + "…" + quote;
+    });
+    return t.replace(/[\w.+\-]+@[\w\-]+(\.[\w\-]+)+/g, "…@…");
+  };
+
   function generic(value) {
     return api.GENERIC.test(text(value));
   }
@@ -380,6 +395,35 @@ if (typeof C8O === "undefined") {
     }
     return { message: parts.join(" ").replace(/\.\./g, "."), failure: failure };
   };
+
+  // The first line of a failed tool or call, from its error document: the message of a script error, the engine's own
+  // message when it is not the generic one, else the step and the cause the error document holds (details, the stack
+  // trace of an internal call), as requestable-execute gives them. batch-call, log-view and databaseobject-tree-apply
+  // answered the bare "An exception occured while executing step" (TigoAccess d41e066f, aaea2a9d, e6b261dc).
+  api.messageOf = function (error) {
+    return api.withoutValues(rawMessageOf(error));
+  };
+
+  function rawMessageOf(error) {
+    var e = error && typeof error === "object" ? error : { message: text(error) };
+    var script = api.scriptError(e.details);
+    if (script && script.message) {
+      return script.message;
+    }
+    if (!generic(e.message) && text(e.message).length) {
+      return text(e.message);
+    }
+    var described = api.describe(e);
+    if (described && (described.cause || described.step)) {
+      var label = stepLabel(described, "");
+      if (label && described.cause) {
+        return (/^a /.test(label) ? "In the sequence, " : "Step ") + label + " failed: " + described.cause;
+      }
+      return described.cause || "Step " + label + " failed (the engine gave no message" + (described.exception ? ", " + described.exception : "") + ")";
+    }
+    var details = text(e.details).split("\n")[0];
+    return text(e.message || "Call failed") + (details.length ? ": " + details : "");
+  }
 
   // The stack trace of an answer: each exception with the first line of its message and its first frame, 1,500
   // characters at most (the whole trace weighed several thousand characters and said nothing more).

@@ -380,3 +380,31 @@ test('batch-call keeps the QName of a project and a QName inside it, without a w
   assert.deepEqual(plain(args), { target: 'App.sq:list' });
   assert.deepEqual(report.warnings, []);
 });
+
+// {project, qname} with a QName relative to the project was refused as two values (TigoAccess fe0435be).
+test('a project and a QName relative to it make one QName; a QName of another project still conflicts', () => {
+  const h = aliasHelpers();
+  const joined = plain(h.joinProjectQName('tools_databaseobject_search', { project: 'Shop', qname: 'sq:orders' }));
+  assert.equal(joined.qname, 'Shop.sq:orders');
+  assert.equal(h.argumentAliasConflict('tools_databaseobject_search', joined), '');
+  assert.equal(plain(h.joinProjectQName('tools_databaseobject_search', { project: 'Shop', qname: 'orders' })).qname, 'Shop.orders');
+  assert.equal(plain(h.joinProjectQName('tools_databaseobject_search', { project: 'Shop', qname: 'Shop.sq:x' })).qname, 'Shop.sq:x');
+  const other = h.joinProjectQName('tools_databaseobject_search', { project: 'Shop', qname: 'Other.sq:x' });
+  assert.match(h.argumentAliasConflict('tools_databaseobject_search', other), /qname is given twice with different values/);
+  assert.equal(plain(h.joinProjectQName('tools_databaseobject_tree_get', { project: 'Shop', target: 'sq:orders' })).target, 'Shop.sq:orders');
+});
+
+// project-js-set called with path, file or name answered a bare "filename is required" (TigoAccess 3b7fb6f2).
+test('project-js-get and project-js-set take path, file and name for filename, declared in their schemas', () => {
+  const h = aliasHelpers();
+  assert.equal(plain(h.applyArgumentAliases('tools_project_js_set', { project: 'P', path: 'app.js', content: 'x' })).filename, 'app.js');
+  assert.equal(plain(h.applyArgumentAliases('tools_project_js_get', { project: 'P', file: 'js/app.js' })).filename, 'js/app.js');
+  for (const seq of ['tools_project_js_set', 'tools_project_js_get']) {
+    const schema = inputSchema(seq);
+    for (const alias of ['path', 'file', 'name']) {
+      assert.equal(schema.properties[alias].description, 'Alias of filename.', seq + ' ' + alias);
+      assert.deepEqual(clientRefusal(schema, { project: 'P', [alias]: 'app.js' }), [], seq + ' ' + alias);
+    }
+  }
+  assert.match(read('_c8oProject/sequences/tools_project_js_set.yaml'), /filename is required: the file under js\/ of " \+ projectName \+ ", for example/);
+});

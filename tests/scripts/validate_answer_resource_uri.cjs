@@ -40,3 +40,24 @@ test('another unknown URI keeps its answer, and a known one is read', () => {
   const ctx = load('convertigo://resources/convertigo-start', { uri: 'convertigo://resources/convertigo-start' });
   assert.equal(ctx.resourceText, 'text of convertigo://resources/convertigo-start');
 });
+
+// An agent guessed convertigo://guides/backend-sequences from a stale name and got a bare "Resource not found"
+// (TigoAccess 29633920, a2aa1885): the answer names the closest listed guides.
+test('an unknown guide URI names the closest listed guides', () => {
+  const index = JSON.parse(fs.readFileSync(path.join(root, 'resources/resources_index.json'), 'utf8'));
+  const ctx = {
+    C8O: { util: { toTrimmedString: v => (v == null ? '' : String(v).trim()) }, skillPackage: { resourceEntries: () => [] } },
+    include: () => {},
+    c8oLoadCatalogIndex: () => index.map(e => Object.assign({}, e)),
+    c8oFindCatalogEntry: (entries, key, value) => entries.find(e => String(e[key]).toLowerCase() === String(value).toLowerCase()) || null
+  };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(root, 'js/resources.js'), 'utf8').replace(/^include\([^\n]+\);$/gm, '').replace(/^if \(typeof C8O === "undefined"[\s\S]*?\n}\n/, ''), ctx, { filename: 'resources.js' });
+  assert.equal(ctx.c8oCloseResourceUris('convertigo://guides/backend-sequences', 3)[0], 'convertigo://guides/backend');
+  assert.ok(ctx.c8oCloseResourceUris('convertigo://guides/ngx/translations', 3).includes('convertigo://guides/ngx/i18n'));
+  assert.ok(ctx.c8oCloseResourceUris('convertigo://guides/ngx/smart-source', 3).includes('convertigo://guides/ngx/smartsource'));
+  for (const uri of ctx.c8oCloseResourceUris('convertigo://guides/ngx/navigaton', 3)) assert.ok(index.some(e => e.uri === uri && !e.aliasOf), uri);
+  assert.match(ctx.c8oResourceNotFoundMessage('convertigo://guides/backend-sequences'),
+    /^Resource not found: convertigo:\/\/guides\/backend-sequences\. Closest: convertigo:\/\/guides\/backend, [^.]+\. Read convertigo:\/\/guides\/start, or list the guides with resources\/list; never guess a URI\.$/);
+  assert.match(yaml, /c8oResourceNotFoundMessage\(uriText\)/);
+});

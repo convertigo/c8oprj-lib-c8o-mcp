@@ -136,7 +136,7 @@ test('a sequence that signs no one in, or a success, is left alone', () => {
 
 test('requestable-execute checks a sign-in before running it and hands its answer to afterCall', () => {
   const util = read('js/util.js');
-  assert.match(util, /C8O\.requestable\.guardSignIn\(executionPlan, knownSequence\);\n\s+seqStep\.setSourceSequence\(/);
+  assert.match(util, /C8O\.requestable\.guardSignIn\(executionPlan, knownSequence\);\n(?:\s*\/\/[^\n]*\n\s*C8O\.requestable\.guardScriptRun\([^\n]*\n)?\s+seqStep\.setSourceSequence\(/);
   const yaml = read('_c8oProject/sequences/tools_requestable_execute.yaml');
   assert.match(yaml, /requestableExecutionResult = _compactPayload\(_json\(requestableResponse\)\);\n\s+\/\/ A sign-in that refused its values, the same cause again, a success after failures \(js\/util\.js\)\.\n\s+if \(C8O\.requestable && C8O\.requestable\.afterCall\) \{\n\s+C8O\.requestable\.afterCall\(executionPlan, requestableExecutionResult\);/);
 });

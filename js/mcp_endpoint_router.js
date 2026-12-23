@@ -586,6 +586,9 @@ var ARGUMENT_ALIASES = {
   // project-list answers nextCursor; the sequence reads it as _nextCursor (an agent's {cursor} was refused, 18/11)
   tools_project_list: { cursor: "_nextCursor", nextCursor: "_nextCursor" },
   tools_databaseobject_move: { at: "position" },
+  // filename is the file under js/: path, file and name were refused with a bare "filename is required" (TigoAccess 3b7fb6f2)
+  tools_project_js_set: { path: "filename", file: "filename", fileName: "filename", file_name: "filename", name: "filename", code: "content", source: "content", text: "content" },
+  tools_project_js_get: { path: "filename", file: "filename", fileName: "filename", file_name: "filename", name: "filename" },
   tools_databaseobject_copy: { position: "at" },
   tools_nocode_baserow_rows_delete: { tableId: "table", table_id: "table", table_id_int: "table", rowIds: "ids", row_ids: "ids", rows: "ids", where: "filter", expected: "expectedCount", expected_count: "expectedCount", count: "expectedCount" },
   // 2026-12-10-2 M7 and M2
@@ -713,6 +716,28 @@ function argumentGiven(value) {
 
 function argumentText(value) {
   return value !== null && typeof value === "object" ? JSON.stringify(value) : String(value).trim();
+}
+
+// A project and, under the QName field it is an alias of, a QName relative to it ({project: "Shop", qname: "sq:orders"}
+// or {project, qname: "orders"}): one QName, "Shop.sq:orders". The pair was refused as two different values
+// (TigoAccess fe0435be). A QName of another project ("Other.sq:x") is left as it is, and its conflict refused.
+function joinProjectQName(sequenceName, args) {
+  var aliases = ARGUMENT_ALIASES[sequenceName];
+  if (!aliases || !args || typeof args !== "object" || !aliases.project || !argumentGiven(args.project)) {
+    return args;
+  }
+  var field = aliases.project;
+  if (!argumentGiven(args[field]) || typeof args[field] === "object" || typeof args.project === "object") {
+    return args;
+  }
+  var project = String(args.project).trim();
+  var qname = String(args[field]).trim();
+  var first = qname.split(".")[0];
+  var relative = first.indexOf(":") >= 0 || qname.indexOf(".") < 0;
+  if (qname !== project && qname.indexOf(project + ".") !== 0 && relative && /^[A-Za-z_][A-Za-z0-9_]*$/.test(project)) {
+    args[field] = project + "." + qname;
+  }
+  return args;
 }
 
 // The field of a tool and an alias of it (or two of its aliases) given different values: which one the agent meant is
@@ -1111,7 +1136,7 @@ if (methodName === "initialize") {
     } catch (_unknownSequence) {
       requestable = null;
     }
-    var aliasConflict = requestable == null ? "" : argumentAliasConflict(targetSequence, toolArgs || {});
+    var aliasConflict = requestable == null ? "" : argumentAliasConflict(targetSequence, joinProjectQName(targetSequence, toolArgs || {}));
     if (requestable == null) {
       callSequence = "mcp_error_response";
       responseStatus = "404";

@@ -96,7 +96,7 @@ Do not use it for standard SQL CRUD + starter NGX UI work; use `convertigo-crud-
 26. Require specialist outputs to declare both `Primary Target` and `Fast-Path Used`.
 27. Verify specialist work against the declared `Primary Target`, not against a stale placeholder qname or the original stub target.
 28. When a known SQL fast path is selected, use `resources/templates/list` plus `resources/read` to retrieve the exact template guide instead of paraphrasing it from memory.
-29. When the task is a standard starter NGX + SQL CRUD case, prefer the exact practical order from `convertigo-crud-practical-cases` over an improvised planner breakdown.
+29. When the task is a standard starter NGX + SQL CRUD case, prefer the exact practical order from `convertigo://guides/crud-cases` over an improvised planner breakdown.
 29. For SQL, the valid `Primary Target` is the connector qname actually created or repaired, not the public business sequence requestable.
 30. For `frontend-ngx`, the valid `Primary Target` is the page the specialist built or changed, normally the entry page `<PROJECT>.Application.NgxApp.<Page>`.
 

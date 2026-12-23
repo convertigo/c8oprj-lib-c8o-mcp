@@ -35,7 +35,7 @@ Use this prompt for business sequences, helper sequences, response shaping, and 
 9. Save with `project-save` only when a mutation occurred and runtime proof exists.
 10. Use `resources/templates/list` only when the planner or recipe already identified a template-bearing fast path; read the actual template via `resources/read`.
 11. Use `crud-status` after deterministic CRUD generation to verify the real connector and business sequence targets before reporting closure.
-12. When the task is a standard CRUD business sequence on a fresh starter NGX project, follow the direct order from `convertigo-crud-practical-cases` instead of inventing an intermediate proof flow.
+12. When the task is a standard CRUD business sequence on a fresh starter NGX project, follow the direct order from `convertigo://guides/crud-cases` instead of inventing an intermediate proof flow.
 13. In business sequence wrappers, keep `CallTransaction` or `CallSequence` internal (`output=false`) and make the explicit shaping step (`XMLCopyStep`, JSON steps, or equivalent) own the public output (`output=true`).
 
 ## Stop and handoff rules

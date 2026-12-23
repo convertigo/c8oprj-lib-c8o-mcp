@@ -967,17 +967,19 @@ if (typeof C8O.editProfile === "undefined") {
       // A script error in the callee arrives as the engine's generic "An exception occured while
       // executing step"; the real message is in details, in one of the three shapes of the engine
       // (a thrown error, a runtime error such as a TypeError, an evaluation error).
+      // Any other failure of a step: the step and the cause its error document holds, as requestable-execute gives
+      // them (js/requestable_failure.js messageOf).
       var details = payload.error.details ? String(payload.error.details) : "";
-      var scriptError = null;
       try {
-        if (typeof C8O.requestableFailure === "undefined" || typeof C8O.requestableFailure.scriptError !== "function") {
+        if (typeof C8O.requestableFailure === "undefined" || typeof C8O.requestableFailure.messageOf !== "function") {
           include("js/requestable_failure.js");
         }
-        scriptError = C8O.requestableFailure.scriptError(details);
+        var explained = C8O.requestableFailure.scriptError(details) || C8O.requestableFailure.GENERIC.test(String(payload.error.message || ""))
+          ? C8O.requestableFailure.messageOf(payload.error) : "";
+        if (explained) {
+          return explained;
+        }
       } catch (_ignoreScriptError) {}
-      if (scriptError && scriptError.message) {
-        return scriptError.message;
-      }
       if (payload.error.message) {
         return String(payload.error.message) + (details.length ? ": " + details.split("\n")[0] : "");
       }
@@ -991,6 +993,19 @@ if (typeof C8O.editProfile === "undefined") {
       return String(payload.message);
     }
     return "Call failed.";
+  }
+
+  // The cause of the stop line, on one line and without the values it may quote (js/requestable_failure.js).
+  function firstLineCause(message) {
+    var line = String(message).replace(/\s*\n[\s\S]*$/, "").replace(/\.$/, "");
+    try {
+      if (typeof C8O.requestableFailure === "undefined" || typeof C8O.requestableFailure.withoutValues !== "function") {
+        include("js/requestable_failure.js");
+      }
+      return C8O.requestableFailure.withoutValues(line);
+    } catch (_noRedaction) {
+      return line.replace(/ in statement \[[\s\S]*$/, "").replace(/(["'])[^"'\n]*\1/g, "$1…$1");
+    }
   }
 
   function normalizeCallItem(rawItem) {
@@ -1351,7 +1366,9 @@ if (typeof C8O.editProfile === "undefined") {
 
     var message = "Batch call completed.";
     if (status === "failed") {
-      message = "Batch call stopped on error.";
+      // the call and its cause in the first line: the agent and the feedback collector read that one
+      message = "Batch call stopped on error" + (stop && stop.message ? " at " + (stop.opId || "call " + stop.opIndex) +
+        (stop.type ? " (" + stop.type + ")" : "") + ": " + firstLineCause(stop.message) : "") + ".";
     } else if (status === "partial") {
       message = summary.failedCalls > 0 || errors.length > 0
         ? "Batch call completed with errors."

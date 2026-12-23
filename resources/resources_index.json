@@ -2152,6 +2152,16 @@
     "parentUri": "convertigo://guides/backend"
   },
   {
+    "uri": "convertigo://guides/backend/rest-endpoint",
+    "name": "Convertigo Backend Sequences — REST endpoint (URL mapping)",
+    "description": "Open for a REST endpoint: UrlMapper, PathMapping, operations, parameters and the HTTP proof.",
+    "mimeType": "text/markdown",
+    "file": "guides/backend/rest-endpoint.md",
+    "guideId": "convertigo/backend-sequences/rest-endpoint",
+    "guidanceLevel": "drawer",
+    "parentUri": "convertigo://guides/backend"
+  },
+  {
     "uri": "convertigo://guides/backend",
     "name": "Convertigo Backend Sequences",
     "description": "Sequence and business sequence design, JSON shaping, SmartTypes, and safe runtime validation. Summary with its drawers.",
@@ -2168,7 +2178,8 @@
       "convertigo://guides/backend/schema-learning-when-mapping-matters",
       "convertigo://guides/backend/schema-learning-when-mapping-matters-2",
       "convertigo://guides/backend/schema-learning-when-mapping-matters-3",
-      "convertigo://guides/backend/when-to-escalate-to-references"
+      "convertigo://guides/backend/when-to-escalate-to-references",
+      "convertigo://guides/backend/rest-endpoint"
     ]
   },
   {

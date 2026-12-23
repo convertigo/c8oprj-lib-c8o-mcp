@@ -562,3 +562,18 @@ test('requestables that existed before and were changed inside are named apart, 
   none.call('tools_databaseobject_delete', { qname: 'DemoApp.pg:Old', removed: true });
   assert.equal(none.changes({}).existingChanged, undefined);
 });
+
+test('writeMark changes with each write of the conversation, not with a run or another conversation', () => {
+  const j = load();
+  assert.equal(j.api.writeMark(j.conversation), '');
+  j.call('tools_requestable_execute', { status: 'ok', requestable: 'DemoApp.ListItems' }, { requestable: 'DemoApp.ListItems' });
+  assert.equal(j.api.writeMark(j.conversation), '', 'a run is no write');
+  j.call('tools_databaseobject_delete', { qname: 'DemoApp.sq:A', removed: true });
+  const first = j.api.writeMark(j.conversation);
+  assert.match(first, /^\d+:1$/);
+  j.call('tools_databaseobject_delete', { qname: 'DemoApp.sq:B', removed: true }, {}, j.contextFor({ conversation: 'conv-2' }));
+  assert.equal(j.api.writeMark(j.conversation), first, 'another conversation');
+  j.call('tools_databaseobject_delete', { qname: 'DemoApp.sq:C', removed: true });
+  assert.notEqual(j.api.writeMark(j.conversation), first);
+  assert.equal(j.api.writeMark(null), '');
+});

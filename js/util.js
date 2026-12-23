@@ -1125,6 +1125,146 @@ C8O.requestable._transactionSource = function (executionPlan) {
   return source;
 };
 
+// What the code of a sequence is, followed through: each of its steps serialized (nested ones too), the sequences and
+// transactions its steps call (theirs too, in any project), and each js/ file the code includes (the files they include
+// too). A change of any of them makes another code. '' when it cannot be read.
+C8O.requestable.SOURCE_MAX_OBJECTS = 400;
+C8O.requestable._sequenceSource = function (project, sequence) {
+  var parts = [];
+  try {
+    var XMLUtils = Packages.com.twinsoft.convertigo.engine.util.XMLUtils;
+    var document = XMLUtils.getDefaultDocumentBuilder().newDocument();
+    var seen = {};
+    var budget = C8O.requestable.SOURCE_MAX_OBJECTS;
+    var includes = [];
+    var included = {};
+    var serialize = function (dbo) {
+      try {
+        return String(XMLUtils.prettyPrintDOM(dbo.toXml(document)));
+      } catch (_noXml) {
+        var expression = '';
+        try {
+          expression = typeof dbo.getExpression === 'function' ? String(dbo.getExpression()) : '';
+        } catch (_noExpression) {}
+        return String(dbo.getClass().getName()) + ' ' + String(dbo.getName()) + ' ' + expression;
+      }
+    };
+    var projectDirOf = function (dbo, fallback) {
+      try {
+        return String(dbo.getProject().getDirPath());
+      } catch (_noProject) {
+        return fallback;
+      }
+    };
+    var noteIncludes = function (textValue, dir) {
+      String(textValue).replace(/include\(\s*["'](js\/[^"']+)["']/g, function (whole, file) {
+        var id = dir + '|' + file;
+        if (!included[id]) {
+          included[id] = true;
+          includes.push({ dir: dir, file: file });
+        }
+        return whole;
+      });
+    };
+    var add = function (dbo, dir) {
+      var xml = serialize(dbo);
+      parts.push(xml);
+      noteIncludes(xml, dir);
+    };
+    var visitSequence;
+    var visit = function (steps, depth, dir) {
+      if (!steps || depth > 30) {
+        return;
+      }
+      for (var i = 0; i < steps.size() && budget-- > 0; i++) {
+        var step = steps.get(i);
+        add(step, dir);
+        var target = null;
+        try {
+          if (typeof step.getTargetSequence === 'function') {
+            target = step.getTargetSequence();
+            if (target != null) {
+              visitSequence(target, projectDirOf(target, dir));
+            }
+          } else if (typeof step.getTargetTransaction === 'function') {
+            target = step.getTargetTransaction();
+            var id = target != null ? 'tx|' + String(target.getQName ? target.getQName() : step.getSourceTransaction()) : '';
+            if (target != null && !seen[id]) {
+              seen[id] = true;
+              add(target, projectDirOf(target, dir));
+            }
+          }
+        } catch (_noTarget) {
+          parts.push('unreadable target of ' + String(step.getName()));
+        }
+        visit(typeof step.getSteps === 'function' ? step.getSteps() : null, depth + 1, dir);
+      }
+    };
+    visitSequence = function (seq, dir) {
+      var id = 'sq|' + String(seq.getQName ? seq.getQName() : seq.getName());
+      if (seen[id] || budget-- <= 0) {
+        return;
+      }
+      seen[id] = true;
+      add(seq, dir);
+      visit(seq.getAllSteps(), 0, dir);
+    };
+    visitSequence(sequence, String(project.getDirPath()));
+    for (var k = 0; k < includes.length && k < C8O.requestable.SOURCE_MAX_OBJECTS; k++) {
+      var inc = includes[k];
+      try {
+        var path = java.nio.file.Paths.get(inc.dir, inc.file);
+        var content = String(new java.lang.String(java.nio.file.Files.readAllBytes(path), 'UTF-8'));
+        parts.push(inc.file + '\n' + content);
+        noteIncludes(content, inc.dir);
+      } catch (_noFile) {
+        parts.push(inc.file + '\n(unreadable)');
+      }
+    }
+  } catch (_noSource) {
+    return '';
+  }
+  return parts.join('\n');
+};
+
+// The write mark of the conversation (js/write_journal.js writeMark): '' when unknown.
+C8O.requestable._writeMark = function () {
+  try {
+    if (typeof C8O.writeJournal === 'undefined' || typeof C8O.writeJournal.writeMark !== 'function') {
+      if (typeof include === 'function') {
+        include('js/write_journal.js');
+      }
+    }
+    return C8O.writeJournal && typeof C8O.writeJournal.writeMark === 'function' ? String(C8O.writeJournal.writeMark(context)) : '';
+  } catch (_noJournal) {
+    return '';
+  }
+};
+
+// A sequence whose script the engine could not compile twice on this same code, with nothing written in the
+// conversation since, is refused before a third run: running it again gives that error (js/repeated_failure.js).
+C8O.requestable.guardScriptRun = function (executionPlan, project, sequence) {
+  var repeated = C8O.requestable._repeatedFailure();
+  if (!repeated || typeof repeated.scriptKeys !== 'function' || !project || !sequence) {
+    return;
+  }
+  executionPlan.scriptKeys = repeated.scriptKeys(executionPlan.requestable, executionPlan.variables || {},
+    C8O.requestable._sequenceSource(project, sequence));
+  if (!executionPlan.scriptKeys) {
+    return;
+  }
+  executionPlan.writeMark = C8O.requestable._writeMark();
+  var refused = repeated.scriptRefusal(context, executionPlan.scriptKeys, executionPlan.writeMark);
+  if (!refused) {
+    return;
+  }
+  throw new Error('Refused without running anything: the engine could not compile the script of ' + executionPlan.requestable +
+    ' ' + refused.count + ' times in this conversation, on this same code (its steps, the sequences and transactions they ' +
+    'call, the js/ files included) with nothing written since: "' + refused.cause + '". Read the step or the js/ file it ' +
+    'names (databaseobject-tree-get, project-js-get), fix the code, then run it again; if nothing explains it, tell the ' +
+    'user what fails instead of trying again.');
+};
+
 // A transaction run with the SQL and the values that the database already refused while reading them answers the same
 // error: it is refused without running, with the cause and the hints for that SQL.
 C8O.requestable.guardRepeatedRun = function (executionPlan) {
@@ -1186,6 +1326,16 @@ C8O.requestable.afterCall = function (executionPlan, result) {
     if (!failed) {
       repeated.recordSuccess(context, executionPlan.requestable);
       return;
+    }
+    var script = executionPlan.scriptKeys && typeof repeated.recordScriptFailure === 'function' ?
+      repeated.recordScriptFailure(context, executionPlan.requestable, result.error, executionPlan.scriptKeys,
+        executionPlan.writeMark || '') : { count: 0 };
+    if (script && script.count >= repeated.SCRIPT_REFUSE_FROM - 1) {
+      result.error.scriptNote = 'Failure ' + script.count + ' of ' + executionPlan.requestable + ' with this same script ' +
+        'error on this same code' + (script.compile ?
+          ': the engine cannot compile it, so the next run is refused until the code changes or something is written. ' :
+          ' and these same values: it fails again unless the data, the symbols or the session it reads changed. ') +
+        'Fix the step or the js/ file the error names first.';
     }
     var count = repeated.recordFailure(context, executionPlan.requestable, result.error, executionPlan.runDigest || null);
     if (count >= repeated.NOTE_FROM) {
@@ -1422,6 +1572,8 @@ C8O.requestable._configureExecutor = function (executionPlan) {
     }
     // A sign-in run directly: refused when its values already failed, or after REQUESTABLE_TRIES values (js/before_guard.js).
     C8O.requestable.guardSignIn(executionPlan, knownSequence);
+    // A script error that came back twice on this same code is refused before a third run (js/repeated_failure.js).
+    C8O.requestable.guardScriptRun(executionPlan, seqProject, knownSequence);
     seqStep.setSourceSequence(executionPlan.project + '.' + executionPlan.name);
     C8O.requestable._clearVariables(seqStep);
     C8O.requestable._addVariables(seqStep, executionPlan.variables || {});

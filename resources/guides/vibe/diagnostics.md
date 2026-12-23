@@ -15,7 +15,7 @@ Update the Vibe adapter resources when Vibe repeatedly fails without user intera
 - mutates generated artifacts instead of source objects
 - creates a project name different from the requested name
 - misses the selected recipe before mutation
-- builds an HTTP web-service business sequence without reading `convertigo-recipe-http-business-sequence`
+- builds an HTTP web-service business sequence without reading `convertigo://guides/http-sequence`
 - abandons a required HTTP web-service integration and returns hard-coded sample data instead of preserving the connector/transaction/business sequence rail
 - creates only a secondary page and leaves the visible entry page untouched
 - repeatedly fails to create `UIPageEvent`, `UIControlEvent`, `SetLocalAction`, `CallSequenceAction`, or `UIControlVariable`

@@ -20,7 +20,7 @@ comment: Handles MCP resources/read requests
           JSON.stringify({ answerId: answerUri[1].toLowerCase(), page: answerUri[2] ? Number(answerUri[2]) : 2 }) +
           ", the call partialAnswer.next names, never with resources/read nor requestable-execute.");
       }
-      throw new Error("Resource not found: " + uriText);
+      throw new Error(typeof c8oResourceNotFoundMessage === "function" ? c8oResourceNotFoundMessage(uriText) : "Resource not found: " + uriText);
     }
     resourceMeta = entry;
     // convertigo://capabilities also says where the caller runs, Tigo or an external agent (js/resources.js)

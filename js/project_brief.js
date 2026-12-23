@@ -1165,7 +1165,8 @@ C8O.projectBrief = C8O.projectBrief || {};
       throw new Error("text is required: the Markdown of the notes.");
     }
     if (value.length > MAX_NOTES_WRITE) {
-      throw new Error("text has " + value.length + " characters: keep the notes under " + MAX_NOTES_WRITE + " (conventions, decisions, inventory, next step), not a log.");
+      throw new Error("Nothing was written: text has " + value.length + " characters, over the limit of " + MAX_NOTES_WRITE +
+        " for one write. Condense it to what the next session needs (conventions, decisions, inventory, next step), not a log.");
     }
     var masked = api.maskSecrets(value);
     if (masked.masked > 0) {
@@ -1201,7 +1202,10 @@ C8O.projectBrief = C8O.projectBrief || {};
     }
     var next = how === "append" && trim(previous).length ? previous.replace(/\n*$/, "\n\n") + value.replace(/\n*$/, "\n") : value.replace(/\n*$/, "\n");
     if (next.length > MAX_NOTES_WRITE * 2) {
-      throw new Error("The notes would have " + next.length + " characters: rewrite them shorter with mode replace.");
+      throw new Error("Nothing was written: the notes would have " + next.length + " characters (now " + trim(previous).length +
+        ", this text " + value.length + "), over the limit of " + (MAX_NOTES_WRITE * 2) + " for the notes. Condense them: read them, " +
+        "then write them again with mode replace, under " + MAX_NOTES_WRITE + " characters (conventions, decisions, inventory, " +
+        "the latest steps), the new section included.");
     }
     var plan = {
       next: next,

@@ -19,7 +19,7 @@ Calling a requestable with parameters:
 - a `StepVariable` with no source and no value takes the value of the JavaScript variable of the same name in the sequence scope (a sequence variable or a `var` set by a previous `SimpleStep`), else its default value
 - create the step variables with `importVariables:true` on the `TransactionStep` or `SequenceStep` node (after `sourceTransaction`/`sourceSequence`): the MCP imports one `StepVariable` per variable of the called requestable, with its default value. Then set the JavaScript variables of the same names before the call
 
-`business-sequence-create` builds this chain for a business sequence (include, user read and role check, reads, a logic step calling a function of the file, guarded writes, the four outputs): see `convertigo-recipe-multipage-app`, Generators. Build it by hand when the business sequence needs other steps.
+`business-sequence-create` builds this chain for a business sequence (include, user read and role check, reads, a logic step calling a function of the file, guarded writes, the four outputs): see `convertigo://guides/multipage`, Generators. Build it by hand when the business sequence needs other steps.
 
 Minimal chain:
 
@@ -31,7 +31,7 @@ Minimal chain:
 ↓response         steps.JsonToXmlStep    jsonObject = JS "result", key "response", output=true
 ```
 
-The key of the output step is the top-level key of the response: here callers read `response.*`. A business sequence called by NGX pages emits its contract keys at top level instead (one `JsonToXmlStep` per key `success`, `data`, `errors`, `meta`, see `convertigo-recipe-multipage-app`), so `out?.success` works in the page.
+The key of the output step is the top-level key of the response: here callers read `response.*`. A business sequence called by NGX pages emits its contract keys at top level instead (one `JsonToXmlStep` per key `success`, `data`, `errors`, `meta`, see `convertigo://guides/multipage`), so `out?.success` works in the page.
 
 Common trap:
 - reading the transaction through `context.*` or re-executing it in JS instead of sourcing the `TransactionStep`

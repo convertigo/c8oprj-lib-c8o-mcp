@@ -28,7 +28,8 @@ function world(opts) {
     getJdbcURL: () => 'jdbc:hsqldb:file:${db}',
     getJdbcDriverClassName: () => 'org.hsqldb.jdbc.JDBCDriver',
     getRealJdbcUserName: () => 'sa',
-    getRealJdbcUserPassword: () => ''
+    getRealJdbcUserPassword: () => o.password || '',
+    getTransactionsList: () => ({ size: () => 2, get: i => ({ getName: () => ['listDeals', 'getDeal'][i] }) })
   });
   const connectors = o.connectors || [connector('crmdb'), connector('api', 'HttpConnector')];
   const project = { getName: () => 'Crm', getConnectorsList: () => ({ size: () => connectors.length, get: i => connectors[i] }) };
@@ -62,7 +63,13 @@ function world(opts) {
       getOriginalProjectByName: name => (name === 'Crm' ? project : null) } } } } } } } },
     java: {
       lang: { Class: { forName: n => log.push('driver ' + n) } },
-      sql: { DriverManager: { getConnection: (url, user) => { log.push('connect ' + url + ' ' + user); return jdbc; } } }
+      sql: { DriverManager: { getConnection: (url, user) => {
+        log.push('connect ' + url + ' ' + user);
+        if (o.connectError) {
+          throw new Error('java.sql.SQLInvalidAuthorizationSpecException: ' + o.connectError);
+        }
+        return jdbc;
+      } } }
     }
   };
   vm.createContext(context);
@@ -149,6 +156,17 @@ test('the connector is the project\'s SQL one, named when there are several; a d
   const early = world();
   assert.throws(() => early.S.run({ project: 'Crm', sql: 'DROP TABLE deals' }));
   assert.equal(early.log.filter(l => /^connect/.test(l)).length, 0);
+});
+
+test('a connection the database refuses names the connector, the empty password and its transactions (a5bcdd57)', () => {
+  const empty = world({ connectError: 'invalid authorization specification - not found: APP' });
+  assert.throws(() => empty.S.run({ project: 'Crm', sql: 'SELECT 1' }), err => err.code === 'sql_connect' &&
+    /^sql-select: could not connect to the database of connector Crm\.crmdb: its password is empty on this Studio \(invalid authorization specification - not found: APP\)\. sql-select signs in with the connector's own user and password only/.test(err.message) &&
+    /Calling sql-select again gives the same error: read the data through one of its transactions with requestable-execute \(Crm\.crmdb\.listDeals, Crm\.crmdb\.getDeal\)/.test(err.message));
+  const set = world({ password: 'not-empty', connectError: 'Connection refused' });
+  assert.throws(() => set.S.run({ project: 'Crm', sql: 'SELECT 1' }), err => err.code === 'sql_connect' &&
+    /^sql-select: could not connect to the database of connector Crm\.crmdb: Connection refused\. Calling sql-select again gives the same error/.test(err.message) &&
+    !/not-empty/.test(err.message));
 });
 
 test('sql-select is a tool: its sequence passes each argument, its schemas, the Vibe list and TOOLS.md know it', () => {

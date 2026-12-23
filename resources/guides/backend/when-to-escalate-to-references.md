@@ -1,7 +1,7 @@
 # When to escalate to references
 
 Read when: When to escalate to references. Summary: `convertigo://guides/backend`.
-Previous: `convertigo://guides/backend/schema-learning-when-mapping-matters-3`.
+Previous: `convertigo://guides/backend/schema-learning-when-mapping-matters-3`. Next: `convertigo://guides/backend/rest-endpoint`.
 
 ---
 

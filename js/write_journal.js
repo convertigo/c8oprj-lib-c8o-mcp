@@ -1020,6 +1020,29 @@ if (typeof C8O === "undefined") {
     }
   };
 
+  // A mark of the last write of this conversation (else this bearer): the time and the number of its write entries, ""
+  // when it wrote nothing or the journal is unknown. Another mark after a failure means something was written since
+  // (js/repeated_failure.js lifts its refusal then). Never throws.
+  api.writeMark = function (contextObject) {
+    try {
+      var store = contextObject ? contextObject.server : null;
+      if (store == null) {
+        return "";
+      }
+      var last = 0;
+      var count = 0;
+      api.read(store, api.keyOf(contextObject, "").key, api.host.now()).entries.forEach(function (entry) {
+        if (entry.objects && entry.objects.length) {
+          count++;
+          last = Math.max(last, Number(entry.t) || 0);
+        }
+      });
+      return count ? last + ":" + count : "";
+    } catch (_unknownWrites) {
+      return "";
+    }
+  };
+
   // mcp_endpoint after a tool answer (journalAfterToolCall) and batch-call after each of its writes. Never throws.
   // options: {conversationId (the router's, already checked), via}
   api.recordCall = function (contextObject, sequence, answer, args, options) {

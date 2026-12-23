@@ -45,11 +45,64 @@ C8O.dboCopy = C8O.dboCopy || {};
     var escaped = String(sourceProject).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     var pattern = new RegExp("(^|[^A-Za-z0-9_.$])" + escaped + "\\.(?=[A-Za-z_$])", "g");
     var count = 0;
-    var out = String(text).replace(pattern, function (match, before) {
+    var out = String(text).replace(pattern, function (match, before, offset, whole) {
+      // never a Java class name: a classname attribute or an element name (<java.lang.String>), whatever the project
+      // is called (a project named com rewrote classname="com.twinsoft...": the copy could not be read back)
+      var head = whole.substring(Math.max(0, offset - 10), offset + before.length);
+      if (/classname="$/.test(head) || /<\/?$/.test(head)) {
+        return match;
+      }
       count++;
       return retarget ? before + targetProject + "." : match;
     });
     return { text: out, count: count };
+  };
+
+  // The Java causes of an error, outermost first, one line each: "ClassNotFoundException: x.y.Z" (Rhino gives the Java
+  // exception as javaException; the engine wraps the real one in "Unable to create a new instance of the object...").
+  api.causeChain = function (error) {
+    var out = [];
+    var t = error && error.javaException ? error.javaException : null;
+    for (var i = 0; t != null && i < 6; i++) {
+      var message = t.getMessage() == null ? "" : String(t.getMessage()).split("\n")[0];
+      out.push(String(t.getClass().getSimpleName()) + (message.length ? ": " + message : ""));
+      var next = t.getCause();
+      t = next === t ? null : next;
+    }
+    return out.length ? out : [String(error && error.message ? error.message : error).split("\n")[0]];
+  };
+
+  // The name property of a serialized object (<property name="name"><java.lang.String value="..."/></property>).
+  api.serializedName = function (node) {
+    var kids = node.getChildNodes();
+    for (var k = 0; k < kids.getLength(); k++) {
+      var p = kids.item(k);
+      if (p.getNodeType() === 1 && String(p.getNodeName()) === "property" && String(p.getAttribute("name")) === "name") {
+        for (var v = p.getFirstChild(); v != null; v = v.getNextSibling()) {
+          if (v.getNodeType() === 1) {
+            return String(v.getAttribute("value"));
+          }
+        }
+      }
+    }
+    return "";
+  };
+
+  // The error of an object the engine cannot read back from its XML: which object, its class and the real cause, instead
+  // of the engine's bare "Unable to create a new instance of the object from the serialized XML data" (TigoAccess
+  // 44c707a8, its cause lost).
+  api.readBackError = function (error, node, qnames) {
+    var classname = String(node.getAttribute("classname"));
+    var name = api.serializedName(node);
+    var qname = (qnames || {})[String(node.getAttribute("priority"))] || name || "?";
+    var chain = api.causeChain(error);
+    var hint = chain.some(function (line) { return /ClassNotFoundException|NoClassDefFoundError/.test(line); })
+      ? " This engine has no class " + classname + ": create the object with databaseobject-tree-apply instead."
+      : "";
+    var out = new Error("the engine could not read back " + qname + " (class " + classname + (name.length ? ", name " + name : "") +
+      "): " + chain.join(" <- ") + "." + hint);
+    out.readBack = true;
+    return out;
   };
 
   // Lines kept whole, in order, up to a number of characters: {lines, truncated}.
@@ -251,10 +304,23 @@ C8O.dboCopy.run = function (args) {
     var previous = anchor.getPreviousSiblingInFolder ? anchor.getPreviousSiblingInFolder() : null;
     afterValue = java.lang.Long.valueOf(previous != null ? previous.priority : 0);
   }
+  // The QName of each copied object by its new priority, to name the one that cannot be read back.
+  var copiedQNames = {};
+  copied.forEach(function (dbo) {
+    var renewedPriority = map[String(java.lang.Long.toString(dbo.priority))];
+    if (renewedPriority) {
+      copiedQNames[renewedPriority] = qnameOf(dbo);
+    }
+  });
   var created = 0;
   var pastedRoot = null;
   var paste = function (node, into, isRoot) {
-    var dbo = DatabaseObject.read(node);
+    var dbo;
+    try {
+      dbo = DatabaseObject.read(node);
+    } catch (readError) {
+      throw api.readBackError(readError, node, copiedQNames);
+    }
     if (isRoot) {
       dbo.setName(newName);
     }
@@ -295,7 +361,8 @@ C8O.dboCopy.run = function (args) {
       }
     } catch (_ignoreCleanup) {}
     throw new Error("The copy of " + sourceQName + " under " + qnameOf(parent) + " failed, nothing was kept: " +
-      String(pasteError && pasteError.message ? pasteError.message : pasteError).replace(/^.*EngineException: /, ""));
+      (pasteError && pasteError.readBack === true ? String(pasteError.message)
+        : String(pasteError && pasteError.message ? pasteError.message : pasteError).replace(/^.*EngineException: /, "")));
   }
   // An NGX element read before it has a parent loads its Ionic definition from the default component manager, not the
   // one of the project's template: its attributes then lose their names (a live copy generated <ion-icon {{...}}> for

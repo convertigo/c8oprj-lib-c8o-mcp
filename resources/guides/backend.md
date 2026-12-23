@@ -12,3 +12,4 @@ A sequence is a step tree, not a JavaScript replacement for connectors. Discover
 - `convertigo://guides/backend/schema-learning-when-mapping-matters-2` — Multipart email example and iterator conditions.
 - `convertigo://guides/backend/schema-learning-when-mapping-matters-3` — Public output flags and canonical backend patterns.
 - `convertigo://guides/backend/when-to-escalate-to-references` — When to escalate to references.
+- `convertigo://guides/backend/rest-endpoint` — REST endpoint: URL mapping and HTTP proof.

@@ -651,7 +651,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     return {
       type: "object",
       properties: {
-        qname: { type: "string", description: "Optional root QName. Omit to search across all loaded projects. Alone (no filter, no objectType), answers the object at that QName. With *, a QName pattern: App.*.q_* keeps the objects under App whose QName matches, type prefixes (cn:, tr:, sq:...) optional." },
+        qname: { type: "string", description: "Optional root QName. Omit to search across all loaded projects. Alone (no filter, no objectType), answers the object at that QName. With *, a QName pattern: App.*.q_* keeps the objects under App whose QName matches, type prefixes (cn:, tr:, sq:...) optional. With project, a qname relative to it (sq:orders) makes one QName (App.sq:orders)." },
         filter: { type: "string", description: "Search text. Space-separated terms must all appear in the object's YAML (name, comment and every property value: shown texts, labels, SQL, expressions); pair with useRegExp=true for a regex." },
         query: { type: "string", description: "Alias of filter." },
         q: { type: "string", description: "Alias of filter." },
@@ -3496,7 +3496,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
           project: project,
           connector: { type: "string", description: "SqlConnector name; optional when the project has only one." },
           name: { type: "string", description: "Transaction name: q_<what> for a read, w_<what> for a write." },
-          sql: { type: "string", description: "SQL text with {variables}. Refused when it breaks a rule of convertigo-integration-sql: unaliased or non camelCase selected columns (write col AS \"camelCase\"), '{x}%' inside a literal, {x} IS NULL, IN ({x}), a bare number added to a date." },
+          sql: { type: "string", description: "SQL text with {variables}. Refused when it breaks a rule of convertigo://guides/sql: unaliased or non camelCase selected columns (write col AS \"camelCase\"), '{x}%' inside a literal, {x} IS NULL, IN ({x}), a bare number added to a date." },
           select: open("Structured read instead of sql: {from:\"orders o JOIN customer c ON c.id = o.customer_id\", columns:{id:\"o.id\", orderNumber:\"o.order_number\"} (or an array of columns, aliased in camelCase), where:[{variable:\"ownerId\", column:\"o.owner_id\"}, {variable:\"search\", columns:[\"o.order_number\",\"o.label\"], op:\"contains\"}, {variable:\"ids\", column:\"p.id\", op:\"in\"}, {variable:\"actif\", column:\"p.actif\", op:\"bool\"}, {sql:\"p.actif = TRUE\"}], orderBy, groupBy, limit}. Each filter is optional ({x} = '' OR ...) unless required:true; ops =, <>, <, <=, >, >=, contains, startsWith, in (comma-separated list: POSITION, FIND_IN_SET on MariaDB/MySQL, CHARINDEX on SQL Server, INSTR on Oracle), bool ('true'/'false')."),
           insert: open("Structured insert: {table, values:{column: \"variable\" | {sql:\"CURRENT_TIMESTAMP\"}}}."),
           update: open("Structured update: {table, set:{column: \"variable\" | {sql}}, where:{column: \"variable\"}}."),
@@ -4206,7 +4206,20 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     if (!inputSchema || typeof inputSchema !== "object" || Array.isArray(inputSchema)) {
       return defaultObjectSchema();
     }
-    return cloneObject(inputSchema, defaultObjectSchema());
+    var cloned = cloneObject(inputSchema, defaultObjectSchema());
+    // The names agents give the file of project-js-get/set (ARGUMENT_ALIASES of js/mcp_endpoint_router.js), declared so a
+    // client that checks the arguments against this closed schema lets them through (TigoAccess 3b7fb6f2).
+    var JS_FILE_ALIASES = seq === "tools_project_js_set"
+      ? { path: "filename", file: "filename", fileName: "filename", file_name: "filename", name: "filename", code: "content", source: "content", text: "content" }
+      : (seq === "tools_project_js_get" ? { path: "filename", file: "filename", fileName: "filename", file_name: "filename", name: "filename" } : null);
+    if (JS_FILE_ALIASES && cloned.properties && typeof cloned.properties === "object") {
+      for (var jsAlias in JS_FILE_ALIASES) {
+        if (Object.prototype.hasOwnProperty.call(JS_FILE_ALIASES, jsAlias) && !cloned.properties[jsAlias]) {
+          cloned.properties[jsAlias] = { type: "string", description: "Alias of " + JS_FILE_ALIASES[jsAlias] + "." };
+        }
+      }
+    }
+    return cloned;
   };
 
   C8O.schemaOverrides.decorateInput = function (_sequenceName, inputSchema, requestable) {

@@ -150,6 +150,42 @@ C8O.sqlSelect = C8O.sqlSelect || {};
     return java.sql.DriverManager.getConnection(S.jdbcUrlOf(connector), user, password);
   };
 
+  // The transactions of a connector, by name (the first ones).
+  S.transactionsOf = function (connector, max) {
+    var out = [];
+    try {
+      var list = connector.getTransactionsList();
+      for (var i = 0; i < list.size() && out.length < (max || 5); i++) {
+        out.push(String(list.get(i).getName()));
+      }
+    } catch (_noTransactions) {}
+    return out;
+  };
+
+  // The connector could not open a connection. sql-select signs in with the user and password of the connector only: an
+  // empty password here is often one the app gives at run time (a variable, a global symbol this Studio lacks), and
+  // calling sql-select again gives the same refusal (TigoAccess a5bcdd57: 3 identical tries).
+  S.connectRefusal = function (projectName, connector, connectError) {
+    var name = projectName + "." + String(connector.getName());
+    var password = "";
+    try { password = str(connector.getRealJdbcUserPassword()); } catch (_noPassword) {}
+    var cause = String(connectError && connectError.message ? connectError.message : connectError).replace(/^[\w.]+Exception:\s*/, "");
+    var transactions = S.transactionsOf(connector, 5);
+    var through = transactions.length ?
+      "read the data through one of its transactions with requestable-execute (" + transactions.map(function (t) { return name + "." + t; }).join(", ") + ")" :
+      "read the data through a transaction of this connector with requestable-execute";
+    var message = password.length ?
+      TOOL + ": could not connect to the database of connector " + name + ": " + cause + ". Calling sql-select again gives the same error: " +
+        through + ", or fix the connection settings of the connector (its URL, user and password, or the global symbols they name)." :
+      TOOL + ": could not connect to the database of connector " + name + ": its password is empty on this Studio (" + cause + "). " +
+        "sql-select signs in with the connector's own user and password only, and the app likely gives the password at run time or " +
+        "through a global symbol this Studio lacks. Calling sql-select again gives the same error: " + through + ", or ask the " +
+        "user to set the password (a global symbol) on this Studio. Nothing was changed.";
+    var error = new Error(message);
+    error.code = "sql_connect";
+    return error;
+  };
+
   function javaClassOf(value) {
     try {
       return value && value.getClass ? String(value.getClass().getName()) : "";
@@ -285,10 +321,14 @@ C8O.sqlSelect = C8O.sqlSelect || {};
     var jdbc = null;
     var answer = null;
     try {
-      jdbc = S.connect(connector);
+      try {
+        jdbc = S.connect(connector);
+      } catch (connectError) {
+        throw S.connectRefusal(projectName, connector, connectError);
+      }
       answer = S.query(jdbc, checked.statement, maxRows);
     } catch (sqlError) {
-      if (sqlError && sqlError.code === "invalid_arguments") {
+      if (sqlError && (sqlError.code === "invalid_arguments" || sqlError.code === "sql_connect")) {
         throw sqlError;
       }
       var message = String(sqlError && sqlError.message ? sqlError.message : sqlError);

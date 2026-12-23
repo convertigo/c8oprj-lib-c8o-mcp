@@ -104,8 +104,8 @@ if (typeof C8O === "undefined") {
     try {
       state = raw == null ? null : JSON.parse(String(raw));
     } catch (_unreadable) {}
-    state = state && typeof state === "object" ? state : { at: 0, c: {}, s: {} };
-    ["c", "s"].forEach(function (part) {
+    state = state && typeof state === "object" ? state : { at: 0, c: {}, s: {}, e: {} };
+    ["c", "s", "e"].forEach(function (part) {
       state[part] = state[part] && typeof state[part] === "object" ? state[part] : {};
       Object.keys(state[part]).forEach(function (key) {
         if (!(now - Number(state[part][key] && state[part][key].at) < api.KEEP_MS)) {
@@ -121,7 +121,7 @@ if (typeof C8O === "undefined") {
       store.set(api.STORE_KEY, api.host.newMap());
     }
     var map = store.get(api.STORE_KEY);
-    ["c", "s"].forEach(function (part) {
+    ["c", "s", "e"].forEach(function (part) {
       var keys = Object.keys(state[part]).sort(function (a, b) { return state[part][a].at - state[part][b].at; });
       while (keys.length > api.MAX_ITEMS) {
         delete state[part][keys.shift()];
@@ -193,14 +193,95 @@ if (typeof C8O === "undefined") {
     var req = api.host.digest("repeated-failure 1\nrequestable\n" + text(requestable));
     var changed = state.c[req] !== undefined;
     delete state.c[req];
-    Object.keys(state.s).forEach(function (key) {
-      if (state.s[key].r === req) {
-        delete state.s[key];
+    Object.keys(state.s).concat(Object.keys(state.e).map(function (k) { return "e:" + k; })).forEach(function (key) {
+      var part = key.indexOf("e:") === 0 ? "e" : "s";
+      var id = part === "e" ? key.substring(2) : key;
+      if (state[part][id] && state[part][id].r === req) {
+        delete state[part][id];
         changed = true;
       }
     });
     if (changed) {
       writeScope(store, scope, state, now);
+    }
+  };
+
+  // ---- A script error that comes back on unchanged code -------------------------------------------------------------
+  // A sequence failed 12 times in a row on the same script error (TigoAccess 40903a3a, 22/12). A script error is kept
+  // per (requestable, digest of its code): its steps, the sequences and transactions they call and the js/ files
+  // included, followed through. Only a script the engine cannot compile (EvaluatorException in the error or its trace)
+  // depends on the code alone: from its SCRIPT_REFUSE_FROM-th run on the same code, with nothing written in the
+  // conversation since the last failure, the run is refused. Any other script error (TypeError, a SyntaxError of
+  // JSON.parse or eval, ReferenceError) may depend on the data, the symbols or the session: it is kept with the values
+  // and only noted.
+  api.SCRIPT = /\b(EcmaError|EvaluatorException|SyntaxError|ReferenceError|TypeError|RangeError|URIError|InternalError)\b|A Javascript (runtime |evaluation )?error has occured/;
+  api.COMPILE = /\bEvaluatorException\b/;
+  api.SCRIPT_REFUSE_FROM = 3;
+
+  // {code, values}: the digests a run of requestable is known by, from the digest source of its code. null without code.
+  api.scriptKeys = function (requestable, variables, code) {
+    if (!text(code).length) {
+      return null;
+    }
+    var base = "repeated-failure 1\nscript\n" + text(requestable) + "\n" + String(code);
+    return { code: api.host.digest(base), values: api.host.digest(base + "\n" + canonical(variables || {})) };
+  };
+
+  // All an error answer says: its message and cause, the engine message, the details and the stack trace.
+  function errorText(error) {
+    if (!error || typeof error !== "object") {
+      return text(error);
+    }
+    return [error.message, error.cause, error.engineMessage, error.details, error.stacktrace,
+      error.failure && typeof error.failure === "object" ? error.failure.exception : ""].map(text).join("\n");
+  }
+
+  // {cause, count} when the run (its keys) already failed SCRIPT_REFUSE_FROM - 1 times on the same code with a script
+  // the engine cannot compile, and nothing was written since (writeMark unchanged), else null.
+  api.scriptCheck = function (store, scope, keys, now, writeMark) {
+    if (!store || !scope || !keys) {
+      return null;
+    }
+    var known = readScope(store, scope, now).e[keys.code];
+    if (!known || known.c !== 1 || Number(known.n) < api.SCRIPT_REFUSE_FROM - 1 || text(known.w) !== text(writeMark)) {
+      return null;
+    }
+    return { cause: String(known.cause), count: Number(known.n) };
+  };
+
+  // A failure of a run with its keys, counted when it is a script error: {count, compile}. {count: 0} otherwise.
+  api.scriptFailed = function (store, scope, requestable, error, keys, now, writeMark) {
+    var all = errorText(error);
+    if (!store || !scope || !keys || !api.SCRIPT.test(all)) {
+      return { count: 0, compile: false };
+    }
+    var compile = api.COMPILE.test(all);
+    var cause = api.causeOf(error);
+    var state = readScope(store, scope, now);
+    var key = compile ? keys.code : keys.values;
+    var kind = api.host.digest("repeated-failure 1\ncause\n" + cause);
+    var same = state.e[key] && state.e[key].k === kind && (!compile || text(state.e[key].w) === text(writeMark));
+    var count = same ? Number(state.e[key].n || 0) + 1 : 1;
+    state.e[key] = { r: api.host.digest("repeated-failure 1\nrequestable\n" + text(requestable)), k: kind, n: count,
+      c: compile ? 1 : 0, w: text(writeMark), cause: cause, at: now };
+    writeScope(store, scope, state, now);
+    return { count: count, compile: compile };
+  };
+
+  api.scriptRefusal = function (contextObject, keys, writeMark) {
+    try {
+      return api.scriptCheck(contextObject ? contextObject.server : null, api.scopeOf(contextObject), keys, api.host.now(), writeMark);
+    } catch (_ignoreScriptCheck) {
+      return null;
+    }
+  };
+
+  api.recordScriptFailure = function (contextObject, requestable, error, keys, writeMark) {
+    try {
+      return api.scriptFailed(contextObject ? contextObject.server : null, api.scopeOf(contextObject), requestable, error, keys,
+        api.host.now(), writeMark);
+    } catch (_ignoreScriptRecord) {
+      return { count: 0, compile: false };
     }
   };
 

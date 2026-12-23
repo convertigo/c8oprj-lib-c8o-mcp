@@ -2528,7 +2528,7 @@ include("js/sequence_response.js");
         submitChildren.push(authBranch("IfSubmitSessionLost", submitAnswer));
       }
       // A sign-in, sign-up or sign-out form calls with noAutoLogin: else the SDK replays the stored login request and can
-      // loop (convertigo-authentication). The action buttons and the logout page already do.
+      // loop (convertigo://guides/auth). The action buttons and the logout page already do.
       var submitProps = { requestable: { mode: "PLAIN", value: projectName + "." + formPlan.submit }, cacheTtl: { mode: "PLAIN", value: "0" } };
       var submitSequence = childNamed(projectDbo, formPlan.submit);
       if (submitSequence && (opensSession(submitSequence) || endsSession(submitSequence))) {

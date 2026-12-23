@@ -26,7 +26,7 @@ What protects a requestable:
 - `Hidden` does not protect anything. It only hides the requestable from the Test Platform and WSDL; any client can still call it.
 - `Private` blocks direct HTTP calls only. Internal calls (`SequenceStep`, `TransactionStep`) bypass accessibility, so anything an anonymous sequence calls is anonymously reachable too.
 - A sequence without an `accessibility` line is `Public`; a transaction without one is `Private`.
-- URL mappings (`UrlMapper`) ignore `accessibility`: a `Private` target behind a mapping is reachable from outside and only its `authenticatedContextRequired` protects it. The only built-in mapper authentication is Basic (`authRequestable` receives `user` and `password`); validate a Bearer token inside the target sequence.
+- URL mappings (`UrlMapper`) ignore `accessibility`: a `Private` target behind a mapping is reachable from outside and only its `authenticatedContextRequired` protects it. The only built-in mapper authentication is Basic (`authRequestable` receives `user` and `password`); validate a Bearer token inside the target sequence. Building an endpoint: `convertigo://guides/backend/rest-endpoint`.
 
 Consequences that are easy to miss:
 - In Studio mode `Private` requestables are callable from outside. A call that succeeds in the Studio proves nothing about exposure; use `project-security-audit` for exposure and `requestable-execute` only for behavior.

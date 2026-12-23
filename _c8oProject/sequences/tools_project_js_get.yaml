@@ -12,7 +12,7 @@ comment: |
     var targetProject = dboManager.getOriginalProjectByName(projectName, false);
     var jsDir = new java.io.File(targetProject.getDirPath(), "js");
     var filenameText = filename == null ? "" : String(filename).trim();
-    if (!filenameText.length) { throw new Error("filename is required"); }
+    if (!filenameText.length) { throw new Error("filename is required: the file under js/ of " + projectName + ", for example {\"project\": \"" + projectName + "\", \"filename\": \"app.js\"}."); }
     include("js/project_js_files.js");
     var resolved = C8O.projectJsFiles.resolve(jsDir, filenameText, projectName, java.io.File);
     requestedName = resolved.name;
