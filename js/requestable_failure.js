@@ -40,7 +40,8 @@ if (typeof C8O === "undefined") {
   // the SQL statement, a quoted value (a quoted name stays after a word that names code: property, function, column…),
   // the object of "in object …" (Rhino prints its value) and e-mail addresses. "Cannot set property "foo" of null to
   // "1"" becomes "Cannot set property "foo" of null to "…"".
-  var NAMING = /(?:property|function|method|variable|field|column|table|key|class|step|sequence|transaction|connector|requestable|project|index|named|identifier)\s*$/i;
+  // English and French (the engine answers in its own language: "Impossible de lire la propri\u00e9t\u00e9 "rows" de null").
+  var NAMING = /(?:property|function|method|variable|field|column|table|key|class|step|sequence|transaction|connector|requestable|project|index|named|identifier|propri\u00e9t\u00e9|fonction|m\u00e9thode|champ|colonne|cl\u00e9|classe|\u00e9tape|s\u00e9quence|connecteur|projet|nomm\u00e9e?)\s*$/i;
   var IDENTIFIER = /^[A-Za-z_$][\w$.:\-]{0,60}$/;
   api.withoutValues = function (value) {
     var t = text(value).replace(/ in statement \[[\s\S]*$/, "");

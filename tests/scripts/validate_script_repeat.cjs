@@ -2,9 +2,10 @@
 // A sequence failed 12 times on the same script error while its code did not change (TigoAccess 40903a3a, 22/12).
 // requestable-execute keeps a script error of a sequence per digest of its code, followed through: its steps, the
 // sequences and transactions they call, the js/ files included and the files they include. Only a script the engine
-// cannot compile (EvaluatorException) is refused at the third run on the same code, and only while nothing was written in
-// the conversation since; any other script error (TypeError, a SyntaxError of JSON.parse) may depend on the data and is
-// only noted.
+// cannot compile ("A Javascript evaluation error has occured", not a wrapped Java exception) is refused at the third run
+// on the same code, and only while nothing was written in the conversation since; any other script error (TypeError, a
+// SyntaxError of JSON.parse, a wrapped Java exception, a thrown Error) may depend on the data and is only noted. The
+// error texts are real answers of an 8.5 engine; the same cases run in Rhino 1.9.3 (validate_rhino_round_2312.cjs).
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -75,12 +76,14 @@ function engine(code) {
 }
 
 const plan = variables => ({ requestable: 'Shop.importAll', project: 'Shop', name: 'importAll', isSequence: true, variables });
-const failure = (cause, trace) => ({ status: 'error', error: { message: 'Step Shop.importAll.main (SimpleStep) failed: ' + cause, stacktrace: trace || '' } });
-// what the engine gives for a script it cannot compile, and for errors of a script that runs
-const COMPILE = ['missing ; before statement', 'org.mozilla.javascript.EvaluatorException: missing ; before statement (js/lib.js#12)'];
-const TYPE = ['TypeError: Cannot read property "rows" from undefined', 'org.mozilla.javascript.EcmaError: TypeError: Cannot read property "rows" from undefined (main#3)'];
-const PARSE = ['SyntaxError: Unexpected token: }', 'org.mozilla.javascript.EcmaError: SyntaxError: Unexpected token: } (main#2)'];
-const fail = kind => failure(kind[0], kind[1]);
+// Real answers of an 8.5 engine (French locale), tests/fixtures/engine-errors/r1222-8.5-fr.json: a script the engine
+// cannot compile (in the step, in a file included by an included file), errors of a script that runs (TypeError, a
+// SyntaxError of JSON.parse, a wrapped Java exception, a thrown Error), and an error that is no script error.
+const REAL = JSON.parse(read('tests/fixtures/engine-errors/r1222-8.5-fr.json'));
+const fail = kind => ({ status: 'error', error: JSON.parse(JSON.stringify(REAL.errors[kind])) });
+const failure = fail;
+const COMPILE = 'compile';
+
 const code0 = () => ({ main: 'include("js/import.js"); main();', inner: 'x = 1;', helper: 'include("js/helper.js");', sql: 'SELECT 1',
   files: { 'js/import.js': 'include("js/lib.js"); function main() { }', 'js/lib.js': 'var a = 1 b', 'js/helper.js': 'var h = 1;' } });
 
@@ -100,8 +103,14 @@ test('a script the engine cannot compile is refused at the third run on unchange
   run(e, { id: '1' }, fail(COMPILE));
   const second = run(e, { id: '2' }, fail(COMPILE));
   assert.match(second.error.scriptNote, /^Failure 2 of Shop\.importAll with this same script error on this same code: the engine cannot compile it, so the next run is refused until the code changes or something is written\./);
+  // the cause as the engine gives it, with the place the Rhino message names: readable, not masked
   assert.throws(() => e.R.guardScriptRun(plan({ id: '3' }), e.project, e.sequence),
-    /^Error: Refused without running anything: the engine could not compile the script of Shop\.importAll 2 times in this conversation, on this same code \(its steps, the sequences and transactions they call, the js\/ files included\) with nothing written since: "Step Shop\.importAll\.main \(SimpleStep\) failed: missing ; before statement"\./);
+    /^Error: Refused without running anything: the engine could not compile the script of Shop\.importAll 2 times in this conversation, on this same code \(its steps, the sequences and transactions they call, the js\/ files included\) with nothing written since: "Step R1222\.sq:compile\.st:Script \(SimpleStep\) failed: erreur de syntaxe \(expression#1\)"\./);
+  // a compile error in a file included by an included file names that file
+  const inc = engine(code0());
+  run(inc, { id: '1' }, fail('includer'));
+  run(inc, { id: '1' }, fail('includer'));
+  assert.throws(() => inc.R.guardScriptRun(plan({ id: '1' }), inc.project, inc.sequence), /with nothing written since: "Step R1222\.sq:includer\.st:Script \(SimpleStep\) failed: erreur de syntaxe \(js\/inner\.js#1\)"/);
   e.headers['X-Convertigo-Conversation-Id'] = 'conv-2';
   runs(e, 'another conversation runs it');
   e.headers['X-Convertigo-Conversation-Id'] = 'conv-1';
@@ -139,7 +148,7 @@ test('a fix anywhere in the code it runs, or any write of the conversation, runs
 });
 
 test('an error of a script that runs is only noted: the data may change it (case b)', () => {
-  for (const kind of [TYPE, PARSE]) {
+  for (const kind of ['runtime', 'parse', 'wrapped', 'thrower', 'newFunction']) {
     const e = engine(code0());
     run(e, { id: '1' }, fail(kind));
     const second = run(e, { id: '1' }, fail(kind));
@@ -158,7 +167,7 @@ test('an error of a script that runs is only noted: the data may change it (case
   runs(e, 'a success cleared the count');
   const e2 = engine(code0());
   for (let i = 0; i < 3; i++) {
-    run(e2, { id: '1' }, failure('Connection refused', 'java.net.ConnectException: Connection refused'));
+    run(e2, { id: '1' }, fail('unknownSequence'));
   }
   runs(e2, 'not a script error');
 });
@@ -170,6 +179,6 @@ test('requestable-execute guards a sequence before running it, and keeps digests
   const e = engine(code);
   run(e, { password: 'Other-Secret-7' }, fail(COMPILE));
   const kept = JSON.stringify([...e.server.values.get('lib_ConvertigoMCP.sameCauseFailures').map.values()]);
-  assert.match(kept, /missing ; before statement/);
+  assert.match(kept, /erreur de syntaxe/);
   assert.doesNotMatch(kept, /Secret-Value-42|Other-Secret-7/);
 });

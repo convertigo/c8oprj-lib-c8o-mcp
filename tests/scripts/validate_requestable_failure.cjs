@@ -353,6 +353,9 @@ test('the first line of a failure never carries a value: SQL, quoted values, the
   assert.equal(hide("user lacks privilege or object not found: ORDERS_X in statement [SELECT * FROM orders_x WHERE pwd = 'hunter2']"), 'user lacks privilege or object not found: ORDERS_X');
   assert.equal(hide('Refused: password soleil is wrong for jane@example.org'), 'Refused: password soleil is wrong for …@…');
   assert.equal(hide("Error: 'hunter2'"), "Error: '…'");
+  // the engine answers in its own language: the French naming words keep the name too (real 8.5 answers, French locale)
+  assert.equal(hide('TypeError: Impossible de lire la propri\u00e9t\u00e9 "rows" de null'), 'TypeError: Impossible de lire la propri\u00e9t\u00e9 "rows" de null');
+  assert.equal(hide('Impossible de trouver la fonction "trim" dans "Secret-Value-42"'), 'Impossible de trouver la fonction "trim" dans "…"');
   // messageOf, the stop lines of batch-call and tree-apply go through it
   assert.equal(api.messageOf({ message: 'Value "Secret-Value-42" is not a date' }), 'Value "…" is not a date');
   const batch = read('js/tools_batch_call.js');
