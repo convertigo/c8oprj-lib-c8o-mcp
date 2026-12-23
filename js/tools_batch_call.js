@@ -995,6 +995,31 @@ if (typeof C8O.editProfile === "undefined") {
     return "Call failed.";
   }
 
+  // A requestable-execute call whose run answered an error: {requestable, cause} (cause on one line, without the values
+  // it may quote), else null. Only requestable-execute: other tools put their failure in their own status.
+  function requestableRunFailure(sequenceName, payload) {
+    if (sequenceName !== "tools_requestable_execute" || !payload || typeof payload !== "object") {
+      return null;
+    }
+    var run = payload.result && typeof payload.result === "object" ? payload.result : payload;
+    var statusText = asTrimmed(run.status).toLowerCase();
+    var error = run.error && typeof run.error === "object" ? run.error : null;
+    if (statusText !== "error" && statusText !== "failed" && !error) {
+      return null;
+    }
+    var cause = "";
+    try {
+      if (typeof C8O.requestableFailure === "undefined" || typeof C8O.requestableFailure.messageOf !== "function") {
+        include("js/requestable_failure.js");
+      }
+      cause = error ? String(C8O.requestableFailure.messageOf(error)) : "";
+    } catch (_noExplain) {
+      cause = error && error.message ? String(error.message) : "";
+    }
+    cause = firstLineCause(cause || "the run answered " + (statusText || "an error"));
+    return { requestable: asTrimmed(run.requestable) || "the requestable", cause: cause.length > 220 ? cause.substring(0, 217) + "..." : cause };
+  }
+
   // The cause of the stop line, on one line and without the values it may quote (js/requestable_failure.js).
   function firstLineCause(message) {
     var line = String(message).replace(/\s*\n[\s\S]*$/, "").replace(/\.$/, "");
@@ -1150,6 +1175,9 @@ if (typeof C8O.editProfile === "undefined") {
     // errors sit) come after the first page; an agent read "partial" and missed that the sources of its checks were
     // refused (measured run, 17/11).
     var partialErrors = [];
+    // requestable-execute answers a run that failed inside its result ({result: {status: "error", error}}): the call
+    // went through, the run did not. Counted and said, without stopping the batch (it never stopped on them).
+    var runErrors = [];
     var summary = {
       planned: calls.length,
       applied: 0,
@@ -1293,6 +1321,19 @@ if (typeof C8O.editProfile === "undefined") {
           continue;
         }
 
+        var runFailure = report.status === "applied" ? requestableRunFailure(sequenceName, payload) : "";
+        if (runFailure) {
+          report.status = "failed";
+          report.phase = "requestable_run";
+          report.errors.push({ code: "run_failed", message: runFailure.requestable + ": " + runFailure.cause });
+          summary.failedCalls += 1;
+          failedCallIds.push(report.callId);
+          runErrors.push(report.callId + " (" + runFailure.requestable + "): " + runFailure.cause);
+          registerRef(refs, report.callId, payload);
+          journalInnerCall(sequenceName, payload, callArguments);
+          reports.push(report);
+          continue;
+        }
         registerRef(refs, report.callId, payload);
         journalInnerCall(sequenceName, payload, callArguments);
         if (isMutationSequence(sequenceName) && !(payload && payload.dryRun === true)) {
@@ -1373,6 +1414,10 @@ if (typeof C8O.editProfile === "undefined") {
       message = summary.failedCalls > 0 || errors.length > 0
         ? "Batch call completed with errors."
         : "Batch call completed with warnings.";
+    }
+    if (runErrors.length) {
+      message += " Runs that answered an error: " + runErrors.slice(0, 3).join("; ") +
+        (runErrors.length > 3 ? " (+" + (runErrors.length - 3) + " more in calls[].errors)" : "") + ".";
     }
     if (partialErrors.length) {
       message += " Not applied: " + partialErrors.slice(0, 3).join("; ") +
