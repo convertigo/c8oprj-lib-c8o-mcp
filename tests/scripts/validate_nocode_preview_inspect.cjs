@@ -150,7 +150,8 @@ test('25 s without an answer: pending with the inspectId, and the next call with
   const first = api.run({ formId: '1797616184534' }, w.host);
   assert.equal(first.status, 'pending');
   assert.equal(first.inspectId, ID);
-  assert.match(first.message, /still inspecting/);
+  assert.match(first.message, /still inspecting: the report, or unavailable with its reason, comes within about 35 s\./);
+  assert.equal(first.secondsLeft, 35, 'how long is left before the final answer');
   const map = w.store.get('lib_ConvertigoAssistant.hostRequests').get('agent-1');
   set(map, { status: 'done', result: { report: REPORT } });
   const second = api.run({ formId: '1797616184534', inspectId: ID }, w.host);
@@ -165,7 +166,8 @@ test('a tab in the background: pending says why, then unavailable hidden_tab', (
   } });
   const first = api.run({ formId: '1797616184534' }, w.host);
   assert.equal(first.status, 'pending');
-  assert.match(first.message, /tab is in the background, where nothing is drawn/);
+  assert.match(first.message, /tab is in the background, where nothing is drawn: the inspection starts when they come back to it \(else the answer is unavailable in about 35 s\)/);
+  assert.equal(first.secondsLeft, 35);
   const second = api.run({ formId: '1797616184534', inspectId: ID }, w.host);
   const third = second.status === 'pending' ? api.run({ formId: '1797616184534', inspectId: ID }, w.host) : second;
   assert.equal(third.status, 'unavailable');

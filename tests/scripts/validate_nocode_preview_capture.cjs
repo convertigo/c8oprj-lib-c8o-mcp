@@ -119,6 +119,28 @@ test('while the user is asked to allow the preview, the agent waits, then hears 
   assert.deepEqual([third.status, third.reason], ['unavailable', 'sharing_off']);
 });
 
+// feedback group 44557fc6 (11/12): the agent stopped at its second pending, not knowing the answer was 10 s away
+test('a pending answer says how many seconds are left before the final answer, and that the same captureId keeps waiting', () => {
+  const asked = world({ play: (now, map) => { const r = requestIn(map); if (r.status === 'pending') set(map, { status: 'taken', takenAt: now, note: 'sharing_off' }); } });
+  const first = api.run({ formId: 'f1' }, asked.host);
+  assert.equal(first.secondsLeft, 35, 'taken at once, 60 s from then, 25 s waited');
+  assert.match(first.message, /^The user is asked to allow the preview in the Tigo panel\. Without their click, the answer is unavailable \(sharing_off\) in about 35 s\. /);
+  assert.match(first.message, /Call nocode-form-preview-capture again with this captureId to keep waiting \(each call waits up to 25 s\): the same captureId is the same capture, not a new one\./);
+  const second = api.run({ formId: 'f1', captureId: first.captureId }, asked.host);
+  assert.equal(second.status, 'pending');
+  assert.equal(second.secondsLeft, 10, 'the second pending is 10 s from the answer');
+  assert.match(second.message, /in about 10 s\./);
+  // nobody took it: it ends 60 s after it was left (no_page)
+  const untaken = world();
+  const alone = api.run({ formId: 'f1' }, untaken.host);
+  assert.deepEqual([alone.status, alone.secondsLeft], ['pending', 35]);
+  assert.match(alone.message, /^The page is still capturing: the image, or unavailable with its reason, comes within about 35 s\. /);
+  const schema = fs.readFileSync(path.join(root, 'js/schema_overrides.js'), 'utf8');
+  assert.match(schema, /secondsLeft: \{ type: "integer", description: "pending: about how many seconds before the final answer \(captured or unavailable\)\." \}/);
+  const yaml = fs.readFileSync(path.join(root, '_c8oProject/sequences/tools_nocode_form_preview_capture.yaml'), 'utf8');
+  assert.match(yaml, /pending with a captureId and secondsLeft after 25 s \(call again with that captureId to keep waiting: the final answer comes within secondsLeft\)/);
+});
+
 test('nothing is requested for a form the user cannot read, without authentication or without a conversation', () => {
   const forbidden = world({ form: { status: 'error', error: { message: 'not allowed' } } });
   assert.equal(api.run({ formId: 'f1' }, forbidden.host).error.code, 'forbidden');

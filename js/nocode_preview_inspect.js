@@ -600,13 +600,17 @@ C8O.nocodePreviewInspect = C8O.nocodePreviewInspect || {};
         continue;
       }
       if (now >= until) {
+        var left = store.secondsLeft(request, now);
         return {
           status: "pending",
           inspectId: request.id,
+          secondsLeft: left,
           message: request.status === "taken" && request.note === "hidden_tab"
-            ? "The user's No Code Studio tab is in the background, where nothing is drawn: the inspection starts when they come back to it. " +
+            ? "The user's No Code Studio tab is in the background, where nothing is drawn: the inspection starts when they come back to it " +
+              "(else the answer is unavailable in about " + left + " s). " +
               "Call nocode-form-preview-inspect again once with this inspectId; if it is still pending, finish without it and say the check waits for that tab."
-            : "The Tigo panel is still inspecting: call nocode-form-preview-inspect again with this inspectId to keep waiting."
+            : "The Tigo panel is still inspecting: the report, or unavailable with its reason, comes within about " + left + " s. " +
+              "Call nocode-form-preview-inspect again with this inspectId to keep waiting."
         };
       }
       host.sleep(POLL_MS);

@@ -53,7 +53,8 @@ if (typeof C8O.tigoServerGatewayKey !== "function") {
  * conversations, each one a map of its requests, one JSON string per request. The Tigo panel takes it while it reads the turn (readResponse), passes it to the page, and
  * the page's image comes back through lib_ConvertigoAssistant.AgentHostRequestResult, which writes the PNG in the
  * conversation's attachments and marks the request done (or failed with a reason). The tool waits 25 s at most, then
- * answers pending with a captureId the agent gives back to keep waiting. A request nobody took expires after 60 s.
+ * answers pending with a captureId the agent gives back to keep waiting, and secondsLeft before the final answer. A request
+ * nobody took expires after 60 s, a request taken 60 s after it was taken.
  * The image is described for the agent with the key of the user's agent (image-describe): the No Code models do not
  * all see images. The description uses the conversation's model when it reads images (js/conversation_model.js), else
  * image-describe's default, mistral/mistral-large-4. Design: "Capture de l'aperçu No Code par le vrai navigateur" (23/10).
@@ -229,6 +230,14 @@ C8O.nocodePreviewCapture = C8O.nocodePreviewCapture || {};
     return answer;
   }
 
+  // The seconds left before a pending request gets its final answer: a request nobody took ends at expiresAt (no_page),
+  // a request taken EXPIRES_MS after it was taken (its note, or timeout). At least 1 while it is pending (feedback group
+  // 44557fc6: the agent stopped at its second pending call, 30 s before the answer, not knowing how long was left).
+  function secondsLeft(request, now) {
+    var end = request.status === "taken" ? Number(request.takenAt || 0) + EXPIRES_MS : Number(request.expiresAt || 0);
+    return Math.max(1, Math.ceil((end - now) / 1000));
+  }
+
   function readRequest(map, id) {
     var json = map.get(id);
     return json == null ? null : JSON.parse(String(json));
@@ -313,7 +322,7 @@ C8O.nocodePreviewCapture = C8O.nocodePreviewCapture || {};
 
   // The request store, shared with nocode-form-preview-inspect (js/nocode_preview_inspect.js): the same map of the
   // conversations, the same compare-and-set and the same sweep of the requests of a conversation.
-  api.store = { readRequest: readRequest, update: update, sweep: sweep, STORE_KEY: STORE_KEY, KEEP_MS: KEEP_MS };
+  api.store = { readRequest: readRequest, update: update, sweep: sweep, secondsLeft: secondsLeft, STORE_KEY: STORE_KEY, KEEP_MS: KEEP_MS };
 
   // nocode-form-get as this tool reads it: C8O.nocodeForms.get answers the document itself when the user may read it,
   // else {fetched: false, status, error}; the user comes from the No Code token (C8O.nocodeForms.authentication).
@@ -430,12 +439,16 @@ C8O.nocodePreviewCapture = C8O.nocodePreviewCapture || {};
         continue;
       }
       if (now >= until) {
+        var left = secondsLeft(request, now);
         return {
           status: "pending",
           captureId: request.id,
-          message: request.status === "taken" && request.note === "sharing_off"
-            ? "The user is asked to allow the preview in the Tigo panel: call nocode-form-preview-capture again with this captureId to keep waiting."
-            : "The page is still capturing: call nocode-form-preview-capture again with this captureId to keep waiting."
+          secondsLeft: left,
+          message: (request.status === "taken" && request.note === "sharing_off"
+            ? "The user is asked to allow the preview in the Tigo panel. Without their click, the answer is unavailable (sharing_off) in about " + left + " s."
+            : "The page is still capturing: the image, or unavailable with its reason, comes within about " + left + " s.") +
+            " Call nocode-form-preview-capture again with this captureId to keep waiting (each call waits up to " + (WAIT_MS / 1000) + " s): " +
+            "the same captureId is the same capture, not a new one."
         };
       }
       host.sleep(POLL_MS);
