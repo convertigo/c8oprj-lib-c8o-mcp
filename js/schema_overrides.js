@@ -3885,7 +3885,8 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
           contextName: { type: "string", description: "Engine context name used by the runs; defaults to name." },
           writeOutput: { type: "boolean", default: false, description: "true writes each run output to the engine output folder." },
           description: { type: "string", description: "Optional description shown in the Administration Console." },
-          dryRun: { type: "boolean", default: false, description: "true checks the definition and answers its next runs (nextRuns) and the time zone of the CRON expression (timeZone, utcOffset), saving nothing. Preview with it, then apply." }
+          dryRun: { type: "boolean", default: false, description: "true checks the definition and answers its next runs (nextRuns) and the time zone of the CRON expression (timeZone, utcOffset), saving nothing. Preview with it, then apply." },
+          allowDataReset: { type: "boolean", default: false, description: "Set true only when the user's own words ask for this recurring reset: a scheduled sequence that calls a transaction emptying or dropping a table (DELETE without WHERE, TRUNCATE, DROP, the seed of an init_schema), directly or through the sequences it calls, is refused without it, judged on the SQL whatever rows the tables hold now. A purge that keeps rows (DELETE ... WHERE ...) needs nothing. A change of schedule of a run that already fires the same sequence is not checked." }
         },
         required: ["name"],
         additionalProperties: false

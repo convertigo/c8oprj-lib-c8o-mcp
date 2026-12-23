@@ -104,7 +104,7 @@ function engine(options = {}) {
       }
     }
   };
-  const projects = { App: { getSequenceByName: n => (n === 'Remind' ? {} : null) } };
+  const projects = options.projects || { App: { getSequenceByName: n => (n === 'Remind' ? {} : null) } };
   const Packages = {
     com: { twinsoft: { convertigo: {
       engine: { Engine: { theApp: { schedulerManager: manager, databaseObjectsManager: { getOriginalProjectByName: n => projects[n] || null } } } },
@@ -113,9 +113,10 @@ function engine(options = {}) {
     org: { quartz: { CronExpression } }
   };
   const sandbox = { Packages, java };
+  sandbox.include = file => vm.runInContext(read(file), sandbox, { filename: file });
   vm.createContext(sandbox);
   vm.runInContext(read('js/tools_scheduler.js'), sandbox, { filename: 'js/tools_scheduler.js' });
-  return { scheduler: sandbox.C8O.scheduler, calls, xml };
+  return { scheduler: sandbox.C8O.scheduler, calls, xml, sandbox };
 }
 
 const RUN = { name: 'daily-reminder', project: 'App', sequence: 'Remind', cron: '0 0 8 * * ?' };
@@ -195,5 +196,87 @@ test('a dry run is a read for the change confirmation, and the tool declares dry
   const input = overrides.C8O.schemaOverrides.applyInput('tools_scheduler_apply', { type: 'object', properties: {} }, null);
   assert.equal(input.properties.dryRun.type, 'boolean');
   assert.match(read('_c8oProject/sequences/tools_scheduler_apply.yaml'), /↓dryRun \[variables\.RequestableVariable-\d+\]: \n/);
-  assert.match(read('_c8oProject/sequences/tools_scheduler_apply.yaml'), /dryRun: dryRun\}\);/);
+  assert.match(read('_c8oProject/sequences/tools_scheduler_apply.yaml'), /dryRun: dryRun, allowDataReset: allowDataReset\}\);/);
+});
+
+// A scheduled sequence that called DELETE FROM contacts emptied the table within seconds, with no guard (trial 5 of
+// 23/12). scheduler-apply refuses a run whose sequence calls a transaction that empties or drops a table, judged on the
+// SQL whatever rows the tables hold now, unless allowDataReset; a purge with a WHERE is scheduled; a change of schedule of
+// a run that already fires the same sequence is not checked; enabling a disabled run is.
+function shop() {
+  const list = items => new JavaList(items);
+  const step = (className, extra) => Object.assign({ getClass: () => ({ getName: () => 'com.twinsoft.convertigo.beans.steps.' + className }),
+    isEnabled: () => true }, extra);
+  const callTx = source => step('TransactionStep', { getSourceTransaction: () => source });
+  const sql = { wipe: 'DELETE FROM clients', purge_old: 'DELETE FROM clients WHERE created < CURRENT_DATE - 30', list: 'SELECT * FROM clients',
+    drop_all: 'DROP SCHEMA PUBLIC CASCADE' };
+  const sequences = {
+    Remind: [callTx('Shop.db.list')],
+    Wipe: [callTx('Shop.db.list'), step('SequenceStep', { getSourceSequence: () => 'Shop.Inner' })],
+    Inner: [callTx('Shop.db.wipe')],
+    Purge: [callTx('Shop.db.purge_old')],
+    Maybe: [step('IfStep', { getSteps: () => list([callTx('Shop.db.wipe')]) })],
+    Drop: [callTx('Shop.db.drop_all')]
+  };
+  const connector = { getTransactionByName: n => (sql[n] ? { getSqlQuery: () => sql[n] } : null) };
+  return { Shop: {
+    getSequenceByName: n => (sequences[n] ? { getSteps: () => list(sequences[n]) } : null),
+    getConnectorByName: n => (n === 'db' ? connector : null)
+  } };
+}
+const SHOP = { name: 'nightly', project: 'Shop', cron: '0 0 2 * * ?' };
+
+test('a run whose sequence empties a table is refused, nothing saved, judged on the SQL; with allowDataReset it is saved', () => {
+  const e = engine({ projects: shop() });
+  e.sandbox.include('js/util.js');
+  e.sandbox.C8O.requestable._countRows = () => { throw new Error('the rows are not counted'); };
+  const refused = plain(e.scheduler.apply(Object.assign({ sequence: 'Wipe' }, SHOP)));
+  assert.equal(refused.status, 'refused');
+  assert.equal(refused.saved, false);
+  assert.match(refused.message, /^Not scheduled: the run nightly fires Shop\.Wipe, which calls Shop\.db\.wipe on clients: a DELETE without WHERE, a TRUNCATE or a DROP that empties or drops these tables at every run, whatever rows they hold then\./);
+  assert.match(refused.message, /allowDataReset:true only when the user's own words ask for this recurring reset; a purge that keeps rows \(DELETE \.\.\. WHERE \.\.\.\) is scheduled without it\./);
+  assert.deepEqual(e.calls, [], 'nothing removed, added or saved');
+  const dry = plain(e.scheduler.apply(Object.assign({ sequence: 'Wipe', dryRun: true }, SHOP)));
+  assert.equal(dry.status, 'error');
+  assert.ok(dry.problems.some(p => /^Not scheduled: the run nightly fires Shop\.Wipe/.test(p)));
+  assert.match(plain(e.scheduler.apply(Object.assign({ sequence: 'Drop' }, SHOP))).message, /Shop\.db\.drop_all on every table of the schema/);
+  // a branch that may not run: refused all the same, and said so
+  assert.match(plain(e.scheduler.apply(Object.assign({ sequence: 'Maybe' }, SHOP))).message,
+    /calls Shop\.db\.wipe \(in a step that runs under a condition\) on clients: a DELETE without WHERE, a TRUNCATE or a DROP that may empty or drop/);
+  assert.equal(plain(e.scheduler.apply(Object.assign({ sequence: 'Purge' }, SHOP))).status, 'created', 'a purge with a WHERE');
+  assert.equal(plain(e.scheduler.apply(Object.assign({}, SHOP, { sequence: 'Wipe', allowDataReset: 'true', name: 'asked' }))).status, 'created');
+});
+
+test('a change of schedule keeps a run as it is; another sequence or enabling a disabled run is checked again', () => {
+  const e = engine({ projects: shop() });
+  e.sandbox.include('js/util.js');
+  assert.equal(plain(e.scheduler.apply(Object.assign({ sequence: 'Wipe', allowDataReset: true }, SHOP))).status, 'created');
+  // the same run, another hour: no allowDataReset needed
+  const later = plain(e.scheduler.apply(Object.assign({ sequence: 'Wipe' }, SHOP, { cron: '0 0 3 * * ?' })));
+  assert.equal(later.status, 'updated');
+  // a run that fires something else, then the reset: refused, the run in place kept
+  assert.equal(plain(e.scheduler.apply(Object.assign({ sequence: 'Remind' }, SHOP, { name: 'other' }))).status, 'created');
+  const swapped = plain(e.scheduler.apply(Object.assign({ sequence: 'Wipe' }, SHOP, { name: 'other' })));
+  assert.equal(swapped.status, 'refused');
+  assert.equal(e.xml.getJob('other').getSequenceName(), 'Remind');
+  // defined disabled: it never fires, so it is saved; enabled later: checked
+  assert.equal(plain(e.scheduler.apply(Object.assign({ sequence: 'Wipe', enabled: false }, SHOP, { name: 'off' }))).status, 'created');
+  assert.equal(plain(e.scheduler.apply(Object.assign({ sequence: 'Wipe', enabled: true }, SHOP, { name: 'off' }))).status, 'refused');
+  assert.equal(e.xml.getJob('off').isEnable(), false);
+  assert.equal(plain(e.scheduler.apply(Object.assign({ sequence: 'Wipe', enabled: true, allowDataReset: true }, SHOP, { name: 'off' }))).status, 'updated');
+  // deleting needs nothing
+  assert.equal(plain(e.scheduler.apply({ action: 'delete', name: 'off' })).status, 'deleted');
+});
+
+test('scheduler-apply declares allowDataReset and passes it', () => {
+  const yaml = read('_c8oProject/sequences/tools_scheduler_apply.yaml');
+  assert.match(yaml, /↓allowDataReset \[variables\.RequestableVariable-\d+\]: \n  comment: 'Set true only when the user''s own words ask for this recurring reset/);
+  assert.match(yaml, /dryRun: dryRun, allowDataReset: allowDataReset\}\);/);
+  const overrides = { C8O: {} };
+  overrides.include = file => vm.runInContext(read(file), overrides);
+  vm.createContext(overrides);
+  vm.runInContext(read('js/schema_overrides.js'), overrides);
+  const input = overrides.C8O.schemaOverrides.applyInput('tools_scheduler_apply', { type: 'object', properties: {} }, null);
+  assert.equal(input.properties.allowDataReset.type, 'boolean');
+  assert.match(input.properties.allowDataReset.description, /^Set true only when the user's own words ask/);
 });

@@ -269,6 +269,55 @@ C8O.scheduler = C8O.scheduler || {};
     return out;
   }
 
+  // A scheduled sequence that calls a transaction emptying or dropping tables (DELETE without WHERE, TRUNCATE, DROP)
+  // deleted every row at each run, with no guard (trial 5 of 23/12): requestable-execute refuses it, the scheduler ran
+  // it. Judged on the SQL (js/util.js resetsBySql), not on the rows the tables hold now: a table empty when the run is
+  // scheduled may be full when it runs. Checked when the save makes the run fire a target it did not fire before: a new
+  // run, another project or sequence, a disabled run enabled. A change of schedule or description of a run that already
+  // fires the same sequence is not checked, and runs saved before are kept as they are. allowDataReset:true schedules it,
+  // only when the user's own words ask for that recurring reset. A purge with a WHERE is no reset.
+  function requestableApi() {
+    try {
+      if ((typeof C8O.requestable === "undefined" || typeof C8O.requestable.resetsBySql !== "function") && typeof include === "function") {
+        include("js/util.js");
+      }
+    } catch (_noUtil) {}
+    return typeof C8O.requestable !== "undefined" && typeof C8O.requestable.resetsBySql === "function" ? C8O.requestable : null;
+  }
+
+  function firesAlready(xml, name, project, sequence) {
+    var existing = xml.getJob(name);
+    var scheduled = xml.getScheduledJob(name + "@" + name);
+    var schedule = xml.getSchedule(name);
+    return !!(existing && existing instanceof Beans.SequenceConvertigoJob && str(existing.getProjectName()) === project &&
+      str(existing.getSequenceName()) === sequence && existing.isEnable() === true && scheduled && scheduled.isEnable() === true &&
+      (!schedule || schedule.isEnable() === true));
+  }
+
+  // The refusal of a run that would empty tables, or "" when it is allowed.
+  function resetRefusal(xml, name, project, sequence, enabled, allowDataReset) {
+    if (!enabled || allowDataReset || firesAlready(xml, name, project, sequence)) {
+      return "";
+    }
+    var api = requestableApi();
+    var resets = api ? api.resetsBySql({ project: project, name: sequence, isSequence: true }) : [];
+    if (!resets.length) {
+      return "";
+    }
+    var parts = [];
+    var conditional = true;
+    for (var i = 0; i < resets.length; i++) {
+      var tables = resets[i].tables.map(function (table) { return table === "*" ? "every table of the schema" : table; });
+      parts.push(resets[i].requestable + (resets[i].conditional ? " (in a step that runs under a condition)" : "") + " on " + tables.join(", "));
+      conditional = conditional && resets[i].conditional;
+    }
+    return "Not scheduled: the run " + name + " fires " + project + "." + sequence + ", which calls " + parts.join("; ") + ": " +
+      "a DELETE without WHERE, a TRUNCATE or a DROP that " + (conditional ? "may empty or drop" : "empties or drops") + " these " +
+      "tables at every run, whatever rows they hold then. On an app in use that deletes the user's data. Schedule it with " +
+      "allowDataReset:true only when the user's own words ask for this recurring reset; a purge that keeps rows (DELETE ... " +
+      "WHERE ...) is scheduled without it.";
+  }
+
   // One scheduled sequence run is three console objects sharing one name: a SequenceConvertigoJob,
   // a ScheduleCron and the ScheduledJob <name>@<name> linking them.
   C8O.scheduler.apply = function (args) {
@@ -295,6 +344,7 @@ C8O.scheduler = C8O.scheduler || {};
     var description = "";
     var enabled = true;
     var cron = "";
+    var refusal = "";
     if (action === "upsert") {
       var project = str(args.project);
       var sequence = str(args.sequence);
@@ -336,11 +386,15 @@ C8O.scheduler = C8O.scheduler || {};
       schedule.setDescription(description);
       schedule.setEnable(enabled);
       schedule.setCron(cron);
+      refusal = resetRefusal(xml, name, project, sequence, enabled, bool(args.allowDataReset, false));
     }
     if (dryRun) {
       // The checks of the save (bean problems, a schedule of that name another scheduled job keeps), nothing saved.
       var replaced = wouldRemove(xml, name);
       var dryProblems = problemsOf(job).concat(problemsOf(schedule));
+      if (refusal) {
+        dryProblems.push(refusal);
+      }
       if (xml.getSchedule(name) && replaced.indexOf("schedule") < 0) {
         dryProblems.push("a schedule named " + name + " is used by another scheduled job: choose another name");
       }
@@ -361,6 +415,11 @@ C8O.scheduler = C8O.scheduler || {};
         preview.message = "The engine scheduler is off: these runs happen only once it is on.";
       }
       return withZone(preview);
+    }
+    if (refusal) {
+      // nothing saved, the run in place (if any) kept as it is
+      return withZone({ status: "refused", saved: false, name: name, message: refusal,
+        schedulerOn: schedulerManager.isSchedulerOn() === true });
     }
     try {
       if (action === "delete") {

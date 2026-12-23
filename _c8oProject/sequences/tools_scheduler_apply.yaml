@@ -5,7 +5,7 @@ comment: |
 ↓Include [steps.SimpleStep-1792171000051]: 
   expression: include("js/tools_scheduler.js");
 ↓Run [steps.SimpleStep-1792171000052]: 
-  expression: 'var schedulerResult = C8O.scheduler.apply({action: action, name: name, project: project, sequence: sequence, cron: cron, enabled: enabled, parameters: parameters, context: contextName, writeOutput: writeOutput, description: description, dryRun: dryRun});'
+  expression: 'var schedulerResult = C8O.scheduler.apply({action: action, name: name, project: project, sequence: sequence, cron: cron, enabled: enabled, parameters: parameters, context: contextName, writeOutput: writeOutput, description: description, dryRun: dryRun, allowDataReset: allowDataReset});'
 ↓result [steps.JsonToXmlStep-1792171000053]: 
   jsonObject: 
     - xmlizable: 
@@ -62,4 +62,8 @@ comment: |
 ↓dryRun [variables.RequestableVariable-1792171000064]: 
   comment: 'true checks the definition and answers its next runs and the time zone, without saving anything; default false.'
   description: 'true checks the definition and answers its next runs and the time zone, without saving anything; default false.'
+  value: ''
+↓allowDataReset [variables.RequestableVariable-1798060000001]: 
+  comment: 'Set true only when the user''s own words ask for this recurring reset: a scheduled sequence that calls a transaction emptying or dropping a table (DELETE without WHERE, TRUNCATE, DROP, the seed of an init_schema), directly or through the sequences it calls, is refused without it, judged on the SQL whatever rows the tables hold now. A purge that keeps rows (DELETE ... WHERE ...) needs nothing. A change of schedule of a run that already fires the same sequence is not checked.'
+  description: 'Set true only when the user''s own words ask for this recurring reset: a scheduled sequence that calls a transaction emptying or dropping a table (DELETE without WHERE, TRUNCATE, DROP, the seed of an init_schema), directly or through the sequences it calls, is refused without it, judged on the SQL whatever rows the tables hold now. A purge that keeps rows (DELETE ... WHERE ...) needs nothing. A change of schedule of a run that already fires the same sequence is not checked.'
   value: ''

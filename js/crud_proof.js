@@ -143,7 +143,7 @@ C8O.crudProof = C8O.crudProof || {};
       notRun: true,
       reason: String(mark.kind),
       message: "Not run: " + requestable + (mark.transaction ? " calls " + String(mark.transaction) + ", which" : "") +
-        " empties or drops tables that hold rows" + (tables.length ? " (" + tables.join(", ") +
+        (mark.conditional === true ? " may empty or drop" : " empties or drops") + " tables that hold rows" + (tables.length ? " (" + tables.join(", ") +
         ")" : "") + ", and requestable-execute keeps them. This is neither a failure nor a proof, and it does not change the " +
         "status of crud-proof. Leave it out of proofRequestables on an app with rows: its list and count transactions prove " +
         "the backend. Never empty the tables to run it."

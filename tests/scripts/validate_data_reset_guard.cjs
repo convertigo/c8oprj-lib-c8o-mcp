@@ -108,14 +108,18 @@ function app(rowsByTable) {
     isEnabled: () => true }, extra);
   const callTx = (source, enabled = true) => step('TransactionStep', { getSourceTransaction: () => source, isEnabled: () => enabled });
   const callSeq = source => step('SequenceStep', { getSourceSequence: () => source });
-  const block = children => step('IfStep', { getSteps: () => list(children) });
+  const block = children => step('BlockStep', { getSteps: () => list(children) });
+  const branch = children => step('IfThenElseStep', { getSteps: () => list([step('ThenStep', { getSteps: () => list(children) })]) });
   const sequences = {
     login: [step('SimpleStep')],
     reset_all: [block([callTx('Atelier.db.list_clients'), callTx('Atelier.db.init_schema')])],
     wrapper: [callSeq('Atelier.reset_all')],
     loop: [callSeq('Atelier.loop')],
     off: [callTx('Atelier.db.init_schema', false)],
-    lists: [callTx('Atelier.db.list_clients'), callTx('Atelier.db.delete_client')]
+    lists: [callTx('Atelier.db.list_clients'), callTx('Atelier.db.delete_client')],
+    maybe: [branch([callTx('Atelier.db.init_schema')])],
+    twice: [branch([callTx('Atelier.db.init_schema')]), callSeq('Atelier.reset_all')],
+    loops: [step('IteratorStep', { getSteps: () => list([callSeq('Atelier.reset_all')]) })]
   };
   const connector = { getTransactionByName: name => (sql[name] ? { getSqlQuery: () => sql[name] } : null) };
   const project = { getConnectorByName: name => (name === 'db' ? connector : null),
@@ -175,4 +179,22 @@ test('the target of the call: a reset transaction, or a sequence that calls one,
   const plan = call('Atelier.db.list_clients');
   R.guardDataResets(plan);
   assert.equal(plan.resetsChecked, true);
+});
+
+// A step that runs only under a condition (a branch, a loop) is refused all the same, but the message says "may empty"
+// (review of 2a88a5a, 23/12); the same transaction also called unconditionally is said to empty.
+test('a reset in a branch or a loop is refused as one that may empty the tables', () => {
+  const { R, marks } = app({ clients: 4 });
+  for (const requestable of ['Atelier.maybe', 'Atelier.loops']) {
+    assert.throws(() => R.guardDataResets(call(requestable)), new RegExp('^Error: ' + requestable.replace('.', '\\.') +
+      ' calls Atelier\\.db\\.init_schema in a step that runs under a condition \\(a branch or a loop\\), which may empty or drop tables that hold rows: clients \\(4 rows\\)'));
+    assert.equal(JSON.parse(marks.get(R.NOT_RUN_KEY)).conditional, true);
+  }
+  assert.throws(() => R.guardDataResets(call('Atelier.twice')), /^Error: Atelier\.twice calls Atelier\.db\.init_schema, which empties or drops/);
+  assert.throws(() => R.guardDataResets(call('Atelier.list', { before: ['Atelier.maybe'] })), /^Error: before\[0\] Atelier\.maybe calls [^,]*, which may empty/);
+  // what the scheduler reads: the SQL only, whatever the rows
+  const empty = app({});
+  assert.deepEqual(JSON.parse(JSON.stringify(empty.R.resetsBySql({ project: 'Atelier', name: 'maybe', isSequence: true }))),
+    [{ requestable: 'Atelier.db.init_schema', tables: ['clients'], conditional: true }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(empty.R.resetsBySql({ project: 'Atelier', name: 'lists', isSequence: true }))), []);
 });

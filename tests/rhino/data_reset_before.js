@@ -23,9 +23,10 @@ function step(className, extra) {
 }
 var SQL = { init_schema: "CREATE TABLE IF NOT EXISTS clients (id INT);\n\nDELETE FROM clients", list_clients: "SELECT * FROM clients" };
 var SEQUENCES = {
-  reset_all: [step("IfStep", { getSteps: function () { return list([step("TransactionStep", { getSourceTransaction: function () { return "Atelier.db.init_schema"; } })]); } })],
+  reset_all: [step("BlockStep", { getSteps: function () { return list([step("TransactionStep", { getSourceTransaction: function () { return "Atelier.db.init_schema"; } })]); } })],
   wrapper: [step("SequenceStep", { getSourceSequence: function () { return "Atelier.reset_all"; } })],
-  login: [step("SimpleStep", {})]
+  login: [step("SimpleStep", {})],
+  maybe: [step("WhileStep", { getSteps: function () { return list([step("TransactionStep", { getSourceTransaction: function () { return "Atelier.db.init_schema"; } })]); } })]
 };
 var connector = { getTransactionByName: function (name) { return SQL[name] ? { getSqlQuery: function () { return SQL[name]; } } : null; } };
 var project = {
@@ -75,6 +76,13 @@ test("the target itself runs only with allowDataReset, and what empties nothing 
   assert.equal(refusal(call("Atelier.wrapper", { allowDataReset: true, before: ["Atelier.login"] })), null);
   assert.equal(refusal(call("Atelier.db.list_clients", { before: ["Atelier.login", "Atelier.db.list_clients"] })), null);
   assert.equal(marks[R.NOT_RUN_KEY], undefined, "a call that runs leaves no mark");
+});
+
+test("a reset in a loop or a branch is refused as one that may empty the tables", function () {
+  assert.match(refusal(call("Atelier.maybe")), /^Atelier\.maybe calls Atelier\.db\.init_schema in a step that runs under a condition \(a branch or a loop\), which may empty or drop tables that hold rows: clients \(3 rows\)/);
+  assert.equal(JSON.parse(marks[R.NOT_RUN_KEY]).conditional, true);
+  assert.equal(JSON.stringify(R.resetsBySql({ project: "Atelier", name: "maybe", isSequence: true })),
+    JSON.stringify([{ requestable: "Atelier.db.init_schema", tables: ["clients"], conditional: true }]));
 });
 
 done();

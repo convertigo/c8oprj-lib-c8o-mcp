@@ -149,6 +149,11 @@ test('the refusal is known by the mark of the guard, never by its text', () => {
   assert.equal(viaOut.status, 'not_run');
   assert.match(viaOut.message, /^Not run: MiniCRM\.reset_demo calls MiniCRM\.appdb\.init_schema, which empties or drops tables that hold rows \(contacts \(2 rows\)\)/);
   assert.equal(sequence.status, 'error', 'X.y is not the requestable of the mark');
+  // in a branch or a loop: it may empty them
+  const maybe = clone(via);
+  maybe.error.context.variable.attr.value = JSON.stringify(Object.assign(JSON.parse(via.error.context.variable.attr.value), { conditional: true }));
+  assert.match(P.summarizeRequestableProof(ctx, maybe, 'MiniCRM.reset_demo', { warnings: [] }).message,
+    /^Not run: MiniCRM\.reset_demo calls MiniCRM\.appdb\.init_schema, which may empty or drop tables that hold rows/);
   // the engine lists every variable of the context: the mark is found among them
   const many = clone(REAL.initSchemaRefused.payload);
   many.error.context.variable = [{ text: '', attr: { name: 'userAgent', value: 'x' } }, many.error.context.variable];

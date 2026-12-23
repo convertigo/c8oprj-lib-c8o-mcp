@@ -851,7 +851,8 @@ C8O.requestable._clearNotRun = function () {
   } catch (_noContext) {}
 };
 // how (optional), when the transaction is not the target of the call itself: {before: index of the before item, via:
-// the sequence that calls it, call: the requestable the call asked for}.
+// the sequence that calls it, call: the requestable the call asked for, conditional: the step that calls it runs only
+// under a condition (a branch, a loop), so the call may empty the tables, not surely}.
 C8O.requestable.guardDataReset = function (executionPlan, how) {
   if (executionPlan.allowDataReset === true) {
     return;
@@ -889,13 +890,17 @@ C8O.requestable.guardDataReset = function (executionPlan, how) {
     if (inBefore) {
       mark.before = how.before;
     }
+    if (how.conditional === true) {
+      mark.conditional = true;
+    }
     try {
       context.set(C8O.requestable.NOT_RUN_KEY, JSON.stringify(mark));
     } catch (_noMark) {}
     var what = (inBefore ? 'before[' + how.before + '] ' : '') + (how.via ? how.via + ' calls ' + executionPlan.requestable +
-      ', which' : executionPlan.requestable);
+      (how.conditional === true ? ' in a step that runs under a condition (a branch or a loop)' : '') + ', which' :
+      executionPlan.requestable);
     var notRun = how.call ? ' Nothing was run, ' + how.call + ' included.' : '';
-    throw new Error(what + ' empties or drops tables that hold rows: ' + full.join(', ') +
+    throw new Error(what + (how.conditional === true ? ' may empty or drop' : ' empties or drops') + ' tables that hold rows: ' + full.join(', ') +
       '. On an app in use that deletes the user\'s data (an init_schema with a seed inserts the demo rows again). To change ' +
       'the schema, run upsert-crud, which keeps the rows and adds the columns, or a one-shot ALTER TABLE.' + notRun +
       (inBefore ? ' A reset never runs in before, and allowDataReset of the call does not cover before: when the user asked ' +
@@ -905,7 +910,9 @@ C8O.requestable.guardDataReset = function (executionPlan, how) {
 };
 
 // The SQL transactions a target runs: the transaction itself, or the transactions a sequence calls, through its steps and
-// the sequences it calls (enabled steps only). [{project, connector, name}]; none when the target cannot be read.
+// the sequences it calls (enabled steps only). [{project, connector, name, conditional}]; none when the target cannot be
+// read. conditional: every step that calls it sits in a container that runs only under a condition or may not run at
+// all (If..., Then, Else, IsIn..., While, Loop, Iterator...); such a call is still counted: it may run.
 C8O.requestable._calledTransactions = function (target) {
   var out = [];
   var Engine = Packages.com.twinsoft.convertigo.engine.Engine;
@@ -916,13 +923,15 @@ C8O.requestable._calledTransactions = function (target) {
       return null;
     }
   };
+  var CONDITIONAL = /^(If|IsIn|Then|Else|While|Loop|Iterator|SimpleIterator)/;
+  // seen: false once visited in a step that always runs, true when visited only under a condition
   var seen = {};
-  var visitSequence = function (projectName, sequenceName, depth) {
+  var visitSequence = function (projectName, sequenceName, depth, conditional) {
     var key = projectName + '.' + sequenceName;
-    if (seen[key] || depth > 8 || String(projectName) === 'lib_ConvertigoMCP') {
+    if (seen[key] === false || (seen[key] === true && conditional) || depth > 8 || String(projectName) === 'lib_ConvertigoMCP') {
       return;
     }
-    seen[key] = true;
+    seen[key] = conditional;
     var project = projectOf(projectName);
     var sequence = null;
     try {
@@ -931,9 +940,9 @@ C8O.requestable._calledTransactions = function (target) {
     if (sequence == null) {
       return;
     }
-    visitSteps(sequence.getSteps(), depth);
+    visitSteps(sequence.getSteps(), depth, conditional);
   };
-  var visitSteps = function (steps, depth) {
+  var visitSteps = function (steps, depth, conditional) {
     if (steps == null) {
       return;
     }
@@ -949,17 +958,17 @@ C8O.requestable._calledTransactions = function (target) {
       if (className === 'com.twinsoft.convertigo.beans.steps.TransactionStep') {
         parts = String(step.getSourceTransaction() || '').split('.');
         if (parts.length >= 3) {
-          out.push({ project: parts[0], connector: parts[1], name: parts.slice(2).join('.') });
+          out.push({ project: parts[0], connector: parts[1], name: parts.slice(2).join('.'), conditional: conditional === true });
         }
       } else if (className === 'com.twinsoft.convertigo.beans.steps.SequenceStep') {
         parts = String(step.getSourceSequence() || '').split('.');
         if (parts.length >= 2) {
-          visitSequence(parts[0], parts.slice(1).join('.'), depth + 1);
+          visitSequence(parts[0], parts.slice(1).join('.'), depth + 1, conditional === true);
         }
       }
       try {
         if (typeof step.getSteps === 'function') {
-          visitSteps(step.getSteps(), depth);
+          visitSteps(step.getSteps(), depth, conditional === true || CONDITIONAL.test(className.substring(className.lastIndexOf('.') + 1)));
         }
       } catch (_noChildren) {}
     }
@@ -973,14 +982,49 @@ C8O.requestable._calledTransactions = function (target) {
       } catch (_noConnector) {}
       // <project>.sequences.<name>: a sequence written like a transaction, run as the sequence (_configureExecutor)
       if (project != null && !hasConnector) {
-        visitSequence(target.project, target.name, 0);
+        visitSequence(target.project, target.name, 0, false);
       } else {
-        out.push({ project: target.project, connector: target.connector, name: target.name });
+        out.push({ project: target.project, connector: target.connector, name: target.name, conditional: false });
       }
     } else {
-      visitSequence(target.project, target.name, 0);
+      visitSequence(target.project, target.name, 0, false);
     }
   } catch (_unreadable) {}
+  // one entry per transaction: conditional only when every call of it is
+  var byName = {};
+  var unique = [];
+  for (var u = 0; u < out.length; u++) {
+    var named = out[u].project + '.' + out[u].connector + '.' + out[u].name;
+    if (byName[named]) {
+      byName[named].conditional = byName[named].conditional && out[u].conditional;
+    } else {
+      byName[named] = out[u];
+      unique.push(out[u]);
+    }
+  }
+  return unique;
+};
+
+// What a target would empty or drop, read on the SQL only, whatever rows the tables hold now (scheduler-apply: a table
+// empty when a run is scheduled may be full when it runs). [{requestable, tables, conditional}], tables as resetTables
+// gives them ('*': every table of the schema).
+C8O.requestable.resetsBySql = function (target) {
+  var out = [];
+  var transactions = C8O.requestable._calledTransactions(target);
+  for (var t = 0; t < transactions.length; t++) {
+    var tx = transactions[t];
+    var sql = null;
+    try {
+      var project = Packages.com.twinsoft.convertigo.engine.Engine.theApp.databaseObjectsManager.getOriginalProjectByName(tx.project, false);
+      var connector = project != null ? project.getConnectorByName(tx.connector) : null;
+      var transaction = connector != null ? connector.getTransactionByName(tx.name) : null;
+      sql = transaction && typeof transaction.getSqlQuery === 'function' ? transaction.getSqlQuery() : null;
+    } catch (_noTransaction) {}
+    var tables = sql == null ? [] : C8O.requestable.resetTables(sql);
+    if (tables.length) {
+      out.push({ requestable: tx.project + '.' + tx.connector + '.' + tx.name, tables: tables, conditional: tx.conditional === true });
+    }
+  }
   return out;
 };
 
@@ -1014,7 +1058,7 @@ C8O.requestable.guardDataResets = function (executionPlan) {
       var named = tx.project + '.' + tx.connector + '.' + tx.name;
       var direct = !target.isSequence && named === target.project + '.' + target.connector + '.' + target.name;
       C8O.requestable.guardDataReset({ requestable: direct ? asked : named, project: tx.project, connector: tx.connector,
-        name: tx.name }, { before: checks[c].before, via: direct ? null : asked, call: call });
+        name: tx.name }, { before: checks[c].before, via: direct ? null : asked, call: call, conditional: tx.conditional === true });
     }
   }
 };
