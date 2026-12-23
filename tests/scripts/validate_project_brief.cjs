@@ -135,6 +135,18 @@ test('notes: the three field rules of the trial of 23/12 pass, a password among 
     '- Mot de passe : \u00c9t\u00e9Chaud']) {
     assert.throws(() => brief.checkNotesText(secret), /never write a secret/, secret);
   }
+  // masked by beta.97 and let through by the first rules of this round (second trial of 23/12), and never masked before
+  for (const secret of ['- Le mot de passe est azerty', '- password: kiwi for everyone', '- The admin password is sunshine',
+    '- {"password":"azerty"}', "- Mot de passe de l'admin : azerty", '| Login | Mot de passe |\n|---|---|\n| admin | azerty |',
+    '- password for prod = soleil']) {
+    assert.throws(() => brief.checkNotesText(secret), /never write a secret/, secret);
+  }
+  assert.equal(brief.maskSecrets('| Login | Mot de passe |\n|---|---|\n| admin | azerty |\n| demo | voir le coffre |').text,
+    '| Login | Mot de passe |\n|---|---|\n| admin | •••••• |\n| demo | voir le coffre |');
+  for (const prose of ['- Mot de passe : bcrypt, co\u00fbt 12', '- Token : JWT sign\u00e9, 15 minutes', '- le secret de la recette est simple',
+    '| Login | Mot de passe |\n|---|---|\n| admin | voir le coffre |\n| demo | `${demo.pwd}` |', '| Login | Note |\n|---|---|\n| admin | azerty |']) {
+    assert.equal(brief.checkNotesText(prose), prose, prose);
+  }
   // the limit, written in project_brief.js: a lowercase word that reads as prose after the label passes
   for (const limit of ['- password: blessed for admin', '- Mot de passe : \u00e9t\u00e9 pour la recette']) {
     assert.equal(brief.maskSecrets(limit).masked, 0, limit);
