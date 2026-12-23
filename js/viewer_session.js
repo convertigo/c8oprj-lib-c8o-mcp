@@ -232,13 +232,30 @@ C8O.viewerSession = C8O.viewerSession || {};
     }
   };
 
+  // js/browser_reach.js: the viewer address of the conversation and the count of refusals. null when it cannot load.
+  api.reach = function () {
+    if ((typeof C8O.browserReach === "undefined" || typeof C8O.browserReach.lastViewer !== "function") && typeof include === "function") {
+      try {
+        include("js/browser_reach.js");
+      } catch (_noReach) {}
+    }
+    return typeof C8O.browserReach !== "undefined" && typeof C8O.browserReach.lastViewer === "function" ? C8O.browserReach : null;
+  };
+
   // params: {project, user, page, url, browserDebugPort, cdpEndpoint}
   api.signIn = function (contextObject, params, host) {
     var p = params || {};
     if (!api.isLocalStudio()) {
       throw new Error("viewer-sign-in works in a Studio only: on a server, sign in through the application with an account the user gives.");
     }
-    var project = trim(p.project);
+    var reach = api.reach();
+    var viewer = reach ? reach.lastViewer(contextObject, trim(p.project)) : null;
+    var refuse = function (message) {
+      var error = new Error(reach ? reach.refused(contextObject, message) : message);
+      error.browserRefusalCounted = true;
+      return error;
+    };
+    var project = trim(p.project) || (viewer ? viewer.project : "");
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(project)) {
       throw new Error("project is required: the project whose application is open in the Studio browser.");
     }
@@ -248,18 +265,20 @@ C8O.viewerSession = C8O.viewerSession || {};
     }
     var user = api.checkUser(p.user);
     var page = api.checkPage(p.page);
-    var url = trim(p.url);
-    if (url.length && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|[a-z0-9-]+\.localhost)(:\d+)?\//i.test(url)) {
-      throw new Error("url must be the viewerHomeUrl of mobile-builder-open (a local address of this Studio).");
+    // Without url, the address mobile-builder-open gave for the project in this conversation (js/browser_reach.js).
+    var url = trim(p.url) || (viewer ? viewer.url : "");
+    var accepted = reach ? reach.viewerUrlAccepted(url, viewer) : /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|[a-z0-9-]+\.localhost)(:\d+)?(\/|$)/i.test(url);
+    if (url.length && !accepted) {
+      throw refuse(reach ? reach.viewerUrlRefusal(url, viewer) : "url must be the viewerHomeUrl of mobile-builder-open (a local address of this Studio).");
     }
     var h = host || api.javaHost();
     var endpoint = h.cdpEndpoint({ browserDebugPort: p.browserDebugPort, cdpEndpoint: p.cdpEndpoint });
     if (!endpoint.length) {
-      throw new Error("No Studio browser for this conversation: call mobile-builder-open first (its browserDebugUrl is the browser to sign in).");
+      throw refuse("No Studio browser for this conversation: call mobile-builder-open first (its browserDebugUrl is the browser to sign in).");
     }
     var reachable = h.probe(endpoint);
     if (!reachable.length) {
-      throw new Error("The Studio browser does not answer at " + endpoint + ": call mobile-builder-open, then viewer-sign-in again.");
+      throw refuse("The Studio browser does not answer at " + endpoint + ": the viewer is closed, or this Studio gives no debugging port to its browser.");
     }
     var ticket = api.issue(contextObject, project, user);
     var answer = h.run(h, {

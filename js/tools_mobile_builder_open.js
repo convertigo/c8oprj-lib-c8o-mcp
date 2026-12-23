@@ -1886,6 +1886,10 @@ var openMobileBuilderResult = C8O.mobileBuilder.open({
 if (openMobileBuilderResult && C8O.uiReveal && C8O.uiReveal.enabled((typeof reveal !== "undefined") ? reveal : false, false) === true) {
   openMobileBuilderResult.reveal = C8O.uiReveal.mobileBuilder(project, openMobileBuilderResult, { reveal: true });
 }
+// The address of the live app, for viewer-sign-in and browser-verify called without url (js/browser_reach.js)
+if (openMobileBuilderResult && C8O.browserReach && typeof C8O.browserReach.rememberViewer === "function") {
+  C8O.browserReach.rememberViewer(context, project, openMobileBuilderResult);
+}
 // The html edit profile (js/edit_profile.js): the generated files of the pages and shared components it edits
 if (openMobileBuilderResult && C8O.editProfile.current() === "html") {
   var openMobileBuilderIonicFiles = C8O.ionicRoundTrip.projectSummary(project);

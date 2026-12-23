@@ -2831,13 +2831,13 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
     return {
       type: "object",
       properties: {
-        project: { type: "string", description: "The project whose application is open in the Studio browser." },
+        project: { type: "string", description: "The project whose application is open in the Studio browser. Empty: the project of the last mobile-builder-open of this conversation." },
         user: { type: "string", description: "The account to sign in as: its login, usually an e-mail. No password." },
         page: { type: "string", description: "Route segment to open once signed in, such as dashboard." },
-        url: { type: "string", description: "The viewerHomeUrl of mobile-builder-open, when the browser does not show the application yet." },
+        url: { type: "string", description: "The viewerHomeUrl of mobile-builder-open, when the browser does not show the application yet. Empty: the address the last mobile-builder-open of this conversation gave." },
         cdpEndpoint: { type: "string", description: "Only when the agent host sends no viewer debug port: the loopback CDP endpoint of the Studio browser (browserDebugUrl of mobile-builder-open)." }
       },
-      required: ["project", "user"],
+      required: ["user"],
       additionalProperties: false
     };
   }
@@ -3945,7 +3945,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
       return {
         type: "object",
         properties: {
-          url: { type: "string", description: "Application URL to open first, usually viewerHomeUrl from mobile-builder-open. Empty: start from the page open in the viewer." },
+          url: { type: "string", description: "Application URL to open first, usually viewerHomeUrl from mobile-builder-open. Empty: start from the page open in the viewer; with design or signInAs, the address the last mobile-builder-open of this conversation gave." },
           paths: {
             description: "Paths to walk and check, in plain language, in order (at most 8). For example: Log in as the demo RPCA (rpca.demo / demo), select two posts, declare them, check that both statuses become \"À jour\".",
             oneOf: [

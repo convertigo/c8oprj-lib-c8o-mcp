@@ -181,7 +181,7 @@ test('the three tools are registered, classified and described with closed input
   vm.createContext(context);
   vm.runInContext(read('js/schema_overrides.js'), context, { filename: 'schema_overrides.js' });
   const overrides = context.C8O.schemaOverrides;
-  for (const [seq, required] of [['tools_project_brief', ['project']], ['tools_project_notes_write', ['project', 'text']], ['tools_viewer_sign_in', ['project', 'user']]]) {
+  for (const [seq, required] of [['tools_project_brief', ['project']], ['tools_project_notes_write', ['project', 'text']], ['tools_viewer_sign_in', ['user']]]) {
     const input = overrides.applyInput(seq, {});
     assert.equal(input.additionalProperties, false, seq);
     same(input.required, required);

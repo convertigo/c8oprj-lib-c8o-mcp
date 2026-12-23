@@ -21,8 +21,8 @@ responseTimeout: 300
         - ↑mode: PLAIN
         - →→: result
 ↓url [variables.RequestableVariable-1792270000004]: 
-  comment: 'Application URL to open first (the viewerHomeUrl of mobile-builder-open); empty keeps the page open in the viewer.'
-  description: 'Application URL to open first (the viewerHomeUrl of mobile-builder-open); empty keeps the page open in the viewer.'
+  comment: 'Application URL to open first (the viewerHomeUrl of mobile-builder-open); empty keeps the page open in the viewer, or, with design or signInAs, takes the address the last mobile-builder-open of this conversation gave.'
+  description: 'Application URL to open first (the viewerHomeUrl of mobile-builder-open); empty keeps the page open in the viewer, or, with design or signInAs, takes the address the last mobile-builder-open of this conversation gave.'
   value: ''
 ↓paths [variables.RequestableVariable-1792270000005]: 
   comment: 'Paths to walk and check, in plain language: a JSON array of strings or {name, steps}, or one path per line. At most 8.'

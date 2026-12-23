@@ -7,7 +7,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const agent = require(process.env.BROWSER_VERIFY_AGENT_PATH || '../../node/browser_verify_agent.cjs');
-const outDir = path.resolve(__dirname, '../../.night-tests/verify-failures');
+// Written outside the repository: a run must not leave files in the checkout.
+const outDir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'c8o-mcp-verify-failures-'));
 
 const APP = 'http://localhost:28080/convertigo/projects/App/DisplayObjects/dev1/';
 const LIST = [

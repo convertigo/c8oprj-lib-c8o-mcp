@@ -705,6 +705,21 @@ C8O.browserVerify = C8O.browserVerify || {};
     });
   };
 
+  // js/browser_reach.js, loaded on demand: the viewer address of the conversation and the count of refusals.
+  api.reach = function () {
+    if ((typeof C8O.browserReach === "undefined" || typeof C8O.browserReach.lastViewer !== "function") && typeof include === "function") {
+      try {
+        include("js/browser_reach.js");
+      } catch (_noReach) {}
+    }
+    return typeof C8O.browserReach !== "undefined" && typeof C8O.browserReach.lastViewer === "function" ? C8O.browserReach : null;
+  };
+
+  // The refusals that say the Studio browser cannot be driven here: its address, no browser, a browser that does not answer.
+  api.isBrowserRefusal = function (message) {
+    return /url must be the viewerHomeUrl|No Studio browser for this conversation|browserControlReady false|The Studio browser does not (answer|show the application)/.test(str(message));
+  };
+
   api.execute = function (contextObject, params) {
     var auth = C8O.mcpAuth.authenticateRequest(contextObject);
     if (!auth.authenticated || auth.kind === "nocode" || auth.scope !== "mcp:full") {
@@ -714,12 +729,37 @@ C8O.browserVerify = C8O.browserVerify || {};
     if (C8O.userKeyServerPolicy) {
       C8O.userKeyServerPolicy.assertAllows("tools_browser_verify", contextObject);
     }
-    var signedIn = api.signInFirst(contextObject, params || {});
-    // the vision model the Agent Bridge published for the conversation, if any (js/conversation_model.js)
-    if (params && C8O.conversationModel) {
-      params.conversationModel = C8O.conversationModel.ofContext(contextObject, params.conversationId);
+    params = params || {};
+    var reach = api.reach();
+    // Without url, the address mobile-builder-open gave in this conversation (js/browser_reach.js), where a url is needed:
+    // the finishing pass and signInAs (a new verification only). A walk without url stays on the page the viewer shows.
+    var needsUrl = api.isDesign(params) || str(params.signInAs).length > 0 && str(params.signInAs) !== "null";
+    if (reach && needsUrl && !str(params.url).length && !str(params.verificationId).length) {
+      var viewer = reach.lastViewer(contextObject, params.project);
+      if (viewer) {
+        params.url = viewer.url;
+        if (!str(params.project).length) {
+          params.project = viewer.project;
+        }
+      }
     }
-    var result = api.run(params, api.javaHost());
+    var signedIn = "";
+    var result = null;
+    try {
+      signedIn = api.signInFirst(contextObject, params);
+      // the vision model the Agent Bridge published for the conversation, if any (js/conversation_model.js)
+      if (C8O.conversationModel) {
+        params.conversationModel = C8O.conversationModel.ofContext(contextObject, params.conversationId);
+      }
+      result = api.run(params, api.javaHost());
+    } catch (error) {
+      // A refusal of the browser or of its address counts toward "browser verification is unavailable here" (once).
+      var message = str(error && error.message ? error.message : error);
+      if (reach && !(error && error.browserRefusalCounted === true) && api.isBrowserRefusal(message)) {
+        throw new Error(reach.refused(contextObject, message));
+      }
+      throw error;
+    }
     if (signedIn && result && typeof result === "object") {
       result.signedInAs = signedIn;
     }

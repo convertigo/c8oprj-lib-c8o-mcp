@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const agent = require(process.env.BROWSER_VERIFY_AGENT_PATH || '../../node/browser_verify_agent.cjs');
-const root = path.resolve(__dirname, '../../.night-tests');
+// Written outside the repository: a run must not leave files in the checkout.
+const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'c8o-mcp-verify-boundaries-'));
 fs.mkdirSync(root, {recursive:true});
 function fixture(status = 200) {
   let url = 'http://localhost:28080/convertigo/gw/ticket/';

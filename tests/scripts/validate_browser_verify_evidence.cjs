@@ -32,7 +32,7 @@ test('row-scoped targets resolve inside the named row and never as a global butt
 
 test('network evidence records HTTP 200 Flow errors and refuses unfinished response bodies',async()=>{
  for(const unfinished of [false,true]) {
- const fs=require('node:fs'),path=require('node:path'),outDir=path.resolve(__dirname,'../../.night-r08-network');fs.mkdirSync(outDir,{recursive:true});
+ const fs=require('node:fs'),path=require('node:path'),outDir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'c8o-mcp-verify-evidence-'));fs.mkdirSync(outDir,{recursive:true});
  const handlers={},url='http://localhost:28080/convertigo/gw/test/';let turn=0;
  const locator={count:async()=>1,filter:()=>locator,first:()=>locator,nth:()=>locator,
   click:async()=>{const request={};handlers.request(request);handlers.response({request:()=>request,url:()=> 'http://localhost:28080/convertigo/projects/App/.json',status:()=>200,json:async()=>unfinished?new Promise(()=>{}):({error:{code:'LOAN_LIMIT_REACHED',message:'Limit reached'}})});},ariaSnapshot:async()=> '1 loan'};
