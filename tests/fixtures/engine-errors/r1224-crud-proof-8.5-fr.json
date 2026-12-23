@@ -1,0 +1,163 @@
+{
+  "_source": "What requestablePayload (js/crud_proof.js, through callInternalSequence of js/tools_crud.js) gets from tools_requestable_execute on a headless Convertigo 8.5 engine (engine-a19fix, French locale), 23/12/2026, project R1224 made for the test: the document of the internal call read by XmlToJson, then its result when it has one. Context ids, timestamps, signatures and stack traces removed.",
+  "answers": {
+    "sequenceOk": {
+      "requestable": "R1224.crud_list_items",
+      "payload": {
+        "result": {
+          "requestable": "R1224.crud_list_items",
+          "status": "ok",
+          "truncated": false,
+          "payload": {
+            "text": "",
+            "attr": {
+              "connector": "",
+              "fromStub": "false",
+              "fromcache": "false",
+              "project": "R1224",
+              "sequence": "crud_list_items",
+              "transaction": "",
+              "version": "8.5.0_beta"
+            }
+          }
+        }
+      }
+    },
+    "sequenceThrows": {
+      "requestable": "R1224.crud_read_items",
+      "payload": {
+        "result": {
+          "requestable": "R1224.crud_read_items",
+          "status": "error",
+          "truncated": false,
+          "error": {
+            "code": "-1",
+            "message": "Step R1224.sq:crud_read_items.st:Script (SimpleStep) failed: boom from the project.",
+            "details": "Unable to evaluate step expression code for 'expression' property or variable.\nStep: \"Script (priority:0)\"\nA Javascript error has occured: Error: boom from the project (expression#1)",
+            "exception": "com.twinsoft.convertigo.engine.EngineException",
+            "attr": {
+              "project": "R1224",
+              "sequence": "crud_read_items",
+              "type": "c8o"
+            },
+            "engineMessage": "An exception occured while executing step",
+            "failure": {
+              "step": "R1224.sq:crud_read_items.st:Script (SimpleStep)",
+              "cause": "boom from the project"
+            }
+          }
+        }
+      }
+    },
+    "unknownSequence": {
+      "requestable": "R1224.nexiste_pas",
+      "payload": {
+        "error": {
+          "code": "-1",
+          "message": "An exception occured while executing step",
+          "details": "Unable to evaluate step expression code for 'expression' property or variable.\nStep: \"ConfigureCalls (priority:1763055844366)\"\nA Javascript error has occured: Error: There is no sequence named nexiste_pas in project R1224. (js/util.js#1533)",
+          "exception": "com.twinsoft.convertigo.engine.EngineException",
+          "attr": {
+            "project": "lib_ConvertigoMCP",
+            "sequence": "tools_requestable_execute",
+            "type": "c8o"
+          }
+        }
+      }
+    },
+    "sequenceStatusError": {
+      "requestable": "R1224.status_error",
+      "payload": {
+        "result": {
+          "requestable": "R1224.status_error",
+          "status": "ok",
+          "truncated": false,
+          "payload": {
+            "status": "error",
+            "message": "no stock left",
+            "attr": {
+              "connector": "",
+              "fromStub": "false",
+              "fromcache": "false",
+              "project": "R1224",
+              "sequence": "status_error",
+              "transaction": "",
+              "version": "8.5.0_beta"
+            }
+          }
+        }
+      }
+    },
+    "transactionOk": {
+      "requestable": "R1224.db.ok",
+      "payload": {
+        "result": {
+          "requestable": "R1224.db.ok",
+          "status": "ok",
+          "truncated": false,
+          "totalItems": 1,
+          "payload": {
+            "sql_output": [
+              {
+                "ONE": 1
+              }
+            ],
+            "attr": {
+              "connector": "db",
+              "fromStub": "false",
+              "fromcache": "false",
+              "project": "R1224",
+              "sequence": "",
+              "transaction": "ok",
+              "version": "8.5.0_beta"
+            }
+          }
+        }
+      }
+    },
+    "transactionFails": {
+      "requestable": "R1224.db.bad",
+      "payload": {
+        "result": {
+          "requestable": "R1224.db.bad",
+          "status": "error",
+          "truncated": false,
+          "error": {
+            "code": "-1",
+            "message": "An unexpected error occured while executing transaction. Could not execute the SQL query. Cause: user lacks privilege or object not found: NOWHERE_TABLE",
+            "details": "Unable to retrieve a prepared statement for the query on connection, user lacks privilege or object not found: NOWHERE_TABLE in statement [SELECT * FROM nowhere_table], user lacks privilege or object not found: NOWHERE_TABLE",
+            "exception": "com.twinsoft.convertigo.engine.EngineException",
+            "attr": {
+              "connector": "db",
+              "project": "R1224",
+              "transaction": "bad",
+              "type": "c8o"
+            },
+            "cause": "user lacks privilege or object not found: NOWHERE_TABLE"
+          }
+        }
+      }
+    },
+    "unknownProject": {
+      "requestable": "Nowhere.thing",
+      "payload": {
+        "result": {
+          "requestable": "Nowhere.thing",
+          "status": "error",
+          "truncated": false,
+          "error": {
+            "code": "-1",
+            "message": "There is no project named \"Nowhere\" found.",
+            "details": "",
+            "exception": "com.twinsoft.convertigo.engine.EngineException",
+            "attr": {
+              "project": "lib_ConvertigoMCP",
+              "sequence": "tools_requestable_execute",
+              "type": "c8o"
+            }
+          }
+        }
+      }
+    }
+  }
+}

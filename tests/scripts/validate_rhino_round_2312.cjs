@@ -5,7 +5,7 @@
 // - compiles every regular expression literal of the files of the library changed since v0.3.0-beta.97, as the engine
 //   evaluates it (each character class tried on a text it scans);
 // - runs the Rhino test scripts of tests/rhino: the notes secret rules and unreadable notes, the refusal of a script that
-//   does not compile, batch-call with a failed run, on real answers of an 8.5 engine.
+//   does not compile, batch-call with a failed run, the run crud-proof reads, on real answers of an 8.5 engine.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

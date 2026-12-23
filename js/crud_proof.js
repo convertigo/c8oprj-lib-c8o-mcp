@@ -38,18 +38,81 @@ C8O.crudProof = C8O.crudProof || {};
     return null;
   }
 
+  // The run requestable-execute reports in what requestablePayload answers. Its envelope ({ result: { requestable, status,
+  // error, payload } }) always carries the status of the run: "ok", or "error" with the error. The engine's own error
+  // document ({ error: { code, message, details } }, no envelope) answers a call that could not start: an unknown
+  // sequence, a refusal. crud-proof read the status at the top, where the envelope has none, and took the missing status
+  // for "ok": a sequence that does not exist, or that throws, was proven (trial 3 of 23/12).
+  function executionRun(payload) {
+    if (payload && typeof payload === "object") {
+      var envelope = payload.result;
+      if (envelope && typeof envelope === "object" && (envelope.requestable !== undefined || envelope.status !== undefined)) {
+        return envelope;
+      }
+      if (payload.status !== undefined) {
+        return payload;
+      }
+      if (payload.error !== undefined && payload.error !== null && payload.error !== "") {
+        return { status: "error", error: payload.error };
+      }
+    }
+    return { status: "error", error: { message: "requestable-execute gave no result" } };
+  }
+
+  function filledError(value) {
+    if (value === null || value === undefined || value === false || value === "") {
+      return false;
+    }
+    return typeof value !== "object" || Object.keys(value).length > 0;
+  }
+
+  // One line on why a run failed: the message of the error (the cause the engine gives when the message says nothing).
+  function runErrorMessage(error) {
+    if (!error || typeof error !== "object") {
+      return error == null ? "" : String(error);
+    }
+    var text = "";
+    try {
+      if (typeof C8O.requestableFailure === "undefined" || typeof C8O.requestableFailure.messageOf !== "function") {
+        include("js/requestable_failure.js");
+      }
+      text = String(C8O.requestableFailure.messageOf(error) || "");
+    } catch (_noExplain) {
+      text = "";
+    }
+    if (!text.length) {
+      text = String(error.message || error.cause || "");
+    }
+    text = text.replace(/\s*\n[\s\S]*$/, "");
+    return text.length > 300 ? text.substring(0, 297) + "..." : text;
+  }
+
+  // The run failed when its status is not a success or it carries an error. The requestable's own answer may say so too,
+  // with a status of its own at its top ({ status: "error", message }); a sequence of the project that answers normally
+  // without a status field is a success.
   function summarizeRequestableProof(ctx, payload, requestable, result) {
     var safe = ctx.toJsonSafe ? ctx.toJsonSafe(payload, {
       warnings: ctx.ensureWarnings(result),
       path: "$.runtimeEvidence." + ctx.normalizedIdentifier(requestable)
     }) : payload;
+    var run = executionRun(safe);
+    var answer = executionDocument(safe);
+    var runStatus = ctx.normalizeStatus(run.status, "error");
+    var runFailed = !ctx.isSuccessLikeStatus(runStatus) || filledError(run.error);
+    var ownStatus = answer && typeof answer === "object" && !Array.isArray(answer) && typeof answer.status === "string" ?
+      ctx.normalizeStatus(answer.status, "") : "";
+    var ownFailed = !runFailed && ownStatus.length > 0 && !ctx.isSuccessLikeStatus(ownStatus);
     var summary = {
       requestable: requestable,
-      status: ctx.normalizeStatus(safe && safe.status, "ok"),
-      ok: ctx.isSuccessLikeStatus(safe && safe.status)
+      status: runFailed ? (runStatus.toLowerCase() === "ok" ? "error" : runStatus) : (ownFailed ? ownStatus : runStatus),
+      ok: !runFailed && !ownFailed
     };
+    if (runFailed) {
+      summary.message = runErrorMessage(run.error) || ("requestable-execute answered " + runStatus + ".");
+    }
+    var source = answer && typeof answer === "object" ? answer : safe;
 
-    var totalValue = collectNestedValue(safe, [
+    var totalValue = collectNestedValue(source, [
       ["total"],
       ["result", "total"],
       ["response", "total"],
@@ -61,7 +124,7 @@ C8O.crudProof = C8O.crudProof || {};
       summary.total = isNaN(totalNumber) ? String(totalValue) : totalNumber;
     }
 
-    var itemsValue = collectNestedValue(safe, [
+    var itemsValue = collectNestedValue(source, [
       ["rows"],
       ["result", "rows"],
       ["response", "rows"],
@@ -74,7 +137,7 @@ C8O.crudProof = C8O.crudProof || {};
     if (Array.isArray(itemsValue)) {
       summary.itemCount = itemsValue.length;
     }
-    var rowValue = collectNestedValue(safe, [
+    var rowValue = collectNestedValue(source, [
       ["row"],
       ["result", "row"],
       ["response", "row"],
@@ -84,7 +147,7 @@ C8O.crudProof = C8O.crudProof || {};
       summary.itemCount = 1;
     }
 
-    var sourceValue = collectNestedValue(safe, [
+    var sourceValue = collectNestedValue(source, [
       ["source"],
       ["result", "source"],
       ["response", "source"],
@@ -94,7 +157,7 @@ C8O.crudProof = C8O.crudProof || {};
       summary.source = String(sourceValue);
     }
 
-    var messageValue = collectNestedValue(safe, [
+    var messageValue = collectNestedValue(source, [
       ["message"],
       ["result", "message"],
       ["response", "message"],
@@ -102,8 +165,8 @@ C8O.crudProof = C8O.crudProof || {};
       ["result", "error"],
       ["response", "error"]
     ]);
-    if (!summary.ok && messageValue != null && messageValue !== "") {
-      summary.message = String(messageValue);
+    if (!summary.ok && !summary.message && messageValue != null && messageValue !== "") {
+      summary.message = typeof messageValue === "object" ? runErrorMessage(messageValue) : String(messageValue);
     }
 
     return summary;
