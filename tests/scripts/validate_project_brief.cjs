@@ -108,6 +108,18 @@ test('notes: secrets masked when read, a text holding one refused when written',
   assert.throws(() => brief.checkNotesText('# Notes\n- demo account demo@x.io, password: Demo2026!'), /never write a secret in the project/);
   assert.throws(() => brief.checkNotesText('   '), /text is required/);
   assert.throws(() => brief.checkNotesText('x'.repeat(20001)), /under 20000/);
+  // French and English prose about where a secret lives is not a secret; a value is (triage b7bbb328)
+  for (const prose of ["- le token est stocké dans la table USERS", "- mot de passe de l'utilisateur : haché avec bcrypt",
+    '- mot de passe : ${db.password}', '- Le token est valable 1 h', '- mdp : voir le coffre', '- secret: {{env.SECRET}}',
+    '- pwd=%DB_PWD%', '- token : généré par le serveur à la connexion', '- le mot de passe est transmis par mail']) {
+    assert.equal(brief.maskSecrets(prose).masked, 0, prose);
+    assert.equal(brief.checkNotesText(prose), prose);
+  }
+  for (const secret of ['- password: azerty', '- mot de passe : Soleil2024!', '- le mot de passe est Ab12cd34', '- token est 4f9a8c7d2e1b6a5f',
+    '- password = "letmein"', '- token: abcdefghijklmnopqrstuvwxyzabcd is the prod one', '- password: soleil for the admin account',
+    '- mot de passe : SoLeil pour la recette', '- le token est abcdefghijklmnopqrst depuis lundi', '- pwd = ADMIN for prod']) {
+    assert.throws(() => brief.checkNotesText(secret), /never write a secret/, secret);
+  }
   assert.equal(brief.checkNotesText('# Notes\r\n- Styles live in AppLayout.\n- Demo account demo@x.io (password given to the user).'),
     '# Notes\n- Styles live in AppLayout.\n- Demo account demo@x.io (password given to the user).');
 });
