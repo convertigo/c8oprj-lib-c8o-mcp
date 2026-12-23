@@ -1068,7 +1068,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
       description: "{ column, operator, value }, or { all: [...] } / { any: [...] } holding conditions and groups.",
       properties: {
         column: { type: "string", description: "Field name of the table." },
-        operator: { type: "string", description: "Baserow filter type: contains, contains_not, equal, not_equal, empty, not_empty, higher_than, lower_than, date_equal, date_before, date_after, single_select_equal, single_select_is_any_of, boolean, link_row_has, multiple_select_has... (baserowShorthand.operators)." },
+        operator: { type: "string", description: "Baserow filter type: contains, contains_not, equal, not_equal, empty, not_empty, higher_than, lower_than, single_select_equal, single_select_is_any_of, boolean, link_row_has, multiple_select_has... (baserowShorthand.operators). A date column: date_is, date_is_not, date_is_before, date_is_on_or_before, date_is_after, date_is_on_or_after, date_is_within, with the value \"Europe/Paris?2026-12-23?exact_date\" (time zone?date?exact_date) or \"Europe/Paris??today\"; never equal or higher_than." },
         value: { description: "A literal: a text, a number, a boolean, or a list for single_select_is_any_of. A select is compared by its label, a link by the id of the linked row (link_row_has) or its text (contains)." },
         all: { type: "array", items: { type: "object" }, description: "Every condition or group holds (AND)." },
         any: { type: "array", items: { type: "object" }, description: "At least one condition or group holds (OR)." }

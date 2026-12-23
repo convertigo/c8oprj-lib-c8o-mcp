@@ -116,7 +116,7 @@ function fakeBaserow(options = {}) {
       case '_api_database_fields_table__table_id___GET':
         assert.equal(params.__nocache, 'true', 'the fields are read past the response cache');
         if (options.foreign || params.table_id !== '30') return { document: { object: { error: 'ERROR_USER_NOT_IN_GROUP', detail: 'The user does not belong to the workspace.' } } };
-        return { document: { array: FIELDS.slice() } };
+        return { document: { array: FIELDS.concat(options.extraFields || []) } };
       case 'TableGetDataNative':
         assert.equal(params.__nativeCall, 'true', 'TableGetDataNative is called natively, its outputs as a map');
         return { native: tableGetDataNative(params) };
@@ -385,6 +385,25 @@ test('the sequence reads its variables as the engine gives them: String objects,
   assert.equal(step({ table: '{"id":30}', size: '1' }).result.table.id, 30, 'a reference written as JSON is still read');
   const missing = step({});
   assert.deepEqual([missing.result.status, missing.result.error.code], ['invalid_request', 'table_required']);
+});
+
+// feedback groups 2674424b and a3af8a04 (12/12): equal on a date column was refused, and the refusal named no date filter
+test('a refused filter on a date column names the date filters of Baserow and the form of their value', () => {
+  const dates = [{ id: 311, name: 'Due', type: 'date' }, { id: 312, name: 'Created', type: 'created_on' }, { id: 313, name: 'Ends', type: 'formula', formula_type: 'date' }];
+  const refusal = { nativeAnswer: { raw: JSON.stringify({ error: 'ERROR_VIEW_FILTER_TYPE_UNSUPPORTED_FIELD', detail: 'The filter type equal is not compatible with the type date.' }) }, extraFields: dates };
+  const onDate = rowsList({ table: 30, filter: { column: 'Due', operator: 'equal', value: '2026-12-12' } }, refusal);
+  assert.equal(onDate.result.error.code, 'baserow_refused_query');
+  assert.match(onDate.result.error.message, /\(baserowShorthand\.operators\)\. "Due" is a date column\. A date column takes the date filters of Baserow: date_is, date_is_not, date_is_before, date_is_on_or_before, date_is_after, date_is_on_or_after, date_is_within, with the value "<time zone>\?<YYYY-MM-DD>\?exact_date" \("Europe\/Paris\?2026-12-23\?exact_date"\) or "<time zone>\?\?today" for today/);
+  const several = rowsList({ table: 30, filter: { any: [{ column: 'created', operator: 'higher_than', value: 1 }, { column: 'Ends', operator: 'equal', value: 'x' }, { column: 'Name', operator: 'equal', value: 'x' }] } }, refusal);
+  assert.match(several.result.error.message, /"Created", "Ends" are date columns\./);
+  const notDate = rowsList({ table: 30, filter: { column: 'Files', operator: 'higher_than', value: 1 } }, refusal);
+  assert.doesNotMatch(notDate.result.error.message, /date column/, 'only a filter on a date column gets the date filters');
+  const deleted = rowsDelete({ table: 30, filter: { column: 'Due', operator: 'equal', value: '2026-12-12' } }, refusal);
+  assert.match(deleted.result.error.message, /"Due" is a date column\. A date column takes the date filters of Baserow: date_is/);
+  assert.match(deleted.result.error.message, /Nothing was deleted\.$/);
+  assert.equal(deleted.deletes.length, 0);
+  const schema = fs.readFileSync(path.join(root, 'js/schema_overrides.js'), 'utf8');
+  assert.match(schema, /A date column: date_is, date_is_not, date_is_before, date_is_on_or_before, date_is_after, date_is_on_or_after, date_is_within, with the value \\"Europe\/Paris\?2026-12-23\?exact_date\\"/);
 });
 
 test('the answers of TableGetDataNative that are not a page say what Baserow refused', () => {

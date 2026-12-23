@@ -3633,7 +3633,7 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
         throw rowsRequestError("invalid_filter", what + ": a condition is { column, operator, value }.");
       }
       if (!/^[a-z_]+$/.test(operator)) {
-        throw rowsRequestError("invalid_filter", what + ": operator " + operator + " is not a Baserow filter type (contains, equal, higher_than, single_select_equal, boolean, empty...; baserowShorthand.operators).");
+        throw rowsRequestError("invalid_filter", what + ": operator " + operator + " is not a Baserow filter type (contains, equal, higher_than, single_select_equal, boolean, empty, date_is on a date...; baserowShorthand.operators).");
       }
       if (++conditions > ROWS_FILTER_CONDITIONS_MAX) {
         throw rowsRequestError("invalid_filter", "filter: more than " + ROWS_FILTER_CONDITIONS_MAX + " conditions.");
@@ -3676,6 +3676,32 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
     }
     var root = group(spec, 0, "filter");
     return root.filters.length ? root : null;
+  }
+
+  // The filters of a date column in Baserow 1.34 (lib_BaseRow getFilter.js): date_is and its kind, whose value is
+  // "<time zone>?<date>?exact_date" or "<time zone>??today" (the filters of the grids of C8Oforms write the same); equal or
+  // higher_than are refused on it (ERROR_VIEW_FILTER_TYPE_UNSUPPORTED_FIELD). Feedback groups 2674424b and a3af8a04
+  // (12/12): the refusal pointed to a list of operators that named none for a date.
+  var DATE_FILTER_OPERATORS = ["date_is", "date_is_not", "date_is_before", "date_is_on_or_before", "date_is_after", "date_is_on_or_after", "date_is_within"];
+  C8O.nocodeBaserow.DATE_FILTER_OPERATORS = DATE_FILTER_OPERATORS;
+  C8O.nocodeBaserow.DATE_FILTER_HINT = "A date column takes the date filters of Baserow: " + DATE_FILTER_OPERATORS.join(", ") +
+    ", with the value \"<time zone>?<YYYY-MM-DD>?exact_date\" (\"Europe/Paris?2026-12-23?exact_date\") or \"<time zone>??today\" for today " +
+    "(also yesterday, tomorrow, this_week, this_month, this_year); empty and not_empty for no date. equal and higher_than do not apply to a date.";
+
+  function isDateField(field) {
+    var type = trimmed(field && field.type);
+    return type === "date" || type === "created_on" || type === "last_modified" || (type === "formula" && trimmed(field.formula_type) === "date");
+  }
+
+  // The date filters, named after a refusal of Baserow when the filter compares a date column; "" otherwise.
+  function rowsDateFilterHint(expression, fields) {
+    var byName = {};
+    ensureArray(fields).forEach(function (field) { byName[trimmed(field && field.name)] = field; });
+    var dates = rowsFilterFields(expression).filter(function (name, i, list) {
+      return list.indexOf(name) === i && isDateField(byName[trimmed(name)]);
+    });
+    return dates.length ? " " + dates.map(function (name) { return "\"" + name + "\""; }).join(", ") + (dates.length > 1 ? " are date columns. " : " is a date column. ") +
+      C8O.nocodeBaserow.DATE_FILTER_HINT : "";
   }
 
   // The field names a filter expression of rowsFilterExpression compares, its groups included.
@@ -3892,7 +3918,8 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
             (renewed ? ", and the read made again after renewing them was refused too" : "") + ". The filter is right: read again in a minute, or tell the user if it goes on.", table);
         }
         if (ROWS_REFUSED_QUERY.test(failureText)) {
-          return answer("invalid_request", "baserow_refused_query", "Baserow refused the filter or the sort (" + failureText + "). Check each operator against the type of its column (baserowShorthand.operators).", table);
+          return answer("invalid_request", "baserow_refused_query", "Baserow refused the filter or the sort (" + failureText + "). Check each operator against the type of its column (baserowShorthand.operators)." +
+            rowsDateFilterHint(filter, tableFields), table);
         }
         return answer("error", "baserow_rows_failed", failureText, table);
       }
@@ -4175,7 +4202,8 @@ C8O.nocodeBaserow = C8O.nocodeBaserow || {};
           return answer("unauthorized", "table_not_readable", "The Baserow account of the user cannot read the rows of table " + (table && table.id) + " (" + text + "). Nothing was deleted.");
         }
         if (ROWS_REFUSED_QUERY.test(text)) {
-          return answer("invalid_request", "baserow_refused_query", "Baserow refused the filter (" + text + "). Check each operator against the type of its column (baserowShorthand.operators). Nothing was deleted.");
+          return answer("invalid_request", "baserow_refused_query", "Baserow refused the filter (" + text + "). Check each operator against the type of its column (baserowShorthand.operators)." +
+            rowsDateFilterHint(filter, tableFields) + " Nothing was deleted.");
         }
       }
       return answer("error", "rows_delete_failed", String(e && e.message ? e.message : e) + ". Nothing was deleted.");
