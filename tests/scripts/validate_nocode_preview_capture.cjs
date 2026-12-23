@@ -303,6 +303,8 @@ test('an outside client gets no_conversation with the viewer of the form on this
   assert.match(answer.message, /take your own screenshot there/);
   assert.match(answer.message, /latest saved version of the form, published or not/);
   assert.match(answer.message, /rely on nocode-form-validate/);
+  // feedback group 1c42171b (18/12): a sub-session asked again at each call; without a browser, previewUrl is the proof
+  assert.match(answer.message, /Every call from this client answers the same: do not ask for a capture again\. Without a browser, the visual proof is previewUrl itself: give it to the user \(or point to the Preview of No Code Studio\) and say the visual check is theirs/);
   assert.equal(w.store.size, 0, 'no request is left for a page');
   assert.equal(w.described.length, 0);
 });
@@ -339,7 +341,8 @@ test('the address is built from the server as the caller reaches it, the project
     const plain = api.run({ formId: 'f1' }, w.host);
     assert.deepEqual([plain.status, plain.reason], ['unavailable', 'no_conversation'], String(root));
     assert.equal(plain.previewUrl, undefined, String(root));
-    assert.equal(plain.message, 'The call names no Tigo conversation, so no page can take the request. Tell the user in one sentence, do not ask for a capture again in this turn, and rely on nocode-form-validate.', String(root));
+    assert.equal(plain.message, 'The call names no Tigo conversation, so no page can take the request. Every call from this client answers the same: do not ask for a capture again. ' +
+      'The visual check is then the user\'s, in the Preview of No Code Studio (its toolbar): say so in one sentence, and rely on nocode-form-validate.', String(root));
   }
 });
 

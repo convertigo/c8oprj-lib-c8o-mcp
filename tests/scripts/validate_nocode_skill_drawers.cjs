@@ -157,7 +157,9 @@ const DRAWER_BUDGET = 12000;
 // and that a formula failing on a fill shows in flowSteps; wouldOpen names the page a skipped step would have opened.
 // Then the triage of 22/12, lot F (44557fc6): checks.md waits for a pending capture until the final answer, within secondsLeft.
 // Then lot F (b509a003): project-mode.md says what alreadyOnline means.
-const SKILL_TEXT_SHA256 = '2cc08fabec7ba1ed50cf35707886c19eadc71cddf3b4c7a7974a99e1a7def86a';
+// Then lot F (1c42171b): checks.md says no_conversation answers the same on every call (previewUrl is then the proof);
+// external-agent.md gives previewUrl to the user without a browser.
+const SKILL_TEXT_SHA256 = '165b7b1f845feaa22f2bb791d1cd63db21275220e39218afdf7f47bd308ca742';
 
 test('SKILL.md names each drawer once, and each drawer file of its folder is named', () => {
   const named = pointers.map(p => p.file);

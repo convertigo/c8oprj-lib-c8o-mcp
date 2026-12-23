@@ -170,7 +170,7 @@ test('the skill: one drawer for the external agent, Tigo applies the rest as wri
     /signed in to No Code Studio as the user/, /use the test account the user gave you for it, else ask the user to sign in in that browser; never ask for their password nor keep one/,
     /at the desktop `viewport` and at a phone width \(390 x 844/, /take your own screenshots and read them/,
     /read the rows back with `nocode-baserow-rows-list`, then remove the test record/,
-    /Without a browser, say that the visual check is pending/,
+    /Without a browser, give `previewUrl` to the user, say that the visual check is theirs/,
     /^## Tigo panel rules do not apply$/m, /No cards and no `next-steps`: ask one question at a time in plain text/,
     /describe each change and wait for their explicit yes before a write tool/,
     /`nocode-attachment-read` reads the attachments of the Tigo panel/,

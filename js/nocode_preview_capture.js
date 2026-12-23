@@ -211,9 +211,14 @@ C8O.nocodePreviewCapture = C8O.nocodePreviewCapture || {};
 
   // no_conversation: no page of the user can take the request. A client outside Tigo gets the viewer of the form to open
   // in its own browser; the reason and the status stay those of every unavailable answer.
+  // Every call of the same client answers the same (feedback group 1c42171b: a sub-session asked again and again), so the
+  // message says where the visual proof is then: previewUrl in the agent's browser, else previewUrl or the Preview of
+  // No Code Studio for the user to look at.
   function noConversation(links, page) {
     var answer = unavailable("no_conversation");
     if (!links) {
+      answer.message = REASONS.no_conversation + " Every call from this client answers the same: do not ask for a capture again. " +
+        "The visual check is then the user's, in the Preview of No Code Studio (its toolbar): say so in one sentence, and rely on nocode-form-validate.";
       return answer;
     }
     answer.previewUrl = links.previewUrl;
@@ -226,7 +231,8 @@ C8O.nocodePreviewCapture = C8O.nocodePreviewCapture || {};
       "viewport.height px, and take your own screenshot there: it shows the latest saved version of the form, published or not, as " +
       "the Preview of No Code Studio does" + (links.pageUrl ? "; pageUrl opens the page asked alone, without the navigation of the application" : "") +
       "." + (trimmed(page).length && !links.pageUrl ? " " + REASONS.unknown_page : "") +
-      " Without a browser, do not ask for a capture again in this turn and rely on nocode-form-validate.";
+      " Every call from this client answers the same: do not ask for a capture again. Without a browser, the visual proof is previewUrl itself: " +
+      "give it to the user (or point to the Preview of No Code Studio) and say the visual check is theirs, then rely on nocode-form-validate.";
     return answer;
   }
 

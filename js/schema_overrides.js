@@ -1837,7 +1837,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
       firstUsage: openObjectSchema({}),
       warning: { type: "string" },
       descriptionError: { type: "string" },
-      previewUrl: { type: "string", description: "no_conversation: the viewer of the form on this server (the latest saved version, published or not), to open in your own browser signed in as the user." },
+      previewUrl: { type: "string", description: "no_conversation: the viewer of the form on this server (the latest saved version, published or not), to open in your own browser signed in as the user; without a browser, to give to the user for the visual check." },
       pageUrl: { type: "string", description: "no_conversation with a page found: that page alone, without the navigation of the application." },
       viewport: size,
       error: openObjectSchema({ code: { type: "string" }, message: { type: "string" } })

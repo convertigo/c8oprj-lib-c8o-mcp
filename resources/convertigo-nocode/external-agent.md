@@ -20,7 +20,7 @@ You are an external agent when the MCP says `Where you run: external agent` (its
 - Look at each page you changed at the desktop `viewport` and at a phone width (390 x 844, `device:"mobile"` gives it): take your own screenshots and read them, with the console errors and failed requests of the page. No horizontal overflow, no clipped button or text, consistent gaps, readable lists.
 - Try what you made: click its buttons, run its flows, fill and save an announced test record, read the rows back with `nocode-baserow-rows-list`, then remove the test record (`flow-values.md`).
 - Report what your screenshots show, not what your edit intended. Fix and look again, at most 2 correction rounds, then say what is left. The 4 captures of `checks.md` count tool captures, not your screenshots.
-- Without a browser, say that the visual check is pending and rely on the `validation` of the last create or edit.
+- Every call answers the same `no_conversation`: do not call them again for it. Without a browser, give `previewUrl` to the user, say that the visual check is theirs, and rely on the `validation` of the last create or edit.
 
 ## Tigo panel rules do not apply
 
