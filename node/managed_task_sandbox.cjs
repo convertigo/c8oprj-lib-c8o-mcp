@@ -4,14 +4,30 @@ var fs = require('fs');
 var path = require('path');
 var cp = require('child_process');
 var SYSTEM_READ = ['/bin', '/sbin', '/lib', '/lib32', '/lib64', '/usr/bin', '/usr/sbin', '/usr/lib', '/usr/lib64', '/usr/share', '/etc/ssl/certs', '/etc/resolv.conf', '/etc/nsswitch.conf', '/etc/gai.conf', '/etc/localtime', '/dev', '/sys', '/proc/self', '/proc/thread-self', '/proc/cpuinfo', '/proc/meminfo', '/proc/stat', '/proc/uptime', '/proc/version'];
-// Reviewed runtime series: from 3.1.0 to 3.1.5 the CLI flags, the environment settings and the tool allow-list this policy
-// relies on are unchanged, and the tools 3.1.5 adds go through the allow-list. Another minor or major version
-// requires reviewing this policy again.
-var RUNTIME_SERIES = '3.1';
-var RUNTIME_VERSION_RANGE = RUNTIME_SERIES + '.x';
-function runtimeVersionAccepted(text) {
+// Reviewed runtime series: from 3.1.0 to 3.1.5, and 3.2 (the line the Agent Bridge installs since 0.5.0-beta.46, from
+// 3.2.2), the CLI flags, the config keys and the tool allow-list this policy relies on are unchanged; the Bridge writes
+// the same keys for both lines. The Bridge keeps an installed 3.1.x until an explicit update, so both stay accepted.
+// The line the Bridge manages is also read from it (config.runtimeSeries, resolved by the host, never by the caller):
+// a newer Bridge does not leave its sub-agents refused by an older MCP. validate_managed_task_sandbox.cjs fails when
+// the Bridge's line is not one of these, so a new line gets this policy reviewed before the MCP's next release.
+var REVIEWED_SERIES = ['3.1', '3.2'];
+var RUNTIME_VERSION_RANGE = versionRange(REVIEWED_SERIES);
+function versionRange(series) {
+  return series.map(function (s) { return s + '.x'; }).join(' or ');
+}
+function acceptedSeries(config) {
+  var series = REVIEWED_SERIES.slice();
+  var managed = String((config && config.runtimeSeries) || '').trim();
+  if (/^\d+\.\d+$/.test(managed) && series.indexOf(managed) < 0) series.push(managed);
+  return series;
+}
+function runtimeVersionOf(text) {
   var found = /(?:^|\s)(\d+)\.(\d+)\.(\d+)(?=\s|$)/.exec(text || '');
-  return !!found && found[1] + '.' + found[2] === RUNTIME_SERIES;
+  return found ? {series: found[1] + '.' + found[2], version: found[1] + '.' + found[2] + '.' + found[3]} : null;
+}
+function runtimeVersionAccepted(text, series) {
+  var found = runtimeVersionOf(text);
+  return !!found && (series || REVIEWED_SERIES).indexOf(found.series) >= 0;
 }
 function allowedTools(config) {
   if (!['Convertigo', 'convertigo-flow'].includes(config.server || 'Convertigo')) throw new Error('Unsupported managed task server');
@@ -68,8 +84,14 @@ function prepare(config, home, deps) {
   var bin = confined ? helper : config.vibeBin;
   if (!confined) prefix = [];
   var version = exec(bin, prefix.concat(['--version']), {encoding: 'utf8', timeout: 10000, env: env, cwd: config.workdir, maxBuffer: 4096});
-  if (version.error || version.status !== 0 || !runtimeVersionAccepted(version.stdout)) throw new Error('Managed task runtime version must be ' + RUNTIME_VERSION_RANGE);
+  var series = acceptedSeries(config);
+  if (version.error || version.status !== 0 || !runtimeVersionAccepted(version.stdout, series)) {
+    var found = version.error || version.status !== 0 ? null : runtimeVersionOf(version.stdout);
+    throw new Error('Managed task runtime version must be ' + versionRange(series) +
+      (found ? ' (found ' + found.version + ')' : ' (the version could not be read)') +
+      ': update the managed Vibe runtime through the Agent Bridge, or update this MCP project.');
+  }
   return {bin: bin, prefix: prefix, env: env, confined: confined, scope: owner ? 'studio-owner' : 'shared',
     warning: confined ? '' : 'Local Studio owner task runs with the developer operating-system permissions; no kernel confinement is available.'};
 }
-module.exports = {prepare, allowedTools, policyLines, runtimeVersionAccepted, RUNTIME_VERSION_RANGE};
+module.exports = {prepare, allowedTools, policyLines, runtimeVersionAccepted, acceptedSeries, REVIEWED_SERIES, RUNTIME_VERSION_RANGE};

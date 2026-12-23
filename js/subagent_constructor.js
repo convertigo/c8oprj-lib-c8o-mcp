@@ -98,6 +98,12 @@ C8O.constructorRunner = C8O.constructorRunner || {};
 
   // Full author tokens on a local Studio have the owner's existing authoring rights.
   // No Code credentials and server runtimes never receive this exception.
+  // The managed Vibe line the Agent Bridge declares in its source (var MANAGED_VIBE_LINE = "3.2"), else "".
+  api.managedVibeLineOf = function (source) {
+    var found = /\bMANAGED_VIBE_LINE\s*=\s*["'](\d+\.\d+)["']/.exec(String(source || ""));
+    return found ? found[1] : "";
+  };
+
   api.isStudioOwner = function (auth, studioMode) {
     return studioMode === true && !!auth && auth.authenticated === true &&
       auth.scope === "mcp:full" && (auth.kind === "managed" || auth.kind === "durable");
@@ -133,6 +139,7 @@ C8O.constructorRunner = C8O.constructorRunner || {};
           executionScope: host.executionScope ? host.executionScope() : "shared",
           sandboxHelper: host.sandboxHelper ? host.sandboxHelper() : "",
           sandboxPythonPath: host.sandboxPythonPath ? host.sandboxPythonPath() : "",
+          runtimeSeries: host.vibeRuntimeSeries ? host.vibeRuntimeSeries() : "",
           templateHome: template.home,
           workdir: projectDir,
           projectDir: projectDir,
@@ -248,6 +255,17 @@ C8O.constructorRunner = C8O.constructorRunner || {};
       var bridge = Engine.theApp.databaseObjectsManager.getOriginalProjectByName("lib_ConvertigoAgentBridge");
       var folder = bridge ? new File(String(bridge.getDirPath()), "sandbox/python") : null;
       return folder !== null && new File(folder, "sitecustomize.py").isFile() ? String(folder.getCanonicalPath()) : "";
+    };
+    // The Vibe line the Agent Bridge installs (its MANAGED_VIBE_LINE), so a Bridge on a newer line than the series this
+    // MCP reviewed does not leave every constructor refused. "" when the Bridge or the line cannot be read.
+    host.vibeRuntimeSeries = function () {
+      try {
+        var bridge = Engine.theApp.databaseObjectsManager.getOriginalProjectByName("lib_ConvertigoAgentBridge");
+        var source = bridge ? new File(String(bridge.getDirPath()), "js/agent_bridge_common.js") : null;
+        return source !== null && source.isFile() ? api.managedVibeLineOf(read(source)) : "";
+      } catch (_noBridge) {
+        return "";
+      }
     };
     host.runnerScript = function () {
       var project = Engine.theApp.databaseObjectsManager.getOriginalProjectByName("lib_ConvertigoMCP");

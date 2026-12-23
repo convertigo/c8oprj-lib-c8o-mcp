@@ -34,6 +34,8 @@ function normalizeConfig(raw) {
     executionScope: raw.executionScope === "studio-owner" ? "studio-owner" : "shared",
     sandboxHelper: str(raw.sandboxHelper),
     sandboxPythonPath: str(raw.sandboxPythonPath),
+    // The Vibe line the Agent Bridge installs, read from it by the host (managed_task_sandbox.cjs acceptedSeries).
+    runtimeSeries: str(raw.runtimeSeries),
     templateHome: str(raw.templateHome),
     outDir: path.resolve(str(raw.outDir)),
     workdir: path.resolve(str(raw.workdir)),
