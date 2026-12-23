@@ -37,5 +37,5 @@ test('a missing transaction, connector or project is named with what exists', ()
   assert.throws(() => R.requireTransaction({ project: 'Nope', connector: 'sql', name: 'x' }), /There is no project named Nope/);
   assert.doesNotThrow(() => R.requireTransaction({ project: 'Demo', connector: 'sql', name: 'create_contact' }));
   const source = fs.readFileSync(path.join(root, 'js/util.js'), 'utf8');
-  assert.match(source, /C8O\.requestable\.requireTransaction\(executionPlan\);\n\s*C8O\.requestable\.guardDataReset\(executionPlan\);/);
+  assert.match(source, /C8O\.requestable\.guardDataResets\(executionPlan\);\n  C8O\.requestable\.runBefore\(executionPlan\);[\s\S]*C8O\.requestable\.requireTransaction\(executionPlan\);\n\s*txStep\.setSourceTransaction/);
 });

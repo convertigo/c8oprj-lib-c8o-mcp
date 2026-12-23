@@ -142,7 +142,8 @@ C8O.crudProof = C8O.crudProof || {};
       ok: false,
       notRun: true,
       reason: String(mark.kind),
-      message: "Not run: " + requestable + " empties or drops tables that hold rows" + (tables.length ? " (" + tables.join(", ") +
+      message: "Not run: " + requestable + (mark.transaction ? " calls " + String(mark.transaction) + ", which" : "") +
+        " empties or drops tables that hold rows" + (tables.length ? " (" + tables.join(", ") +
         ")" : "") + ", and requestable-execute keeps them. This is neither a failure nor a proof, and it does not change the " +
         "status of crud-proof. Leave it out of proofRequestables on an app with rows: its list and count transactions prove " +
         "the backend. Never empty the tables to run it."
@@ -499,7 +500,17 @@ C8O.crudProof = C8O.crudProof || {};
       return projectName + "." + text;
     }
     if (trimmed(ctx, connectorName).length) {
-      return projectName + "." + connectorName + "." + text;
+      // a short name is a transaction of the connector, or else a sequence of the project (crud_list_agents): proven as
+      // the sequence, not as a transaction that does not exist (trial 5 of 23/12)
+      var asTransaction = projectName + "." + connectorName + "." + text;
+      if (typeof ctx.resolveQName === "function") {
+        try {
+          if (!ctx.resolveQName(asTransaction, { optional: true }) && ctx.resolveQName(projectName + "." + text, { optional: true })) {
+            return projectName + "." + text;
+          }
+        } catch (_unresolved) {}
+      }
+      return asTransaction;
     }
     return projectName + "." + text;
   }

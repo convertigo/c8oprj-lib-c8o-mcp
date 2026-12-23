@@ -850,10 +850,13 @@ C8O.requestable._clearNotRun = function () {
     context.remove(C8O.requestable.NOT_RUN_KEY);
   } catch (_noContext) {}
 };
-C8O.requestable.guardDataReset = function (executionPlan) {
+// how (optional), when the transaction is not the target of the call itself: {before: index of the before item, via:
+// the sequence that calls it, call: the requestable the call asked for}.
+C8O.requestable.guardDataReset = function (executionPlan, how) {
   if (executionPlan.allowDataReset === true) {
     return;
   }
+  how = how || {};
   var Engine = Packages.com.twinsoft.convertigo.engine.Engine;
   var tx = null;
   var connector = null;
@@ -877,14 +880,142 @@ C8O.requestable.guardDataReset = function (executionPlan) {
     }
   }
   if (full.length) {
+    var inBefore = how.before !== undefined && how.before !== null;
+    var asked = how.via ? String(how.via) : String(executionPlan.requestable);
+    var mark = { kind: 'data_reset', requestable: asked, tables: full };
+    if (how.via) {
+      mark.transaction = String(executionPlan.requestable);
+    }
+    if (inBefore) {
+      mark.before = how.before;
+    }
     try {
-      context.set(C8O.requestable.NOT_RUN_KEY, JSON.stringify({ kind: 'data_reset', requestable: String(executionPlan.requestable),
-        tables: full }));
+      context.set(C8O.requestable.NOT_RUN_KEY, JSON.stringify(mark));
     } catch (_noMark) {}
-    throw new Error(executionPlan.requestable + ' empties or drops tables that hold rows: ' + full.join(', ') +
+    var what = (inBefore ? 'before[' + how.before + '] ' : '') + (how.via ? how.via + ' calls ' + executionPlan.requestable +
+      ', which' : executionPlan.requestable);
+    var notRun = how.call ? ' Nothing was run, ' + how.call + ' included.' : '';
+    throw new Error(what + ' empties or drops tables that hold rows: ' + full.join(', ') +
       '. On an app in use that deletes the user\'s data (an init_schema with a seed inserts the demo rows again). To change ' +
-      'the schema, run upsert-crud, which keeps the rows and adds the columns, or a one-shot ALTER TABLE. Run it with ' +
-      'allowDataReset:true only when the user asked to reset these rows.');
+      'the schema, run upsert-crud, which keeps the rows and adds the columns, or a one-shot ALTER TABLE.' + notRun +
+      (inBefore ? ' A reset never runs in before, and allowDataReset of the call does not cover before: when the user asked ' +
+        'to reset these rows, reset them in a requestable-execute of their own, with allowDataReset:true, then make the call.'
+        : ' Run it with allowDataReset:true only when the user asked to reset these rows.'));
+  }
+};
+
+// The SQL transactions a target runs: the transaction itself, or the transactions a sequence calls, through its steps and
+// the sequences it calls (enabled steps only). [{project, connector, name}]; none when the target cannot be read.
+C8O.requestable._calledTransactions = function (target) {
+  var out = [];
+  var Engine = Packages.com.twinsoft.convertigo.engine.Engine;
+  var projectOf = function (name) {
+    try {
+      return Engine.theApp.databaseObjectsManager.getOriginalProjectByName(String(name), false);
+    } catch (_noProject) {
+      return null;
+    }
+  };
+  var seen = {};
+  var visitSequence = function (projectName, sequenceName, depth) {
+    var key = projectName + '.' + sequenceName;
+    if (seen[key] || depth > 8 || String(projectName) === 'lib_ConvertigoMCP') {
+      return;
+    }
+    seen[key] = true;
+    var project = projectOf(projectName);
+    var sequence = null;
+    try {
+      sequence = project != null ? project.getSequenceByName(String(sequenceName)) : null;
+    } catch (_noSequence) {}
+    if (sequence == null) {
+      return;
+    }
+    visitSteps(sequence.getSteps(), depth);
+  };
+  var visitSteps = function (steps, depth) {
+    if (steps == null) {
+      return;
+    }
+    for (var i = 0; i < steps.size(); i++) {
+      var step = steps.get(i);
+      try {
+        if (step.isEnabled && !step.isEnabled()) {
+          continue;
+        }
+      } catch (_noEnabled) {}
+      var className = String(step.getClass().getName());
+      var parts;
+      if (className === 'com.twinsoft.convertigo.beans.steps.TransactionStep') {
+        parts = String(step.getSourceTransaction() || '').split('.');
+        if (parts.length >= 3) {
+          out.push({ project: parts[0], connector: parts[1], name: parts.slice(2).join('.') });
+        }
+      } else if (className === 'com.twinsoft.convertigo.beans.steps.SequenceStep') {
+        parts = String(step.getSourceSequence() || '').split('.');
+        if (parts.length >= 2) {
+          visitSequence(parts[0], parts.slice(1).join('.'), depth + 1);
+        }
+      }
+      try {
+        if (typeof step.getSteps === 'function') {
+          visitSteps(step.getSteps(), depth);
+        }
+      } catch (_noChildren) {}
+    }
+  };
+  try {
+    if (!target.isSequence && target.connector) {
+      var project = projectOf(target.project);
+      var hasConnector = false;
+      try {
+        hasConnector = project != null && project.getConnectorByName(String(target.connector)) != null;
+      } catch (_noConnector) {}
+      // <project>.sequences.<name>: a sequence written like a transaction, run as the sequence (_configureExecutor)
+      if (project != null && !hasConnector) {
+        visitSequence(target.project, target.name, 0);
+      } else {
+        out.push({ project: target.project, connector: target.connector, name: target.name });
+      }
+    } else {
+      visitSequence(target.project, target.name, 0);
+    }
+  } catch (_unreadable) {}
+  return out;
+};
+
+// Every transaction the call would run that empties or drops tables holding rows, checked once, before anything runs:
+// the target and what a target sequence calls, then each before item and what it calls (a reset in before replaced the
+// rows with the demo rows, with nothing said: trial 5 of 23/12). allowDataReset of the call covers its target only, never
+// before. The one place the data-reset guard runs for requestable-execute, and through it for batch-call, crud-proof,
+// seed-proof, sub-agents and the internal calls of upsert-crud.
+C8O.requestable.guardDataResets = function (executionPlan) {
+  // the mark of a refusal belongs to the call that gave it: a context reused by the next call starts without it
+  C8O.requestable._clearNotRun();
+  if (!executionPlan || executionPlan.resetsChecked === true) {
+    return;
+  }
+  executionPlan.resetsChecked = true;
+  var items = C8O.requestable._beforeItems(executionPlan);
+  var call = items.length ? String(executionPlan.requestable) : null;
+  var checks = [{ target: executionPlan, allow: executionPlan.allowDataReset === true, before: null }];
+  for (var i = 0; i < items.length; i++) {
+    checks.push({ target: items[i].target, allow: false, before: i, requestable: items[i].requestable });
+  }
+  for (var c = 0; c < checks.length; c++) {
+    if (checks[c].allow) {
+      continue;
+    }
+    var target = checks[c].target;
+    var asked = checks[c].before === null ? String(executionPlan.requestable) : checks[c].requestable;
+    var transactions = C8O.requestable._calledTransactions(target);
+    for (var t = 0; t < transactions.length; t++) {
+      var tx = transactions[t];
+      var named = tx.project + '.' + tx.connector + '.' + tx.name;
+      var direct = !target.isSequence && named === target.project + '.' + target.connector + '.' + target.name;
+      C8O.requestable.guardDataReset({ requestable: direct ? asked : named, project: tx.project, connector: tx.connector,
+        name: tx.name }, { before: checks[c].before, via: direct ? null : asked, call: call });
+    }
   }
 };
 
@@ -947,14 +1078,16 @@ C8O.requestable._countRows = function (connector, tables) {
 // requestable-execute has its own session, and authenticatedUser sets the user only, not what the login stores; an agent
 // spent its run on it (usage tests 29/10). executionPlan.before runs requestables first, in order, through the same
 // HTTP request, so they share the session of the call; endBefore removes what they added once the call has answered.
-C8O.requestable.runBefore = function (executionPlan) {
-  if (!executionPlan || executionPlan.beforeDone === true) {
-    return;
+// The items of executionPlan.before, read once: [{target, variables, requestable}].
+C8O.requestable._beforeItems = function (executionPlan) {
+  if (executionPlan.beforeItems) {
+    return executionPlan.beforeItems;
   }
-  executionPlan.beforeDone = true;
+  var items = [];
   var raw = executionPlan.before;
   if (raw === null || raw === undefined || !C8O.util.toTrimmedString(raw).length) {
-    return;
+    executionPlan.beforeItems = items;
+    return items;
   }
   var list = [];
   var javaArray = false;
@@ -973,17 +1106,6 @@ C8O.requestable.runBefore = function (executionPlan) {
     var parsed = C8O.util.parseObjectInput(raw, { label: 'before', allowEmpty: true, allowArray: true });
     list = Array.isArray(parsed) ? parsed : (Object.keys(parsed || {}).length ? [parsed] : []);
   }
-  if (!list.length) {
-    return;
-  }
-  var Engine = Packages.com.twinsoft.convertigo.engine.Engine;
-  var HashMap = Packages.java.util.HashMap;
-  var InternalRequester = Packages.com.twinsoft.convertigo.engine.requesters.InternalRequester;
-  var XMLUtils = Packages.com.twinsoft.convertigo.engine.util.XMLUtils;
-  var JsonOutput = Packages.com.twinsoft.convertigo.engine.enums.JsonOutput;
-  // Every item is read before anything runs: a sign-in that already failed in this conversation with the same values
-  // refuses the whole call (js/before_guard.js).
-  var items = [];
   for (var i = 0; i < list.length; i++) {
     var item = typeof list[i] === 'string' ? { requestable: list[i] }
       : C8O.util.parseObjectInput(list[i], { label: 'before[' + i + ']', allowEmpty: true });
@@ -995,6 +1117,26 @@ C8O.requestable.runBefore = function (executionPlan) {
     var named = target.project + '.' + (target.isSequence ? '' : target.connector + '.') + target.name;
     items.push({ target: target, variables: variables, requestable: named });
   }
+  executionPlan.beforeItems = items;
+  return items;
+};
+
+C8O.requestable.runBefore = function (executionPlan) {
+  if (!executionPlan || executionPlan.beforeDone === true) {
+    return;
+  }
+  executionPlan.beforeDone = true;
+  // Every item is read before anything runs: a sign-in that already failed in this conversation with the same values
+  // refuses the whole call (js/before_guard.js).
+  var items = C8O.requestable._beforeItems(executionPlan);
+  if (!items.length) {
+    return;
+  }
+  var Engine = Packages.com.twinsoft.convertigo.engine.Engine;
+  var HashMap = Packages.java.util.HashMap;
+  var InternalRequester = Packages.com.twinsoft.convertigo.engine.requesters.InternalRequester;
+  var XMLUtils = Packages.com.twinsoft.convertigo.engine.util.XMLUtils;
+  var JsonOutput = Packages.com.twinsoft.convertigo.engine.enums.JsonOutput;
   var guard = C8O.requestable._beforeGuard();
   var refused = guard ? guard.refusal(context, items) : null;
   if (refused) {
@@ -1557,9 +1699,9 @@ C8O.requestable._configureExecutor = function (executionPlan) {
   if (!executionPlan) {
     throw new Error('Execution plan is missing');
   }
+  // Every reset the call would run, its before included, refused before anything runs (one place for every path)
+  C8O.requestable.guardDataResets(executionPlan);
   C8O.requestable.runBefore(executionPlan);
-  // the mark of a refusal belongs to the call that gave it: a context reused by the next call starts without it
-  C8O.requestable._clearNotRun();
 
   var EngineLog = Packages.com.twinsoft.convertigo.engine.Engine.logEngine;
   var SequenceClassName = 'com.twinsoft.convertigo.beans.steps.SequenceStep';
@@ -1637,7 +1779,6 @@ C8O.requestable._configureExecutor = function (executionPlan) {
     throw new Error('CallTransaction step not found');
   }
   C8O.requestable.requireTransaction(executionPlan);
-  C8O.requestable.guardDataReset(executionPlan);
   txStep.setSourceTransaction(executionPlan.project + '.' + executionPlan.connector + '.' + executionPlan.name);
   C8O.requestable._clearVariables(txStep);
   C8O.requestable._addVariables(txStep, executionPlan.variables || {});

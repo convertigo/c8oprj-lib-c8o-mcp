@@ -313,7 +313,7 @@ C8O.schemaOverrides = C8O.schemaOverrides || {};
         allowDataReset: {
           type: "boolean",
           default: false,
-          description: "Set true only when the user's own words ask to empty or reset the data: a transaction that empties or drops a table holding rows (DELETE without WHERE, TRUNCATE, DROP, the seed of an init_schema) is refused without it. A request to fix values (cents lost, a wrong label) is not one: UPDATE the rows concerned; deleting and inserting the demo rows again loses the rows the user entered."
+          description: "Set true only when the user's own words ask to empty or reset the data: a transaction that empties or drops a table holding rows (DELETE without WHERE, TRUNCATE, DROP, the seed of an init_schema), directly or through a sequence that calls it, is refused without it. It covers the target of the call only, never before. A request to fix values (cents lost, a wrong label) is not one: UPDATE the rows concerned; deleting and inserting the demo rows again loses the rows the user entered."
         }
       },
       required: ["requestable"],

@@ -52,7 +52,7 @@ test('requestable-execute takes allowDataReset, and upsert-crud passes it only f
   const yaml = read('_c8oProject/sequences/tools_requestable_execute.yaml');
   assert.match(yaml, /↓allowDataReset \[variables\.RequestableVariable-\d+\]: \n/);
   assert.match(yaml, /allowDataReset: allowResetFlag === true,/);
-  assert.match(read('js/util.js'), /C8O\.requestable\.guardDataReset\(executionPlan\);\n\s*txStep\.setSourceTransaction/);
+  assert.match(read('js/util.js'), /\n  C8O\.requestable\.guardDataResets\(executionPlan\);\n  C8O\.requestable\.runBefore\(executionPlan\);/);
   const backend = read('js/crud_backend.js');
   assert.match(backend, /\{ recordSchema: true, allowDataReset: !existingDatabase\.keep \}/);
   assert.match(backend, /if \(spec\.entities\.length && !existingDatabase\.keep\) \{\n\s*ctx\.requestablePayload\([^\n]*\{ allowDataReset: true \}\);/);
@@ -85,7 +85,94 @@ test('the refusal leaves its mark in the context of the call, and only the refus
   R.guardDataReset(plan('delete_one'));
   requestable({}, marks).guardDataReset(plan('init_schema'));
   assert.equal(marks.size, 0, 'no mark when it runs');
-  assert.match(read('js/util.js'), /C8O\.requestable\.runBefore\(executionPlan\);\n[^\n]*\n  C8O\.requestable\._clearNotRun\(\);/);
+  assert.match(read('js/util.js'), /C8O\.requestable\.guardDataResets = function \(executionPlan\) \{\n[^\n]*\n  C8O\.requestable\._clearNotRun\(\);/);
   // no context (a unit test, a caller outside a sequence): the refusal is the same
   assert.throws(() => requestable({ clients: 1 }).guardDataReset(plan('init_schema')), /empties or drops tables that hold rows/);
+});
+
+// requestable-execute {requestable: "X.db.other", before: [{requestable: "X.db.init_schema"}]} replaced the rows with the
+// demo rows, with nothing said (trial 5 of 23/12): the guard ran for the target of the call only, and before ran its
+// items through their own internal requests. Every reset the call would run is now checked once, before anything runs:
+// the target, the transactions a target sequence calls, each before item and what it calls. allowDataReset of the call
+// covers its target only.
+function app(rowsByTable) {
+  const marks = new Map();
+  const ctx = { C8O: {}, include() {}, Packages: {}, java: {}, context: { set: (k, v) => marks.set(k, v), remove: k => marks.delete(k) } };
+  vm.createContext(ctx);
+  vm.runInContext(read('js/util.js'), ctx);
+  const R = ctx.C8O.requestable;
+  const sql = { init_schema: 'CREATE TABLE IF NOT EXISTS clients (id INT);\n\nDELETE FROM clients;\n\nINSERT INTO clients VALUES (1)',
+    list_clients: 'SELECT * FROM clients', delete_client: 'DELETE FROM clients WHERE id = {id}', drop_all: 'DROP SCHEMA PUBLIC CASCADE' };
+  const list = items => ({ size: () => items.length, get: i => items[i] });
+  const step = (className, extra) => Object.assign({ getClass: () => ({ getName: () => 'com.twinsoft.convertigo.beans.steps.' + className }),
+    isEnabled: () => true }, extra);
+  const callTx = (source, enabled = true) => step('TransactionStep', { getSourceTransaction: () => source, isEnabled: () => enabled });
+  const callSeq = source => step('SequenceStep', { getSourceSequence: () => source });
+  const block = children => step('IfStep', { getSteps: () => list(children) });
+  const sequences = {
+    login: [step('SimpleStep')],
+    reset_all: [block([callTx('Atelier.db.list_clients'), callTx('Atelier.db.init_schema')])],
+    wrapper: [callSeq('Atelier.reset_all')],
+    loop: [callSeq('Atelier.loop')],
+    off: [callTx('Atelier.db.init_schema', false)],
+    lists: [callTx('Atelier.db.list_clients'), callTx('Atelier.db.delete_client')]
+  };
+  const connector = { getTransactionByName: name => (sql[name] ? { getSqlQuery: () => sql[name] } : null) };
+  const project = { getConnectorByName: name => (name === 'db' ? connector : null),
+    getSequenceByName: name => (sequences[name] ? { getSteps: () => list(sequences[name]) } : null) };
+  ctx.Packages.com = { twinsoft: { convertigo: { engine: { Engine: { theApp: { databaseObjectsManager: {
+    getOriginalProjectByName: name => (name === 'Atelier' ? project : null) } } } } } } };
+  R._countRows = (_connector, tables) => tables.map(table => ({ table, rows: table === '*' ? 0 : (rowsByTable[table] || 0) }));
+  return { R, marks };
+}
+const call = (requestable, extra) => {
+  const parts = requestable.split('.');
+  return Object.assign({ requestable, project: parts[0], connector: parts.length > 2 ? parts[1] : null, name: parts[parts.length - 1],
+    isSequence: parts.length === 2 }, extra);
+};
+
+test('a reset in before is refused before anything runs, and allowDataReset of the call does not cover it', () => {
+  const { R, marks } = app({ clients: 4 });
+  for (const extra of [{}, { allowDataReset: true }]) {
+    const plan = call('Atelier.db.list_clients', Object.assign({ before: [{ requestable: 'Atelier.db.init_schema' }] }, extra));
+    assert.throws(() => R.guardDataResets(plan), err => {
+      assert.match(err.message, /^before\[0\] Atelier\.db\.init_schema empties or drops tables that hold rows: clients \(4 rows\)\./);
+      assert.match(err.message, /Nothing was run, Atelier\.db\.list_clients included\./);
+      assert.match(err.message, /allowDataReset of the call does not cover before/);
+      return true;
+    });
+    assert.equal(plan.beforeDone, undefined, 'before has not started');
+    assert.deepEqual(JSON.parse(marks.get(R.NOT_RUN_KEY)), { kind: 'data_reset', requestable: 'Atelier.db.init_schema',
+      tables: ['clients (4 rows)'], before: 0 });
+  }
+  // a before that resets through a sequence it calls, a sequence written like a transaction
+  assert.throws(() => R.guardDataResets(call('Atelier.list', { before: ['Atelier.login', 'Atelier.wrapper'] })),
+    /^Error: before\[1\] Atelier\.wrapper calls Atelier\.db\.init_schema, which empties or drops tables that hold rows: clients \(4 rows\)/);
+  assert.throws(() => R.guardDataResets(call('Atelier.list', { before: ['Atelier.sequences.reset_all'] })),
+    /^Error: before\[0\] Atelier\.sequences\.reset_all calls Atelier\.db\.init_schema/);
+});
+
+test('the target of the call: a reset transaction, or a sequence that calls one, runs only with allowDataReset', () => {
+  const { R, marks } = app({ clients: 4 });
+  assert.throws(() => R.guardDataResets(call('Atelier.db.init_schema')), /^Error: Atelier\.db\.init_schema empties or drops tables that hold rows: clients \(4 rows\)\..*Run it with allowDataReset:true only when the user asked/);
+  assert.equal(JSON.parse(marks.get(R.NOT_RUN_KEY)).requestable, 'Atelier.db.init_schema', 'crud-proof matches the mark to what it asked');
+  assert.throws(() => R.guardDataResets(call('Atelier.wrapper')), /^Error: Atelier\.wrapper calls Atelier\.db\.init_schema, which empties/);
+  assert.deepEqual(JSON.parse(marks.get(R.NOT_RUN_KEY)), { kind: 'data_reset', requestable: 'Atelier.wrapper', tables: ['clients (4 rows)'],
+    transaction: 'Atelier.db.init_schema' });
+  // a reset the user asked for still runs, the sequence that does it too
+  R.guardDataResets(call('Atelier.db.init_schema', { allowDataReset: true }));
+  R.guardDataResets(call('Atelier.wrapper', { allowDataReset: true }));
+  assert.equal(marks.size, 0, 'a call that runs leaves no mark');
+  // what empties nothing, a disabled step, a loop of sequences, an unknown target: nothing refused
+  for (const requestable of ['Atelier.db.list_clients', 'Atelier.db.delete_client', 'Atelier.lists', 'Atelier.off', 'Atelier.loop',
+    'Atelier.login', 'Atelier.nope', 'Nope.db.x']) {
+    assert.doesNotThrow(() => R.guardDataResets(call(requestable, { before: ['Atelier.login', 'Atelier.db.list_clients'] })), requestable);
+  }
+  // empty tables: the first seed of a new app runs, in before too
+  const fresh = app({});
+  fresh.R.guardDataResets(call('Atelier.db.list_clients', { before: ['Atelier.db.init_schema'] }));
+  // checked once per call: the second configure of a sequence written like a transaction does not check again
+  const plan = call('Atelier.db.list_clients');
+  R.guardDataResets(plan);
+  assert.equal(plan.resetsChecked, true);
 });

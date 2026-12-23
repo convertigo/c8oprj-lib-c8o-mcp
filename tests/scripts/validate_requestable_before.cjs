@@ -89,7 +89,8 @@ test('requestable-execute declares before, runs it before the call and ends its 
   assert.match(yaml, /if \(C8O\.requestable && C8O\.requestable\.endCall\) \{\s*C8O\.requestable\.endCall\(executionPlan\);/);
   assert.match(yaml, /requestableExecutionResult\.before = executionPlan\.beforeResults;/);
   const util = fs.readFileSync(path.join(root, 'js/util.js'), 'utf8');
-  assert.match(util, /throw new Error\('Execution plan is missing'\);\n  \}\n  C8O\.requestable\.runBefore\(executionPlan\);/);
+  // the data-reset guard of the call and of its before items comes first (trial 5 of 23/12), then before runs
+  assert.match(util, /throw new Error\('Execution plan is missing'\);\n  \}\n[^\n]*\n  C8O\.requestable\.guardDataResets\(executionPlan\);\n  C8O\.requestable\.runBefore\(executionPlan\);/);
   assert.match(fs.readFileSync(path.join(root, 'js/schema_overrides.js'), 'utf8'), /before: \{\n\s*description: "Requestables to run first/);
 });
 

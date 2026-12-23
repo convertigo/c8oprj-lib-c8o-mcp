@@ -138,6 +138,17 @@ test('the refusal is known by the mark of the guard, never by its text', () => {
   const other = clone(REAL.initSchemaRefused.payload);
   other.error.context.variable.attr.value = other.error.context.variable.attr.value.replace('MiniCRM.appdb.init_schema', 'Other.db.init_schema');
   assert.equal(summary('initSchemaRefused', other).status, 'error');
+  // a sequence that calls a reset transaction (trial 5 of 23/12): not run either, and the message names what it calls
+  const via = clone(REAL.initSchemaRefused.payload);
+  via.error.context.variable.attr.value = JSON.stringify({ kind: 'data_reset', requestable: 'MiniCRM.reset_demo',
+    transaction: 'MiniCRM.appdb.init_schema', tables: ['contacts (2 rows)'] });
+  const sequence = summary(null, via);
+  assert.equal(summary('initSchemaRefused', via).status, 'error', 'the mark of another requestable');
+  const { P, ctx } = crudProof();
+  const viaOut = P.summarizeRequestableProof(ctx, via, 'MiniCRM.reset_demo', { warnings: [] });
+  assert.equal(viaOut.status, 'not_run');
+  assert.match(viaOut.message, /^Not run: MiniCRM\.reset_demo calls MiniCRM\.appdb\.init_schema, which empties or drops tables that hold rows \(contacts \(2 rows\)\)/);
+  assert.equal(sequence.status, 'error', 'X.y is not the requestable of the mark');
   // the engine lists every variable of the context: the mark is found among them
   const many = clone(REAL.initSchemaRefused.payload);
   many.error.context.variable = [{ text: '', attr: { name: 'userAgent', value: 'x' } }, many.error.context.variable];
@@ -184,4 +195,18 @@ test('no proof list of the guides names init_schema or a business sequence', () 
     'resources/guides/hsqldb/canonical-sql-statements.md']) {
     assert.match(guidanceText(file), /1\. At creation only, on a new database: `requestable-execute` on `<PROJECT_NAME>\.<CONNECTOR_NAME>\.init_schema`[^\n]*\n[^\n]*Never on an app in use/, file);
   }
+});
+
+// crud-proof with the short name of a sequence (crud_list_agents) answered "There is no transaction named..." without the
+// help on signing in (trial 5 of 23/12): a short name is a transaction of the connector, or else a sequence of the project.
+test('a short proof name is the transaction of the connector, or else the sequence of the project', () => {
+  const { P, ctx } = crudProof();
+  ctx.trimmed = v => (v == null ? '' : String(v).trim());
+  const known = new Set(['Shop.db.list_agents', 'Shop.crud_list_agents', 'Shop.both', 'Shop.db.both']);
+  ctx.resolveQName = qname => (known.has(qname) ? { qname } : null);
+  assert.equal(P.resolveProofRequestableQName(ctx, 'list_agents', 'Shop', 'db'), 'Shop.db.list_agents');
+  assert.equal(P.resolveProofRequestableQName(ctx, 'crud_list_agents', 'Shop', 'db'), 'Shop.crud_list_agents');
+  assert.equal(P.resolveProofRequestableQName(ctx, 'both', 'Shop', 'db'), 'Shop.db.both', 'the transaction first, as before');
+  assert.equal(P.resolveProofRequestableQName(ctx, 'nowhere', 'Shop', 'db'), 'Shop.db.nowhere', 'unknown: as before');
+  assert.equal(P.resolveProofRequestableQName(ctx, 'Shop.crud_list_agents', 'Shop', 'db'), 'Shop.crud_list_agents');
 });
