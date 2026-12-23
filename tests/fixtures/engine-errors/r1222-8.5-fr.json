@@ -1,5 +1,5 @@
 {
-  "_source": "Real answers of requestable-execute on a headless Convertigo 8.5 engine (engine-a19fix, French locale), 23/12/2026, project R1222 made for the test. Context ids and timestamps removed.",
+  "_source": "Real answers of requestable-execute on a headless Convertigo 8.5 engine (engine-a19fix, French locale), 23/12/2026, project R1222 made for the test. Context ids and timestamps removed. Second round (23/12, instance r1223, project R1223): convert, sleep, nullConvert, missingMethod and scriptRefusal: a value Rhino cannot convert or a Java method it cannot find, reported as an evaluation error.",
   "errors": {
     "compile": {
       "code": "-1",
@@ -104,6 +104,54 @@
         "cause": "SyntaxError: erreur de syntaxe (expression#1(Function)#1)",
         "line": 1
       }
+    },
+    "convert": {
+      "code": "-1",
+      "message": "Step R1223.sq:convert.st:Script (SimpleStep) failed: Impossible de convertir x en java.lang.Integer.",
+      "details": "Unable to evaluate step expression code for 'expression' property or variable.\nStep: \"Script (priority:0)\"\nA Javascript evaluation error has occured: Impossible de convertir x en java.lang.Integer (expression#1)",
+      "exception": "com.twinsoft.convertigo.engine.EngineException",
+      "stacktrace": "com.twinsoft.convertigo.engine.EngineException: An exception occured while executing step\n\tat com.twinsoft.convertigo.beans.core.Step.execute(Step.java:666)\nCaused by: com.twinsoft.convertigo.engine.EngineException: Unable to evaluate step expression code for 'expression' property or variable.\n\tat com.twinsoft.convertigo.beans.core.Step.evaluate(Step.java:877)",
+      "engineMessage": "An exception occured while executing step",
+      "failure": {
+        "step": "R1223.sq:convert.st:Script (SimpleStep)",
+        "cause": "Impossible de convertir x en java.lang.Integer"
+      }
+    },
+    "sleep": {
+      "code": "-1",
+      "message": "Step R1223.sq:sleep.st:Script (SimpleStep) failed: Impossible de convertir dix en java.lang.Long.",
+      "details": "Unable to evaluate step expression code for 'expression' property or variable.\nStep: \"Script (priority:0)\"\nA Javascript evaluation error has occured: Impossible de convertir dix en java.lang.Long (expression#1)",
+      "exception": "com.twinsoft.convertigo.engine.EngineException",
+      "stacktrace": "com.twinsoft.convertigo.engine.EngineException: An exception occured while executing step\n\tat com.twinsoft.convertigo.beans.core.Step.execute(Step.java:666)\nCaused by: com.twinsoft.convertigo.engine.EngineException: Unable to evaluate step expression code for 'expression' property or variable.\n\tat com.twinsoft.convertigo.beans.core.Step.evaluate(Step.java:877)",
+      "engineMessage": "An exception occured while executing step",
+      "failure": {
+        "step": "R1223.sq:sleep.st:Script (SimpleStep)",
+        "cause": "Impossible de convertir dix en java.lang.Long"
+      }
+    },
+    "nullConvert": {
+      "code": "-1",
+      "message": "Step R1223.sq:missing.st:Script (SimpleStep) failed: Impossible de convertir null en java.lang.Integer.",
+      "details": "Unable to evaluate step expression code for 'expression' property or variable.\nStep: \"Script (priority:0)\"\nA Javascript evaluation error has occured: Impossible de convertir null en java.lang.Integer (expression#1)",
+      "exception": "com.twinsoft.convertigo.engine.EngineException",
+      "stacktrace": "com.twinsoft.convertigo.engine.EngineException: An exception occured while executing step\n\tat com.twinsoft.convertigo.beans.core.Step.execute(Step.java:666)\nCaused by: com.twinsoft.convertigo.engine.EngineException: Unable to evaluate step expression code for 'expression' property or variable.\n\tat com.twinsoft.convertigo.beans.core.Step.evaluate(Step.java:877)",
+      "engineMessage": "An exception occured while executing step",
+      "failure": {
+        "step": "R1223.sq:missing.st:Script (SimpleStep)",
+        "cause": "Impossible de convertir null en java.lang.Integer"
+      }
+    },
+    "missingMethod": {
+      "code": "-1",
+      "message": "Step R1223.sq:nullget.st:Script (SimpleStep) failed: La méthode 'java.util.ArrayList.get(null)' est introuvable.",
+      "details": "Unable to evaluate step expression code for 'expression' property or variable.\nStep: \"Script (priority:0)\"\nA Javascript evaluation error has occured: La méthode 'java.util.ArrayList.get(null)' est introuvable (expression#1)",
+      "exception": "com.twinsoft.convertigo.engine.EngineException",
+      "stacktrace": "com.twinsoft.convertigo.engine.EngineException: An exception occured while executing step\n\tat com.twinsoft.convertigo.beans.core.Step.execute(Step.java:666)\nCaused by: com.twinsoft.convertigo.engine.EngineException: Unable to evaluate step expression code for 'expression' property or variable.\n\tat com.twinsoft.convertigo.beans.core.Step.evaluate(Step.java:877)",
+      "engineMessage": "An exception occured while executing step",
+      "failure": {
+        "step": "R1223.sq:nullget.st:Script (SimpleStep)",
+        "cause": "La méthode 'java.util.ArrayList.get(null)' est introuvable"
+      }
     }
   },
   "batchRunPayload": {
@@ -142,5 +190,6 @@
       }
     }
   },
-  "refusal": "Refused without running anything: the engine could not compile the script of R1222.compile 2 times in this conversation, on this same code (its steps, the sequences and transactions they call, the js/ files included) with nothing written since: \"Step R1222.sq:compile.st:Script (SimpleStep) failed: erreur de syntaxe (expression#1)\". Read the step or the js/ file it names (databaseobject-tree-get, project-js-get), fix the code, then run it again; if nothing explains it, tell the user what fails instead of trying again."
+  "refusal": "Refused without running anything: the engine could not compile the script of R1222.compile 2 times in this conversation, on this same code (its steps, the sequences and transactions they call, the js/ files included) with nothing written since: \"Step R1222.sq:compile.st:Script (SimpleStep) failed: erreur de syntaxe (expression#1)\". Read the step or the js/ file it names (databaseobject-tree-get, project-js-get), fix the code, then run it again; if nothing explains it, tell the user what fails instead of trying again.",
+  "scriptRefusal": "Refused without running anything: this same run of R1223.compile, with the same code (its steps, the sequences and transactions they call, the js/ files included) and the same values, already failed 2 times in this conversation on this error, with nothing written since: \"Step R1223.sq:compile.st:Script (SimpleStep) failed: erreur de syntaxe (expression#1)\". Running it again as it is gives that error. Change the code (read the step or the js/ file it names with databaseobject-tree-get or project-js-get, then fix it) or the values of the call, then run it; if nothing explains it, tell the user what fails instead of trying again."
 }

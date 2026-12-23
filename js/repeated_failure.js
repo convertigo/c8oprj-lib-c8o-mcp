@@ -206,22 +206,27 @@ if (typeof C8O === "undefined") {
     }
   };
 
-  // ---- A script error that comes back on unchanged code -------------------------------------------------------------
+  // ---- A script error that comes back on unchanged code and values ------------------------------------------------
   // A sequence failed 12 times in a row on the same script error (TigoAccess 40903a3a, 22/12). A script error is kept
-  // per (requestable, digest of its code): its steps, the sequences and transactions they call and the js/ files
-  // included, followed through. Only a script the engine cannot compile ("A Javascript evaluation error", not a
-  // wrapped Java exception) depends on the code alone: from its SCRIPT_REFUSE_FROM-th run on the same code, with nothing written in the
-  // conversation since the last failure, the run is refused. Any other script error (TypeError, a SyntaxError of
-  // JSON.parse or eval, ReferenceError) may depend on the data, the symbols or the session: it is kept with the values
-  // and only noted.
+  // per run: the requestable, the digest of its code (its steps, the sequences and transactions they call and the js/
+  // files included, followed through) and the values of the call. From the SCRIPT_REFUSE_FROM-th run with this same code
+  // and these same values, with nothing written in the conversation since the last failure, a run that failed each time
+  // on an error the engine reports as "A Javascript evaluation error" (not a wrapped Java exception) is refused. That
+  // text covers a script Rhino cannot compile, but also a value Rhino cannot convert or a Java method it cannot find for
+  // the values given ("new java.lang.String(s).substring(debut)" with debut = "x", trial of 23/12): run with other values,
+  // or with a branch or an include the values choose, the run goes ahead and the failure is only noted. Any other script
+  // error (TypeError, a SyntaxError of JSON.parse or eval, ReferenceError) may depend on the data, the symbols or the
+  // session: it is only noted.
   api.SCRIPT = /\b(EcmaError|EvaluatorException|SyntaxError|ReferenceError|TypeError|RangeError|URIError|InternalError)\b|A Javascript (runtime |evaluation )?error has occured/;
-  // The engine's own text for a script it cannot compile (Step.java: "A Javascript evaluation error has occured: <Rhino
-  // message>", the Rhino message in the engine's language), the fixed part only. The same text wraps a Java exception
-  // of the script ("Wrapped java.net.MalformedURLException…"), which depends on the data: not a compile error.
+  // The engine's own text for an error Rhino raised while it evaluated the script (Step.java: "A Javascript evaluation
+  // error has occured: <Rhino message>", the Rhino message in the engine's language), the fixed part only: a script it
+  // cannot compile, a value it cannot convert, a Java method it cannot find. The same text wraps a Java exception of the
+  // script ("Wrapped java.net.MalformedURLException…"), which depends on the data and the services called: never refused.
   api.COMPILE = /A Javascript evaluation error has occured: (?!Wrapped )/;
   api.SCRIPT_REFUSE_FROM = 3;
 
-  // {code, values}: the digests a run of requestable is known by, from the digest source of its code. null without code.
+  // {code, values}: the digests a run of requestable is known by, from the digest source of its code; values adds the
+  // values of the call. null without code.
   api.scriptKeys = function (requestable, variables, code) {
     if (!text(code).length) {
       return null;
@@ -239,7 +244,7 @@ if (typeof C8O === "undefined") {
       error.failure && typeof error.failure === "object" ? error.failure.exception : ""].map(text).join("\n");
   }
 
-  // The cause of a compile error as the engine gives it: the first line of the message, and the place the Rhino message
+  // The cause of an evaluation error as the engine gives it: the first line of the message, and the place the Rhino message
   // names, 300 characters at most.
   api.compileCause = function (error) {
     var e = error && typeof error === "object" ? error : { message: text(error) };
@@ -251,20 +256,21 @@ if (typeof C8O === "undefined") {
     return line.length > 300 ? line.substring(0, 299) + "…" : line;
   };
 
-  // {cause, count} when the run (its keys) already failed SCRIPT_REFUSE_FROM - 1 times on the same code with a script
-  // the engine cannot compile, and nothing was written since (writeMark unchanged), else null.
+  // {cause, count} when the run (its keys: same code, same values) already failed SCRIPT_REFUSE_FROM - 1 times on the same
+  // evaluation error, and nothing was written since (writeMark unchanged), else null.
   api.scriptCheck = function (store, scope, keys, now, writeMark) {
     if (!store || !scope || !keys) {
       return null;
     }
-    var known = readScope(store, scope, now).e[keys.code];
+    var known = readScope(store, scope, now).e[keys.values];
     if (!known || known.c !== 1 || Number(known.n) < api.SCRIPT_REFUSE_FROM - 1 || text(known.w) !== text(writeMark)) {
       return null;
     }
     return { cause: String(known.cause), count: Number(known.n) };
   };
 
-  // A failure of a run with its keys, counted when it is a script error: {count, compile}. {count: 0} otherwise.
+  // A failure of a run with its keys, counted per code and values when it is a script error: {count, compile}, compile
+  // when the engine reports an evaluation error. {count: 0} otherwise.
   api.scriptFailed = function (store, scope, requestable, error, keys, now, writeMark) {
     var all = errorText(error);
     if (!store || !scope || !keys || !api.SCRIPT.test(all)) {
@@ -272,13 +278,14 @@ if (typeof C8O === "undefined") {
     }
     var compile = api.COMPILE.test(all);
     var cause = api.causeOf(error);
-    // what the refusal quotes: the step and the Rhino message with its place ("(js/inner.js#1)"), unmasked: a compile
-    // error quotes code, not data (only a compile error is ever refused)
+    // what the refusal quotes: the step and the Rhino message with its place ("(js/inner.js#1)"), as the engine gave it to
+    // this same run (only an evaluation error is ever refused)
     var shown = compile ? api.compileCause(error) : cause;
     var state = readScope(store, scope, now);
-    var key = compile ? keys.code : keys.values;
+    var key = keys.values;
     var kind = api.host.digest("repeated-failure 1\ncause\n" + cause);
-    var same = state.e[key] && state.e[key].k === kind && (!compile || text(state.e[key].w) === text(writeMark));
+    var same = state.e[key] && state.e[key].k === kind && Number(state.e[key].c || 0) === (compile ? 1 : 0) &&
+      (!compile || text(state.e[key].w) === text(writeMark));
     var count = same ? Number(state.e[key].n || 0) + 1 : 1;
     state.e[key] = { r: api.host.digest("repeated-failure 1\nrequestable\n" + text(requestable)), k: kind, n: count,
       c: compile ? 1 : 0, w: text(writeMark), cause: shown, at: now };

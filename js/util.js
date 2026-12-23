@@ -1241,8 +1241,9 @@ C8O.requestable._writeMark = function () {
   }
 };
 
-// A sequence whose script the engine could not compile twice on this same code, with nothing written in the
-// conversation since, is refused before a third run: running it again gives that error (js/repeated_failure.js).
+// A sequence run that failed twice on the same evaluation error of a script (a script Rhino cannot compile, a value it
+// cannot convert, a Java method it cannot find), with this same code and these same values and nothing written in the
+// conversation since, is refused before a third run: it gives that error again (js/repeated_failure.js).
 C8O.requestable.guardScriptRun = function (executionPlan, project, sequence) {
   var repeated = C8O.requestable._repeatedFailure();
   if (!repeated || typeof repeated.scriptKeys !== 'function' || !project || !sequence) {
@@ -1258,11 +1259,12 @@ C8O.requestable.guardScriptRun = function (executionPlan, project, sequence) {
   if (!refused) {
     return;
   }
-  throw new Error('Refused without running anything: the engine could not compile the script of ' + executionPlan.requestable +
-    ' ' + refused.count + ' times in this conversation, on this same code (its steps, the sequences and transactions they ' +
-    'call, the js/ files included) with nothing written since: "' + refused.cause + '". Read the step or the js/ file it ' +
-    'names (databaseobject-tree-get, project-js-get), fix the code, then run it again; if nothing explains it, tell the ' +
-    'user what fails instead of trying again.');
+  throw new Error('Refused without running anything: this same run of ' + executionPlan.requestable + ', with the same code ' +
+    '(its steps, the sequences and transactions they call, the js/ files included) and the same values, already failed ' +
+    refused.count + ' times in this conversation on this error, with nothing written since: "' + refused.cause + '". ' +
+    'Running it again as it is gives that error. Change the code (read the step or the js/ file it names with ' +
+    'databaseobject-tree-get or project-js-get, then fix it) or the values of the call, then run it; if nothing explains ' +
+    'it, tell the user what fails instead of trying again.');
 };
 
 // A transaction run with the SQL and the values that the database already refused while reading them answers the same
@@ -1332,10 +1334,10 @@ C8O.requestable.afterCall = function (executionPlan, result) {
         executionPlan.writeMark || '') : { count: 0 };
     if (script && script.count >= repeated.SCRIPT_REFUSE_FROM - 1) {
       result.error.scriptNote = 'Failure ' + script.count + ' of ' + executionPlan.requestable + ' with this same script ' +
-        'error on this same code' + (script.compile ?
-          ': the engine cannot compile it, so the next run is refused until the code changes or something is written. ' :
-          ' and these same values: it fails again unless the data, the symbols or the session it reads changed. ') +
-        'Fix the step or the js/ file the error names first.';
+        'error, on this same code and these same values' + (script.compile ?
+          ': the next run with this code and these values is refused, until one of them changes or something is written. ' :
+          ': it fails again unless the data, the symbols or the session it reads changed. ') +
+        'Fix the step or the js/ file the error names, or the values, first.';
     }
     var count = repeated.recordFailure(context, executionPlan.requestable, result.error, executionPlan.runDigest || null);
     if (count >= repeated.NOTE_FROM) {

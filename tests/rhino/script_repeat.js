@@ -1,7 +1,8 @@
-// Run in Rhino 1.9.3 (validate_rhino_round_2312.cjs): the refusal of a script the engine cannot compile, with the real
-// Java of the engine (SHA-256, ConcurrentHashMap) and real error answers of an 8.5 engine
-// (tests/fixtures/engine-errors/r1222-8.5-fr.json). The engine writes "A Javascript evaluation error has occured: <Rhino
-// message in its language>" for a compile error, the same words before "Wrapped …" for a Java exception of the data.
+// Run in Rhino 1.9.3 (validate_rhino_round_2312.cjs): the refusal of a run that failed twice on the same evaluation error
+// with the same code and the same values, with the real Java of the engine (SHA-256, ConcurrentHashMap) and real error
+// answers of an 8.5 engine (tests/fixtures/engine-errors/r1222-8.5-fr.json). The engine writes "A Javascript evaluation
+// error has occured: <Rhino message in its language>" for a script Rhino cannot compile, and also for a value it cannot
+// convert or a Java method it cannot find; the same words before "Wrapped …" for a Java exception of the data.
 load("tests/rhino/harness.js");
 var C8O = {};
 load("js/repeated_failure.js");
@@ -16,10 +17,11 @@ function conversation(id) {
   };
 }
 
-test("only the compile errors are compile errors: not a wrapped Java exception, a TypeError, JSON.parse, new Function", function () {
+test("the evaluation errors are the ones the engine reports so: not a wrapped Java exception, a TypeError, JSON.parse, new Function", function () {
   var ctx = conversation("rhino-1");
   var keys = R.scriptKeys("R1222.x", {}, "code");
-  var kinds = { compile: true, includer: true, runtime: false, parse: false, wrapped: false, thrower: false, newFunction: false };
+  var kinds = { compile: true, includer: true, convert: true, sleep: true, nullConvert: true, missingMethod: true, runtime: false,
+    parse: false, wrapped: false, thrower: false, newFunction: false };
   Object.keys(kinds).forEach(function (kind) {
     var out = R.recordScriptFailure(ctx, "R1222." + kind, REAL.errors[kind], R.scriptKeys("R1222." + kind, {}, "code"), "");
     assert.equal(out.count, 1, kind + " is a script error");
@@ -28,7 +30,7 @@ test("only the compile errors are compile errors: not a wrapped Java exception, 
   assert.equal(R.recordScriptFailure(ctx, "R1222.x", REAL.errors.unknownSequence, keys, "").count, 0, "not a script error");
 });
 
-test("the third run of the same code that does not compile is refused, with a readable cause and its place", function () {
+test("the third run with the same code and the same values is refused, with a readable cause and its place", function () {
   var ctx = conversation("rhino-2");
   var keys = R.scriptKeys("R1222.includer", {}, "steps and js/outer.js, js/inner.js");
   assert.equal(R.scriptRefusal(ctx, keys, ""), null);
@@ -39,9 +41,23 @@ test("the third run of the same code that does not compile is refused, with a re
   var refusal = R.scriptRefusal(ctx, keys, "");
   assert.ok(refusal, "refused at the third run");
   assert.equal(refusal.cause, "Step R1222.sq:includer.st:Script (SimpleStep) failed: erreur de syntaxe (js/inner.js#1)");
-  // something written in the conversation lifts it, and so does a change of the code
+  // something written in the conversation lifts it, and so does a change of the code or of the values (an include whose
+  // name comes from a variable, a branch the values choose)
   assert.equal(R.scriptRefusal(ctx, keys, "1798025900000:1"), null);
   assert.equal(R.scriptRefusal(ctx, R.scriptKeys("R1222.includer", {}, "fixed code"), ""), null);
+  assert.equal(R.scriptRefusal(ctx, R.scriptKeys("R1222.includer", { fichier: "good" }, "steps and js/outer.js, js/inner.js"), ""), null);
+});
+
+test("a value Rhino cannot convert: two failures with debut = x, the run with debut = 2 goes (trial of 23/12)", function () {
+  ["convert", "sleep", "nullConvert", "missingMethod"].forEach(function (kind) {
+    var ctx = conversation("rhino-data-" + kind);
+    var code = "var s = new java.lang.String('abcdef'); s.substring(debut);";
+    var wrong = R.scriptKeys("R1223." + kind, { debut: "x" }, code);
+    R.recordScriptFailure(ctx, "R1223." + kind, REAL.errors[kind], wrong, "");
+    assert.equal(R.recordScriptFailure(ctx, "R1223." + kind, REAL.errors[kind], wrong, "").compile, true, kind);
+    assert.equal(R.scriptRefusal(ctx, R.scriptKeys("R1223." + kind, { debut: "2" }, code), ""), null, kind + ": the right value runs");
+    assert.ok(R.scriptRefusal(ctx, wrong, ""), kind + ": the same wrong value a third time is refused");
+  });
 });
 
 test("data errors are never refused, however many times they come back", function () {
