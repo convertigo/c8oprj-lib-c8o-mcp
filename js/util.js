@@ -820,22 +820,119 @@ C8O.requestable._resetExecutionState = function (executionPlan, seqStep, txStep)
  * Configures the CallSequence/CallTransaction steps inside tools_requestable_execute
  * so that sequences/transactions can be invoked without relying on a separate internal_call.
  */
-// Tables a SQL text empties or drops: DELETE FROM t with no WHERE, TRUNCATE TABLE t, DROP TABLE t (and DROP SCHEMA as *).
-C8O.requestable.resetTables = function (sql) {
-  var text = String(sql || '').replace(/--[^\n]*/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ');
-  var tables = [];
-  var statements = text.split(';');
+// Tables a SQL text empties or drops: DELETE FROM t with no WHERE (or one that is always true: 1=1, TRUE), TRUNCATE t,
+// DROP TABLE t, u (and DROP SCHEMA as *). The forms of the usual databases, not a SQL parser: names between "", `` or [],
+// an alias, no FROM or no TABLE. In doubt the table is listed; a DELETE with a real condition never is.
+// A gap is a space, or nothing before a quoted name (DELETE FROM`t`).
+C8O.requestable._sqlPatterns = (function () {
+  var name = '(?:"[^"]+"|`[^`]+`|\\[[^\\]]+\\]|[^\\s.,;(){}=\'"`\\[\\]]{1,256})';
+  var table = name + '(?: ?\\. ?' + name + ')*';
+  var gap = '(?: |(?=["`\\[]))';
+  return {
+    name: new RegExp(name, 'g'),
+    remove: new RegExp('^DELETE (?:(?:LOW_PRIORITY|QUICK|IGNORE) )*(?:(?:' + name + ' )?FROM' + gap + ')?(?:ONLY )?(?!FROM\\b)(' + table +
+      ')(?: ?(?:AS )?(?!(?:WHERE|FROM)\\b)(?:"[^"]+"|`[^`]+`|\\[[^\\]]+\\]|[A-Za-z_]\\w{0,127}))?(?: ?WHERE\\b(.*?))?(?: RETURNING\\b.*)?$', 'i'),
+    drop: /^(?:TRUNCATE(?: TABLE)?|DROP (?:TEMPORARY )?TABLE)(?: IF EXISTS)?(?= |["`\[])/i,
+    list: new RegExp('(?:^|,) ?(?:ONLY )?(' + table + ')', 'gi'),
+    schema: /^(?:DROP|TRUNCATE) SCHEMA\b/i,
+    always: /^(?:TRUE|[1-9]\d*|('?\w+'?)=\1)$/i
+  };
+})();
+
+// One statement without its comments, a string kept when it is one word ('1') and emptied otherwise. mysql: \ escapes a
+// quote in a string and # opens a comment. A string or a comment left open goes to the end.
+C8O.requestable._sqlWithoutText = function (statement, mysql) {
+  var opening = mysql ? /['"`#]|--|\/\*/g : /['"`]|--|\/\*/g;
+  var out = [];
+  var from = 0;
+  var found;
+  while ((found = opening.exec(statement)) !== null) {
+    var open = found[0];
+    var start = found.index;
+    out.push(statement.substring(from, start));
+    if (open === '--' || open === '#') {
+      // the engine puts a statement on one line before it runs it: the comment goes to its end
+      return out.join('');
+    }
+    var bracket = open === "'" ? /\[[^\]'"]{0,128}$/.exec(statement.substring(Math.max(from, start - 130), start)) : null;
+    var closed = bracket ? /^'[^\]'"]{0,128}\]/.exec(statement.substr(start, 130)) : null;
+    if (closed) {
+      // [l'ordre] is a name
+      out.push(closed[0]);
+      from = opening.lastIndex = start + closed[0].length;
+      continue;
+    }
+    var close = open === '/*' ? '*/' : open;
+    var end = statement.indexOf(close, start + open.length);
+    while (mysql && (open === "'" || open === '"') && end > 0 && /(?:^|[^\\])(?:\\\\)*\\$/.test(statement.substring(Math.max(start + 1, end - 64), end))) {
+      end = statement.indexOf(close, end + 1);
+    }
+    if (end < 0) {
+      return out.join('');
+    }
+    var text = statement.substring(start, end + close.length);
+    out.push(open === '/*' ? ' ' : open === "'" && !/^'\w*'$/.test(text) ? "''" : text);
+    from = opening.lastIndex = end + close.length;
+  }
+  out.push(statement.substring(from));
+  return out.join('');
+};
+
+// The tables as written in the SQL, in the order they are emptied. The engine cuts the SQL at every ;, in a string or a
+// comment too, and puts each statement on one line, so that a -- comment hides all that follows it, a WHERE included. In
+// doubt, more is listed: a \ or a # does not read the same in every database (both readings count), a statement the engine
+// skips because it starts with a -- line is read without that line, and a string or a comment left open does not end the
+// reading: the engine may skip the statement, or the database read it otherwise (SQLite closes a comment at the end;
+// $$, q'', a comment within a comment).
+C8O.requestable._resetTargets = function (sql) {
+  var patterns = C8O.requestable._sqlPatterns;
+  var targets = [];
+  var add = function (target) {
+    if (targets.indexOf(target) < 0) {
+      targets.push(target);
+    }
+  };
+  var statements = String(sql || '').split(';');
   for (var i = 0; i < statements.length; i++) {
-    var statement = statements[i].replace(/\s+/g, ' ').trim();
-    var m = /^DELETE FROM ([A-Za-z_"][\w."]*)\s*$/i.exec(statement) || /^TRUNCATE TABLE ([A-Za-z_"][\w."]*)/i.exec(statement) ||
-      /^DROP TABLE (?:IF EXISTS )?([A-Za-z_"][\w."]*)/i.exec(statement);
-    if (m) {
-      tables.push(m[1].replace(/"/g, '').split('.').pop());
-    } else if (/^DROP SCHEMA\b/i.test(statement)) {
-      tables.push('*');
+    var text = statements[i].replace(/^\s*(?:--[^\n]*\n\s*)+/, '');
+    var readings = [C8O.requestable._sqlWithoutText(text, false)];
+    if (/[\\#]/.test(text)) {
+      readings.push(C8O.requestable._sqlWithoutText(text, true));
+    }
+    for (var r = 0; r < readings.length; r++) {
+      var statement = readings[r].replace(/\s+/g, ' ').trim();
+      if (patterns.schema.test(statement)) {
+        add('*');
+        continue;
+      }
+      var remove = patterns.remove.exec(statement);
+      if (remove) {
+        if (remove[2] === undefined || remove[2] === null || patterns.always.test(remove[2].replace(/[\s()]/g, ''))) {
+          add(remove[1]);
+        }
+        continue;
+      }
+      var drop = patterns.drop.exec(statement);
+      if (drop) {
+        var names = statement.substring(drop[0].length);
+        var found;
+        patterns.list.lastIndex = 0;
+        while ((found = patterns.list.exec(names)) !== null) {
+          add(found[1]);
+        }
+      }
     }
   }
-  return tables;
+  return targets;
+};
+
+// The table alone, without its schema and its quotes.
+C8O.requestable._tableName = function (target) {
+  return target === '*' ? '*' : target.match(C8O.requestable._sqlPatterns.name).pop().replace(/["`\[\]]/g, '');
+};
+
+C8O.requestable.resetTables = function (sql) {
+  return C8O.requestable._resetTargets(sql).map(C8O.requestable._tableName);
 };
 
 // An agent ran init_schema by hand on an app in use to apply a schema change: its seed deleted every row and put the
@@ -869,11 +966,11 @@ C8O.requestable.guardDataReset = function (executionPlan, how) {
   if (!tx || typeof tx.getSqlQuery !== 'function') {
     return;
   }
-  var tables = C8O.requestable.resetTables(tx.getSqlQuery());
-  if (!tables.length) {
+  var targets = C8O.requestable._resetTargets(tx.getSqlQuery());
+  if (!targets.length) {
     return;
   }
-  var counts = C8O.requestable._countRows(connector, tables);
+  var counts = C8O.requestable._countRows(connector, targets.map(C8O.requestable._tableName), targets);
   var full = [];
   for (var t = 0; t < counts.length; t++) {
     if (counts[t].rows > 0) {
@@ -1063,7 +1160,8 @@ C8O.requestable.guardDataResets = function (executionPlan) {
   }
 };
 
-C8O.requestable._countRows = function (connector, tables) {
+// written: the tables as the SQL writes them (with their schema and quotes), in the order of tables.
+C8O.requestable._countRows = function (connector, tables, written) {
   var out = [];
   var jdbc = null;
   try {
@@ -1085,28 +1183,39 @@ C8O.requestable._countRows = function (connector, tables) {
     try { user = String(connector.getRealJdbcUserName() || ''); } catch (_noUser) {}
     try { password = String(connector.getRealJdbcUserPassword() || ''); } catch (_noPassword) {}
     jdbc = java.sql.DriverManager.getConnection(url, user, password);
-    var names = [];
-    if (tables.indexOf('*') >= 0) {
+    var quote = String(jdbc.getMetaData().getIdentifierQuoteString() || '').trim();
+    // each table with the ways to read it: as the SQL writes it, which is the table it empties, then its name alone and
+    // its name quoted
+    var reads = [];
+    for (var n = 0; n < tables.length; n++) {
+      if (tables[n] !== '*') {
+        reads.push({ table: tables[n], from: [written ? written[n] : tables[n], tables[n], quote + tables[n] + quote] });
+        continue;
+      }
       var rs = jdbc.getMetaData().getTables(null, null, '%', ['TABLE']);
       while (rs.next()) {
         var schema = String(rs.getString('TABLE_SCHEM') || '');
         if (!/^(INFORMATION_SCHEMA|SYSTEM_LOBS|SYS|pg_catalog)$/i.test(schema)) {
-          names.push(String(rs.getString('TABLE_NAME')));
+          var name = String(rs.getString('TABLE_NAME'));
+          var exact = quote + name + quote;
+          reads.push({ table: name, from: [schema.length ? quote + schema + quote + '.' + exact : exact, exact, name] });
         }
       }
       rs.close();
     }
-    names = names.concat(tables.filter(function (name) { return name !== '*'; }));
-    for (var i = 0; i < names.length; i++) {
-      var statement = jdbc.createStatement();
-      try {
-        var count = statement.executeQuery('SELECT COUNT(*) FROM ' + names[i]);
-        out.push({ table: names[i], rows: count.next() ? Number(count.getLong(1)) : 0 });
-      } catch (_noTable) {
-        out.push({ table: names[i], rows: 0 });
-      } finally {
-        statement.close();
+    for (var i = 0; i < reads.length; i++) {
+      var rows = null;
+      for (var w = 0; w < reads[i].from.length && rows === null; w++) {
+        var statement = jdbc.createStatement();
+        try {
+          var count = statement.executeQuery('SELECT COUNT(*) FROM ' + reads[i].from[w]);
+          rows = count.next() ? Number(count.getLong(1)) : 0;
+        } catch (_noTable) {
+        } finally {
+          statement.close();
+        }
       }
+      out.push({ table: reads[i].table, rows: rows === null ? 0 : rows });
     }
   } catch (_unreachable) {
     // A database that cannot be read has no rows to keep: the transaction runs as before.
