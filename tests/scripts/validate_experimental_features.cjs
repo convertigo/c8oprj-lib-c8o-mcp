@@ -131,7 +131,8 @@ function sandbox(switchState, beans, showExperimental) {
         normalizeValue: (descriptor, value) => value,
         _propertyKindFromType: () => 'boolean',
         _exampleValueForKind: (kind, value) => value,
-        _getBooleanDescriptorFlag: () => false
+        _getBooleanDescriptorFlag: () => false,
+        _isMarkedNull: () => false
       },
       palette: { splitDescription: (text) => ({ short: String(text).split('|')[0], long: '' }) },
       util: { fromFqcn: (fqcn) => String(fqcn).replace(/^com\.twinsoft\.convertigo\.beans\./, '') }
