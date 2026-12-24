@@ -369,3 +369,12 @@ test('an ignored property makes the operation partial, never a success, and the 
   assert.match(JSON.stringify(both.errors), /takes a number/);
   assert.deepEqual(counts(apply({ name: 'Other' })), ['partial', 0, 1, 0]);
 });
+
+test('palette-describe lists every property, and the value of an enum rather than its label', () => {
+  const ctx = load(['js/util.js', 'js/databaseobject.js', 'js/palette.js']);
+  const hints = Array.from({ length: 60 }, (_, i) => ({ name: 'p' + i, kind: 'string', exampleValue: 'x' }));
+  assert.equal(ctx.C8O.palette._buildTemplateFromPropertyHints({ className: 'ngx.components.UIDynamicElement#Input' }, hints).propertyHints.length, 60);
+  const constants = [{ name: () => 'onWillEnter', toString: () => 'pageWillEnter' }];
+  const allowed = plain(ctx.C8O.dbo._describeAllowedValues({ getName: () => 'viewEvent', getPropertyType: () => ({ isEnum: () => true, getEnumConstants: () => constants }) }, null, 'string'));
+  assert.deepEqual(allowed, [{ value: 'onWillEnter', label: 'pageWillEnter' }]);
+});

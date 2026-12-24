@@ -10,7 +10,6 @@ C8O.palette._describeSummaryCache = {};
 C8O.palette._listCountCache = {};
 
 C8O.palette._MAX_TEMPLATE_PROPS = 12;
-C8O.palette._MAX_PROPERTY_HINTS = 32;
 C8O.palette._NULL_SENTINEL = "__c8o_palette_null__";
 C8O.palette._DESCRIBE_CACHE_KEY = "c8o.palette.describeSummary";
 C8O.palette._COUNT_CACHE_KEY = "c8o.palette.listCounts";
@@ -62,9 +61,6 @@ C8O.palette._buildTemplateFromPropertyHints = function (options, propHints) {
       continue;
     }
     visibleHints.push(hint);
-    if (visibleHints.length >= C8O.palette._MAX_PROPERTY_HINTS) {
-      break;
-    }
   }
   if (!visibleHints.length) {
     return null;
