@@ -1586,6 +1586,12 @@ include("js/sql_dialect.js");
     return null;
   }
 
+  // A property the call gave and the object did not take: the operation is partial, never a success.
+  function noteUnwritten(report, scopeName, propertyName) {
+    report.unwritten = report.unwritten || [];
+    report.unwritten.push(scopeName + "." + String(propertyName || "?"));
+  }
+
   function applyProperties(ctx, dbo, rawProperties, scopeName, report) {
     var localErrors = [];
     var propertiesInput = rawProperties;
@@ -1627,10 +1633,14 @@ include("js/sql_dialect.js");
       var ionName = rawName === "Name" && /\.UIDynamicElement$/.test(String(dbo && dbo.getClass ? dbo.getClass().getName() : ""));
       if (reservedKeys[normalized] && !ionName) {
         if (normalized === "name") {
+          if (String(updates[rawName]) === String(dbo.getName())) {
+            continue;
+          }
           report.warnings.push(scopeName + ": property '" + rawName + "' ignored. Use databaseobject-rename.");
         } else {
           report.warnings.push(scopeName + ": reserved property '" + rawName + "' ignored.");
         }
+        noteUnwritten(report, scopeName, rawName);
         continue;
       }
       // A value tree-get cut in the middle is not the property's value: writing it back would lose the cut part.
@@ -1665,6 +1675,7 @@ include("js/sql_dialect.js");
         skippedNames.push(skippedEntry && typeof skippedEntry === "object"
           ? String(skippedEntry.name || skippedEntry.property || "?") + (skippedEntry.reason ? " (" + skippedEntry.reason + ")" : "")
           : String(skippedEntry));
+        noteUnwritten(report, scopeName, skippedEntry && skippedEntry.name);
       }
       report.warnings.push(scopeName + ": " + skipped.length + " property(ies) skipped: " + skippedNames.join(", ") + ".");
     }
@@ -2423,7 +2434,7 @@ include("js/sql_dialect.js");
         if (report.errors.length > 0) {
           report.status = report.applied.length > 0 ? "partial" : "failed";
         } else {
-          report.status = "applied";
+          report.status = report.unwritten ? "partial" : "applied";
         }
       } catch (opError) {
         var normalizedError = null;
@@ -2460,7 +2471,6 @@ include("js/sql_dialect.js");
         }
       } else if (report.status === "partial") {
         ctx.summary.partialOps += 1;
-        ctx.summary.successfulOps += 1;
         ctx.summary.applied += 1;
       } else {
         ctx.summary.successfulOps += 1;
@@ -2576,6 +2586,15 @@ include("js/sql_dialect.js");
       message = ctx.summary.failedOps > 0 || globalErrors.length > 0
         ? "Batch apply completed with errors."
         : "Batch apply completed with warnings.";
+      var unwritten = [];
+      for (var ur = 0; ur < opReports.length; ur++) {
+        unwritten = unwritten.concat((opReports[ur] && opReports[ur].unwritten) || []);
+      }
+      if (unwritten.length) {
+        message += " Not written: " + unwritten.slice(0, 5).join(", ") + (unwritten.length > 5 ? " and " + (unwritten.length - 5) + " more" : "") +
+          (ctx.summary.failedOps > 0 || globalErrors.length > 0 ? ": correct these as their warnings say, and what errors lists."
+            : ". The rest is applied: correct these as their warnings say and send them alone.");
+      }
     }
 
     var savedFlag = false;

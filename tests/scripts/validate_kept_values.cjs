@@ -337,3 +337,35 @@ test('NGX: Name of an element is its property, not the name of the object', () =
   assert.equal(it.held.name, 'Spinner');
   assert.ok('Name' in values);
 });
+
+test('an ignored property makes the operation partial, never a success, and the message says what to do', () => {
+  const bean = { getClass: () => ({ getName: () => 'com.twinsoft.convertigo.beans.core.Project' }), getName: () => 'P', getParent: () => null, getFullQName: () => 'P',
+    getQName: () => 'P', getProject: () => bean, getDatabaseObjectChildren: () => ({ size: () => 0 }) };
+  const text = v => (v == null ? '' : String(v).trim());
+  const ctx = { include() {}, java: { lang: { System: { currentTimeMillis: () => 0 } } }, C8O: {
+    util: { toFqcn: String, fromFqcn: String, toTrimmedString: text, toBoolean: (v, d) => (v == null ? d : v === true), parseAutoSaveFlag: (v, d) => (v == null ? d : v === true), tryParseJson: () => null },
+    dbo: {
+      resolve: () => bean, withStudioLock: fn => fn(), suggestBeanClasses: () => [], _normalizePropertyLookupKey: key => String(key).toLowerCase(),
+      parsePropertyUpdates: updates => JSON.parse(updates), saveProject: () => ({ saved: true, message: '' }), triggerMobileBuilderRefresh: () => ({ requested: false, triggered: false, message: '' }),
+      computeBatchRefreshQName: () => '', reloadForLibraryComponents: () => '',
+      applyPropertyUpdates: (dbo, updates) => ({ applied: Object.keys(updates).filter(n => n === 'good').map(name => ({ name })),
+        skipped: Object.keys(updates).filter(n => n === 'bad').map(name => ({ name, reason: 'Unknown property' })),
+        errors: Object.keys(updates).filter(n => n === 'wrong').map(name => ({ name, message: 'takes a number' })) })
+    } } };
+  vm.createContext(ctx);
+  vm.runInContext(read('js/http_path.js'), ctx);
+  vm.runInContext(read('js/databaseobject_batch.js'), ctx);
+  const apply = properties => plain(ctx.C8O.dbo.batchApply(vm.runInContext('(' + JSON.stringify({ target: 'P', autoSave: false, triggerMobileBuilder: false,
+    operations: [{ type: 'setProperties', qname: 'P', properties }] }) + ')', ctx)));
+  const counts = r => [r.status, r.summary.successfulOps, r.summary.partialOps, r.summary.failedOps];
+  assert.deepEqual(counts(apply({ good: 1 })), ['ok', 1, 0, 0]);
+  assert.deepEqual(counts(apply({ good: 1, name: 'P' })), ['ok', 1, 0, 0], 'its own name is no change');
+  const mixed = apply({ good: 1, bad: 2 });
+  assert.deepEqual(counts(mixed), ['partial', 0, 1, 0]);
+  assert.match(mixed.message, /Not written: P\.bad\. The rest is applied: correct these as their warnings say/);
+  assert.match(mixed.warnings.join(), /bad \(Unknown property\)/);
+  const both = apply({ good: 1, bad: 2, wrong: 'x' });
+  assert.match(both.message, /Not written: P\.bad: correct these as their warnings say, and what errors lists\./);
+  assert.match(JSON.stringify(both.errors), /takes a number/);
+  assert.deepEqual(counts(apply({ name: 'Other' })), ['partial', 0, 1, 0]);
+});

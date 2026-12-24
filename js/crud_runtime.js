@@ -162,6 +162,10 @@ C8O.crudRuntime = C8O.crudRuntime || {};
         ctx.addWarning(result, applied.errors[i].message || applied.errors[i]);
       }
     }
+    var skipped = (applied && applied.skipped) || [];
+    for (var s = 0; s < skipped.length; s++) {
+      ctx.addWarning(result, skipped[s].name + " (" + skipped[s].reason + ")");
+    }
     if (applied && applied.applied && applied.applied.length) {
       result.updated.push(dbo.getFullQName ? String(dbo.getFullQName()) : String(dbo));
     }
