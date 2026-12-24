@@ -1465,7 +1465,7 @@
         "file": "guides/ngx/fullsync-reads.md",
         "when": "FullSync data in a page",
         "bodyOffset": 200,
-        "servedSha256": "81ba13a0ec52963c0ea9d13e8c23f5571292d1464ca29d315b55eaa0f300d275"
+        "servedSha256": "aaf22764902180f845ce92e649cfb5206a597d49fc358584b6fe01dc2d34b021"
       },
       {
         "uri": "convertigo://guides/ngx/action-data",
