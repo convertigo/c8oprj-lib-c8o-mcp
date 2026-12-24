@@ -38,6 +38,82 @@ test('the tables a SQL text empties or drops', () => {
   assert.deepEqual(JSON.parse(JSON.stringify(R.resetTables('UPDATE a SET x = 1; INSERT INTO a VALUES (1); ALTER TABLE a ADD COLUMN y INT'))), []);
 });
 
+// The forms the guard let through (issue 22): each one empties or drops the table on the databases that have it.
+const RESET_FORMS = [
+  ['DELETE FROM `contact`', ['contact']], ['DELETE FROM `app`.`contact`;', ['contact']],
+  ['DELETE FROM [dbo].[contact]', ['contact']], ['DELETE FROM [my contacts]', ['my contacts']], ['DELETE FROM app . contact', ['contact']],
+  ['TRUNCATE contact', ['contact']], ['truncate contact RESTART IDENTITY CASCADE', ['contact']], ['TRUNCATE TABLE a, "b", app.c', ['a', 'b', 'c']],
+  ['DELETE FROM contact c', ['contact']], ['DELETE FROM contact AS c', ['contact']], ['DELETE contact', ['contact']],
+  ['DROP TABLE a, b', ['a', 'b']], ['DROP TABLE IF EXISTS `a`,\n  `b` CASCADE', ['a', 'b']],
+  ['DELETE FROM contact WHERE 1=1', ['contact']], ['DELETE FROM contact c WHERE (1 = 1)', ['contact']], ['delete from contact\nwhere true', ['contact']],
+  ["INSERT INTO t VALUES ('it\\'s'); DELETE FROM contact; INSERT INTO t VALUES ('C:\\'), ('b')", ['contact']],
+  ["-- don't keep the rows\nDELETE FROM contact; INSERT INTO t VALUES ('a')", ['contact']],
+  ["INSERT INTO t VALUES ('-- '); DELETE FROM contact", ['contact']],
+  ['TRUNCATE SCHEMA PUBLIC AND COMMIT', ['*']],
+  // the engine cuts at every ; and runs what follows it, in a -- comment too
+  ['-- old; DELETE FROM contact', ['contact']], ['UPDATE t SET a = 1 -- old; DELETE FROM contact', ['contact']],
+  // a string left open does not end the reading: the engine skips a statement that starts with --, and a database may
+  // read the string otherwise (a comment within a comment, q'')
+  ["-- seed\nINSERT INTO t VALUES (1, 'l'ancien'); DELETE FROM contact", ['contact']],
+  ["/* a /* b */ l'ancien */ UPDATE t SET a = 1; DELETE FROM contact", ['contact']],
+  ["/* a * /* b */ l'ancien */ UPDATE t SET a = 1; DELETE FROM contact", ['contact']],
+  ["DROP TABLE contact /* a /* b */ l'ancien */", ['contact']],
+  ["INSERT INTO t VALUES (nq'[it's]'); DELETE FROM contact", ['contact']], ["INSERT INTO faq VALUES ('a;DROP TABLE t;b')", ['t']],
+  // SQLite runs a statement whose comment is not closed
+  ['UPDATE t SET a = 1 /* old; DELETE FROM contact; */', ['contact']], ["UPDATE t SET a = 1 /* it's; */; DELETE FROM contact", ['contact']],
+  // and puts a statement on one line: the comment hides the WHERE
+  ['DELETE FROM contact -- old rows\nWHERE id = -1', ['contact']], ['DELETE FROM contact\n-- old rows\nWHERE id = -1', ['contact']],
+  // a \ before a quote ends the string or not, a # opens a comment or not: both readings count
+  ["UPDATE t SET p = 'C:\\' WHERE id = 1; DELETE FROM contact; UPDATE t SET p = 'x' WHERE id = 2", ['contact']],
+  ['INSERT INTO t VALUES (3, "a \\" b"); DELETE FROM contact; INSERT INTO t VALUES (4, "x")', ['contact']],
+  ["INSERT INTO faq VALUES ('it\\'s; DELETE FROM contact; x')", ['contact']],
+  ["UPDATE t SET a = 1 # don't\n; DELETE FROM contact; UPDATE t SET b = 'x'", ['contact']], ['DELETE FROM contact # all', ['contact']],
+  ['DELETE FROM #work', ['#work']], ["INSERT INTO t VALUES ($$it's$$); DELETE FROM contact; SELECT 'x'", ['contact']],
+  ["SELECT * FROM [l'age]; DELETE FROM contact", ['contact']],
+  // no space before a quoted name, parentheses, words around the name
+  ['DELETE FROM`contact`', ['contact']], ['TRUNCATE TABLE`contact`', ['contact']], ['DROP TABLE IF EXISTS"a",[b]', ['a', 'b']],
+  ['DELETE FROM contact WHERE ((1=1))', ['contact']], ["DELETE FROM contact WHERE '1'='1'", ['contact']], ['DELETE FROM contact WHERE(1=1)', ['contact']],
+  ['DELETE FROM ONLY contact', ['contact']], ['TRUNCATE ONLY contact', ['contact']], ['TRUNCATE TABLE IF EXISTS contact', ['contact']],
+  ['DELETE c FROM contact c', ['contact']], ['DELETE FROM contact RETURNING id', ['contact']]
+];
+// What must never be refused: a normal DELETE, and SQL words that are only text.
+const NO_RESET = [
+  'DELETE FROM contact WHERE id = 1', 'DELETE FROM contact WHERE id = {id}', 'DELETE FROM contact WHERE id = {{id}}', 'DELETE FROM contact {{where}}',
+  'DELETE contact WHERE id = 1', 'DELETE FROM `contact` WHERE `id` = 1', 'DELETE FROM [contact] WHERE [id] = 1', 'DELETE FROM contact c WHERE c.id = 1',
+  'DELETE FROM contact WHERE 1=1 AND id = 3', 'DELETE FROM contact WHERE 1 = 10', 'DELETE FROM contact WHERE 1=0', 'DELETE FROM contact WHERE active = TRUE',
+  'DELETE FROM contact WHERE id IN (SELECT id FROM old)', 'DELETE FROM contact WHERE EXISTS (SELECT 1 FROM old WHERE 1=1)',
+  'DELETE FROM contact WHERE id = 1 -- WHERE 1=1', "DELETE FROM contact WHERE name = 'C:\\\\' AND id = 1",
+  'DELETE c FROM contact c WHERE c.id = 1', 'DELETE FROM contact WHERE id = #{id}', 'DELETE FROM #work WHERE id = 1', 'DELETE FROM`contact`WHERE id = 1',
+  "DELETE FROM contact WHERE name = 'a' -- it's\n", "DELETE FROM contact WHERE ('1'='1' AND id = 2)", 'DELETE FROM contact WHERE id IS NOT NULL',
+  'DELETE FROM contact LIMIT 10', 'DELETE FROM contact USING old WHERE contact.id = old.id',
+  "INSERT INTO faq VALUES ('DROP TABLE t')", "INSERT INTO faq VALUES ('it''s DELETE FROM t')", "DELETE FROM contact WHERE name = 'a;b'",
+  "DELETE FROM contact WHERE 'a;b' = name", 'DELETE FROM "a;b" WHERE id = 1', "DELETE FROM contact WHERE 1 = 'a;b'",
+  "DELETE FROM contact WHERE name = 'a;b' AND id = 1; SELECT 1", "INSERT INTO t VALUES ('a; b'); DELETE FROM contact WHERE id = 1",
+  'INSERT INTO faq VALUES ("TRUNCATE t")', "UPDATE faq SET q = 'DELETE FROM t' WHERE id = 1",
+  '-- DELETE FROM t\nSELECT 1', '-- DELETE FROM t;\nSELECT 1', "SELECT '/*'; -- DROP TABLE t",
+  'ALTER TABLE t TRUNCATE PARTITION p0', 'ALTER TABLE a ADD FOREIGN KEY (b) REFERENCES b (id) ON DELETE CASCADE', 'SELECT TRUNCATE(price, 2) FROM t', 'DROP INDEX i ON t', ''
+];
+
+test('the other forms of a reset: quoted names, no TABLE, no FROM, an alias, a list, a WHERE that is always true', () => {
+  const R = requestable({});
+  RESET_FORMS.forEach(([sql, tables]) => assert.deepEqual(JSON.parse(JSON.stringify(R.resetTables(sql))), tables, sql));
+});
+
+test('a normal DELETE and SQL words in strings or comments are no reset', () => {
+  const R = requestable({});
+  NO_RESET.forEach(sql => assert.deepEqual(JSON.parse(JSON.stringify(R.resetTables(sql))), [], sql));
+});
+
+// The count read the name alone: the rows of app.contact were those of contact, or none (issue 22, second reading).
+test('the rows are counted in the table the SQL empties: its schema and its quotes first', () => {
+  const R = requestable({});
+  const ctx = {};
+  R._countRows = (_connector, tables, written) => { Object.assign(ctx, { tables: [...tables], written: [...written] }); return tables.map(table => ({ table, rows: 1 })); };
+  assert.throws(() => R.guardDataReset(plan('init_schema')), /interventions \(1 rows\)/);
+  assert.deepEqual(ctx, { tables: ['interventions', 'clients'], written: ['interventions', 'clients'] });
+  assert.deepEqual([...R._resetTargets('DELETE FROM app.contact; DELETE FROM "Contact"; TRUNCATE `lab`.`a`, b')], ['app.contact', '"Contact"', '`lab`.`a`', 'b']);
+});
+
 test('a reset of tables holding rows is refused unless allowDataReset, a reset of empty tables runs', () => {
   const R = requestable({ interventions: 5, clients: 3 });
   assert.throws(() => R.guardDataReset(plan('init_schema')),
