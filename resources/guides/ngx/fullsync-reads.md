@@ -10,6 +10,8 @@ A page reads a FullSync database with a `FullSyncViewAction` (a view) or a `Full
 - `marker`: the key of the answer (`fs://<connector>.view#<marker>`, `.get#<marker>`). It holds no view name: make it unique per database and verb in the whole app.
 - `__live`: the id of the live task; a second action with the same id cancels the first. Give it the marker. The task runs again when the local database changes, the sync included.
 
+The view is written on the design document, a `couchdb.DesignDocument` under the FullSync connector, with `databaseobject-tree-apply`: `"properties": {"views": {"<view>": {"map": "function (doc) { if (doc.type === 'order') { emit(doc.status, null); } }", "reduce": "_count"}}}` (`reduce` optional, views merged by name).
+
 Action, in the page's load or event (`ngx.components.UIDynamicAction#FullSyncViewAction`):
 ```json
 {"fsview": {"mode": "PLAIN", "value": "<P>.<fsConnector>.<ddoc>.<view>"},

@@ -147,7 +147,7 @@ var NGX_SMART_TYPE_VALUE_HINT =
 
 var MULTI_SOURCES_HINT =
   'sourcesDefinition expects an array of entries, each entry providing a label, a SmartType source (same ["<stepPriority>", "<xpath>"] structure), and an optional fallback value. ' +
-  'Build it as a JSON array of objects such as { description: "optional", source: ["1234567890", "./text()"], defaultValue: "" } so the picker-style data is preserved.';
+  'Build it as a JSON array of objects such as { description: "optional", source: ["1234567890", "./text()"], defaultValue: "" }, source also taken as {step: "<step name>", xpath: "./text()"}. databaseobject-tree-get shows each entry as the row [description, source, defaultValue], taken as well.';
 
 // HTTP connector hints
 var HTTP_URL_HINT =
@@ -972,6 +972,7 @@ C8O.dbo._getDynamicPropertyContext = function (dbo) {
 
   var byLookup = {};
   var byName = {};
+  var byLabel = {};
   var properties = null;
   try {
     properties = ionBean.getProperties();
@@ -1022,10 +1023,18 @@ C8O.dbo._getDynamicPropertyContext = function (dbo) {
       byName[dynamicName] = meta;
       byLookup[dynamicName.toLowerCase()] = dynamicName;
       if (dynamicLabel.length) {
-        byLookup[dynamicLabel.toLowerCase()] = dynamicName;
+        var labelKey = dynamicLabel.toLowerCase();
+        byLabel[labelKey] = Object.prototype.hasOwnProperty.call(byLabel, labelKey) && byLabel[labelKey] !== dynamicName ? "" : dynamicName;
       }
     }
   } catch (_ignoreDynamicIterator) {}
+  // A label names a property only when no property has that name and no other one that label: the label of Placement is
+  // Position on a Tooltips, so a written Position went to Placement, with status ok.
+  for (var label in byLabel) {
+    if (byLabel[label].length && !Object.prototype.hasOwnProperty.call(byLookup, label)) {
+      byLookup[label] = byLabel[label];
+    }
+  }
 
   return { ionBean: ionBean, byLookup: byLookup, byName: byName };
 };
@@ -1295,6 +1304,15 @@ C8O.dbo.normalizeValue = function (pd, value) {
     }
   }
 
+  if (C8O.dbo._isClass("com.twinsoft.convertigo.beans.common.FontSource", value)) {
+    try {
+      var font = JSON.parse(String(value.getString()));
+      return Object.keys(font).length ? font : "inherits";
+    } catch (_ignoreFont) {
+      return String(value);
+    }
+  }
+
   if (value instanceof Packages.java.lang.Number) {
     return Number(value);
   }
@@ -1366,6 +1384,34 @@ C8O.dbo._buildXMLVector = function (items) {
     }
   }
   return vector;
+};
+
+// A schema type or element, as tree-get gives it: "string{http://www.w3.org/2001/XMLSchema}", "{}" for none.
+C8O.dbo._buildXmlQName = function (name, spec) {
+  if (C8O.dbo._isClass("com.twinsoft.convertigo.beans.common.XmlQName", spec)) {
+    return spec;
+  }
+  var parts = /^\s*([^{}\s]*)\s*\{([^{}]*)\}\s*$/.exec(typeof spec === "string" ? spec : "");
+  if (!parts) {
+    throw new Error(name + " takes <local name>{<namespace>}, for example string{http://www.w3.org/2001/XMLSchema}; {} for none.");
+  }
+  return new Packages.com.twinsoft.convertigo.beans.common.XmlQName(new Packages.javax.xml.namespace.QName(parts[2].trim(), parts[1]));
+};
+
+C8O.dbo._FONT_KEYS = ["fontId", "fontFamily", "fontWeight", "fontStyle", "fontSubset"];
+
+C8O.dbo._buildFontSource = function (name, spec) {
+  if (C8O.dbo._isClass("com.twinsoft.convertigo.beans.common.FontSource", spec)) {
+    return spec;
+  }
+  var font = spec === "inherits" || spec === "" ? {} : spec;
+  if (Object.prototype.toString.call(font) !== "[object Object]" || Object.keys(font).some(function (key) { return C8O.dbo._FONT_KEYS.indexOf(key) === -1; }) ||
+      (Object.keys(font).length && !font.fontId)) {
+    throw new Error(name + " takes \"inherits\" or a font: {\"fontId\":\"roboto\",\"fontFamily\":\"Roboto\",\"fontWeight\":\"400\",\"fontStyle\":\"normal\",\"fontSubset\":\"latin\"}.");
+  }
+  var source = new Packages.com.twinsoft.convertigo.beans.common.FontSource();
+  source.setString(JSON.stringify(font));
+  return source;
 };
 
 C8O.dbo._extractFormatedContentString = function (spec) {
@@ -1493,6 +1539,15 @@ C8O.dbo._buildSmartType = function (spec) {
     }
   }
 
+  // Another shape was stored as an empty value with no error.
+  var misnamed = expression === null && Object.keys(Object(spec)).some(function (key) {
+    return ["mode", "expression", "value", "text", "source", "sources"].indexOf(key) < 0;
+  });
+  if ((modeToken === "SOURCE" && !Array.isArray(sources)) || (modeToken !== "SOURCE" && (misnamed || (!modeToken && expression === null)))) {
+    throw new Error('A step value is {"mode":"PLAIN","expression":"<text>"}, {"mode":"JS","expression":"<javascript>"} or ' +
+      '{"mode":"SOURCE","step":"<step name>","xpath":"./text()"} (the output of an earlier step of the sequence).');
+  }
+
   var mode = SmartTypeMode.PLAIN;
   // Step SmartTypes know PLAIN, JS and SOURCE; SCRIPT is the NGX name of an evaluated expression, so it means JS here.
   // An unknown mode used to fall back to PLAIN silently, which turned an expression into a literal text.
@@ -1509,7 +1564,7 @@ C8O.dbo._buildSmartType = function (spec) {
   smart.setMode(mode);
 
   if (mode === SmartTypeMode.SOURCE) {
-    smart.setSourceDefinition(C8O.dbo._buildXMLVector(Array.isArray(sources) ? sources : []));
+    smart.setSourceDefinition(C8O.dbo._buildXMLVector(sources));
   } else {
     smart.setExpression(expression != null ? C8O.dbo._wrapObjectLiteral(mode, expression) : '');
   }
@@ -1526,7 +1581,7 @@ C8O.dbo._unknownPropertyReason = function (requestedLookup, descriptorMap, dynam
       "properties: {textValue: \"...\"}}";
   }
   var close = [];
-  var names = Object.keys(descriptorMap || {});
+  var names = Object.keys(descriptorMap || {}).concat(Object.keys((dynamicContext && dynamicContext.byName) || {}));
   for (var i = 0; i < names.length && close.length < 3; i++) {
     var lower = names[i].toLowerCase();
     if (lower.length >= 4 && requestedLookup.length >= 4 &&
@@ -1534,7 +1589,189 @@ C8O.dbo._unknownPropertyReason = function (requestedLookup, descriptorMap, dynam
       close.push(names[i]);
     }
   }
-  return close.length ? "Unknown property, did you mean " + close.join(" or ") + "?" : "Unknown property";
+  return close.length ? "Unknown property, did you mean " + close.join(" or ") + "?" :
+    "Unknown property: write one that palette-describe or databaseobject-tree-get with properties \"all\" lists for this class";
+};
+
+// Marks a nillable property (the default value of a variable, of a REST parameter) as null or as holding a value. A new
+// variable starts null, and the engine saves and reads its value only once the mark is removed.
+C8O.dbo._markNull = function (dbo, name, isNull) {
+  if (typeof dbo.setNullProperty === "function") {
+    dbo.setNullProperty(String(name), isNull ? java.lang.Boolean.TRUE : java.lang.Boolean.FALSE);
+  }
+};
+
+C8O.dbo._isMarkedNull = function (pd, dbo) {
+  try {
+    return dbo != null && typeof dbo.isNullProperty === "function" && dbo.isNullProperty(String(pd.getName())) == true;
+  } catch (_ignoreNullMark) {
+    return false;
+  }
+};
+
+// The value of a variable or a REST parameter, in the type the engine keeps: a text, or a list of texts when it is
+// multi-valued. A JSON text stays the text it is.
+C8O.dbo._prepareVariableValue = function (dbo, name, value) {
+  var textOf = function (item) {
+    if (item === null || item === undefined) {
+      return "";
+    }
+    return typeof item === "object" && /^\[object (Object|Array)\]$/.test(Object.prototype.toString.call(item))
+      ? JSON.stringify(item) : String(item);
+  };
+  if (dbo.isMultiValued() != true) {
+    if (Array.isArray(value)) {
+      throw new Error(name + " takes one text here, not a list. For a list, " + (typeof dbo.setMultiValued === "function" ? "set multiValued true"
+        : "use the multi-valued class of this object (RequestableMultiValuedVariable, StepMultiValuedVariable, TestCaseMultiValuedVariable...)") +
+        "; for a JSON text, give it as a string.");
+    }
+    return textOf(value);
+  }
+  if (typeof value === "string" && /^\s*\[/.test(value)) {
+    try {
+      value = JSON.parse(value);
+    } catch (_notAList) {}
+  }
+  return C8O.dbo._buildXMLVector((Array.isArray(value) ? value : (value === "" ? [] : [value])).map(textOf));
+};
+
+// What the object holds once a value is set, against the value given: some setters do nothing (soapArray of a single
+// value) or keep another value, and the call answered ok. Returns null when the value is held, else { held, unchanged }.
+C8O.dbo._heldValueDiffers = function (given, held, previous) {
+  var text = function (value) {
+    var stable = C8O.dbo._stablePropertyValue(value === undefined ? null : value);
+    return String(stable).replace(/\\r\\n|\r\n/g, function (eol) { return eol.length > 2 ? "\\n" : "\n"; });
+  };
+  if (text(given) === text(held)) {
+    return null;
+  }
+  var shown = typeof held === "string" ? held : JSON.stringify(held);
+  shown = String(shown);
+  return { held: shown.length > 120 ? shown.substring(0, 117) + "..." : shown, unchanged: text(held) === text(previous) };
+};
+
+C8O.dbo._reportHeldValue = function (differs, entry, applied, skipped) {
+  if (differs && differs.unchanged) {
+    skipped.push({ name: entry.name, reason: "not written: the engine keeps " + (differs.held.length ? differs.held : "an empty value") +
+      ": this value is not one it takes here, or it sets this property itself. Correct the value, else leave it out" });
+    return;
+  }
+  if (differs) {
+    entry.warnings = (entry.warnings || []).concat([{ code: "VALUE-CHANGED",
+      message: "the engine stored " + (differs.held.length ? differs.held : "an empty value") + " instead of the value given." }]);
+  }
+  applied.push(entry);
+};
+
+// The functions of a FullSync or CouchDB design document. They are in its JSON document, which the engine does not
+// declare as a property: written and read here as properties of the object.
+C8O.dbo._DESIGN_FIELDS = {
+  views: {
+    label: "Views", item: "view", keys: ["map", "reduce"], first: "map",
+    type: "JSON object: {\"<view name>\": {\"map\": \"function (doc) { emit(doc.field, null); }\", \"reduce\": \"_count\"}}, reduce optional. " +
+      "Views are merged by name; null removes one",
+    example: { byField: { map: "function (doc) {\n  if (doc.field) {\n    emit(doc.field, null);\n  }\n}" } }
+  },
+  filters: {
+    label: "Filters", item: "filter",
+    type: "JSON object: {\"<filter name>\": \"function (doc, req) { return true; }\"}. Merged by name; null removes one", example: {}
+  },
+  updates: {
+    label: "Updates", item: "update function",
+    type: "JSON object: {\"<name>\": \"function (doc, req) { return [doc, \\\"ok\\\"]; }\"}. Merged by name; null removes one", example: {}
+  }
+};
+
+C8O.dbo._designFields = function (dbo) {
+  try {
+    return /\.couchdb\.DesignDocument$/.test(String(dbo.getClass().getName())) ? C8O.dbo._DESIGN_FIELDS : null;
+  } catch (_noClass) {
+    return null;
+  }
+};
+
+C8O.dbo._readDesignField = function (dbo, field) {
+  var json = dbo.getJSONObject();
+  var value = json == null ? null : json.optJSONObject(field);
+  return value == null ? {} : JSON.parse(String(value.toString()));
+};
+
+// The engine saves each "\t" of the JSON text as four spaces: harmless for the tab of an indentation, but the code
+// split("\t") comes back as split("    "). The code is kept with escapes that mean the same.
+C8O.dbo._savableDesignText = function (_key, value) {
+  if (typeof value !== "string") {
+    return value;
+  }
+  return value.replace(/\t/g, "    ").replace(/(\\+)t/g, function (_all, slashes) {
+    return slashes.length % 2 ? slashes.slice(1) + "\\x09" : slashes + "\\x74";
+  });
+};
+
+C8O.dbo._writeDesignField = function (dbo, field, rawValue) {
+  var meta = C8O.dbo._DESIGN_FIELDS[field];
+  var value = rawValue;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch (_notJson) {}
+  }
+  if (value === null || value === undefined) {
+    value = {};
+    Object.keys(C8O.dbo._readDesignField(dbo, field)).forEach(function (name) { value[name] = null; });
+  }
+  if (Object.prototype.toString.call(value) !== "[object Object]") {
+    throw new Error(field + " takes a " + meta.type + ".");
+  }
+  var isFunctionText = function (text) {
+    return typeof text === "string" && text.trim().length > 0;
+  };
+  var merged = C8O.dbo._readDesignField(dbo, field);
+  Object.keys(value).forEach(function (name) {
+    var given = value[name];
+    if (given === null) {
+      delete merged[name];
+      return;
+    }
+    if (meta.keys) {
+      given = isFunctionText(given) ? { map: given } : given;
+      var known = Object.prototype.toString.call(given) === "[object Object]" && isFunctionText(given[meta.first]) &&
+        Object.keys(given).every(function (key) { return meta.keys.indexOf(key) !== -1 && (isFunctionText(given[key]) || !given[key]); });
+      if (!known) {
+        throw new Error("the " + meta.item + " " + name + " takes {\"map\": \"function (doc) {...}\"} and an optional \"reduce\", each one the text of a function.");
+      }
+      merged[name] = {};
+      meta.keys.forEach(function (key) {
+        if (given[key]) {
+          merged[name][key] = given[key];
+        }
+      });
+      return;
+    }
+    if (!isFunctionText(given)) {
+      throw new Error("the " + meta.item + " " + name + " takes the text of a function.");
+    }
+    merged[name] = given;
+  });
+  var JSONObject = Packages.org.codehaus.jettison.json.JSONObject;
+  var json = new JSONObject(String(dbo.getJSONObject().toString()));
+  if (Object.keys(merged).length) {
+    json.put(field, new JSONObject(JSON.stringify(merged, C8O.dbo._savableDesignText)));
+  } else {
+    json.remove(field);
+  }
+  dbo.setJSONObject(json);
+  dbo.hasChanged = true;
+};
+
+C8O.dbo._designFieldHints = function (dbo) {
+  var fields = C8O.dbo._designFields(dbo);
+  return Object.keys(fields || {}).map(function (name) {
+    return {
+      name: name, displayName: fields[name].label, description: "The " + name + " of the design document.", type: fields[name].type,
+      kind: "json", hidden: false, expert: false, scriptable: false, nillable: false, readOnly: false,
+      defaultValue: {}, exampleValue: Object.keys(fields[name].example).length ? fields[name].example : null
+    };
+  });
 };
 
 C8O.dbo.applyPropertyUpdates = function (dbo, updates) {
@@ -1551,7 +1788,11 @@ C8O.dbo.applyPropertyUpdates = function (dbo, updates) {
     return { applied: applied, skipped: skipped, errors: errors };
   }
 
-  var propertyNames = Object.keys(updates);
+  var valueBefore = C8O.dbo._variableState(dbo);
+  // multiValued of a REST parameter decides the shape of its value: written first.
+  var isMultiValuedName = function (name) { return /^multivalued$/i.test(name); };
+  var givenNames = Object.keys(updates);
+  var propertyNames = givenNames.filter(isMultiValuedName).concat(givenNames.filter(function (name) { return !isMultiValuedName(name); }));
   for (var i = 0; i < propertyNames.length; i++) {
     var requestedName = propertyNames[i];
     var requestedLookup = C8O.util.toTrimmedString(requestedName).toLowerCase();
@@ -1561,6 +1802,13 @@ C8O.dbo.applyPropertyUpdates = function (dbo, updates) {
       var sourceProblem = C8O.dbo._stepSourceProblem(rawSpec, dbo);
       if (sourceProblem.length) {
         errors.push({ name: requestedName, message: sourceProblem });
+        continue;
+      }
+    } else if (requestedLookup === "sourcesdefinition" && rawSpec != null) {
+      try {
+        rawSpec = C8O.dbo._sourcesRows(rawSpec, dbo);
+      } catch (sourcesError) {
+        errors.push({ name: requestedName, message: String(sourcesError.message || sourcesError) });
         continue;
       }
     } else if (rawSpec && typeof rawSpec === "object" && !Array.isArray(rawSpec) && rawSpec.mode != null &&
@@ -1574,7 +1822,9 @@ C8O.dbo.applyPropertyUpdates = function (dbo, updates) {
     }
     var name = requestedName;
     var pd = descriptorMap[name];
-    if (!pd) {
+    // "Name" is the kind of an ion-spinner, "name" the name of its object: written here, it renamed the object.
+    var exactDynamic = !!(dynamicContext && dynamicContext.byName && Object.prototype.hasOwnProperty.call(dynamicContext.byName, requestedName));
+    if (!pd && !exactDynamic) {
       var candidateNames = Object.keys(descriptorMap);
       for (var c = 0; c < candidateNames.length && !pd; c++) {
         var candidateName = candidateNames[c];
@@ -1584,20 +1834,48 @@ C8O.dbo.applyPropertyUpdates = function (dbo, updates) {
           pd = candidate;
           break;
         }
+      }
+      var namesDynamic = !!(dynamicContext && dynamicContext.byName && dynamicContext.byLookup &&
+        String(dynamicContext.byLookup[requestedLookup] || "").toLowerCase() === requestedLookup);
+      var labelled = [];
+      for (var l = 0; l < candidateNames.length && !pd && !namesDynamic; l++) {
         try {
-          var displayName = candidate.getDisplayName ? String(candidate.getDisplayName() || "") : "";
-          if (displayName.toLowerCase() === requestedLookup) {
-            name = candidateName;
-            pd = candidate;
-            break;
+          var labelCandidate = descriptorMap[candidateNames[l]];
+          if (labelCandidate.getDisplayName && String(labelCandidate.getDisplayName() || "").toLowerCase() === requestedLookup) {
+            labelled.push(candidateNames[l]);
           }
         } catch (_ignoreDisplayName) {}
       }
+      if (labelled.length === 1) {
+        name = labelled[0];
+        pd = descriptorMap[name];
+      }
+    }
+
+    var designFields = pd ? null : C8O.dbo._designFields(dbo);
+    if (designFields) {
+      if (!designFields[requestedLookup]) {
+        skipped.push({ name: requestedName, reason: "Unknown property: the functions of a design document are written as views, filters and updates, for example views: " +
+          JSON.stringify({ byField: { map: "function (doc) { emit(doc.field, null); }" } }) });
+        continue;
+      }
+      try {
+        var previousField = C8O.dbo._readDesignField(dbo, requestedLookup);
+        C8O.dbo._writeDesignField(dbo, requestedLookup, rawSpec);
+        applied.push({
+          name: requestedLookup,
+          previousValue: C8O.util.previewValue(previousField),
+          newValue: C8O.util.previewValue(rawSpec)
+        });
+      } catch (designError) {
+        errors.push({ name: requestedLookup, message: String(designError.message || designError) });
+      }
+      continue;
     }
 
     var dynamicMeta = null;
     if (dynamicContext && dynamicContext.byLookup && requestedLookup.length > 0) {
-      var dynamicResolvedName = dynamicContext.byLookup[requestedLookup];
+      var dynamicResolvedName = exactDynamic ? requestedName : dynamicContext.byLookup[requestedLookup];
       if (dynamicResolvedName) {
         dynamicMeta = dynamicContext.byName[dynamicResolvedName] || { name: dynamicResolvedName, label: dynamicResolvedName, hasNotSetSentinel: false };
       }
@@ -1615,11 +1893,12 @@ C8O.dbo.applyPropertyUpdates = function (dbo, updates) {
       try {
         var preparedDynamicValue = C8O.dbo._prepareDynamicPropertyValue(C8O.dbo._expandSmartSourceShorthand(rawSpec, dbo), dynamicMeta);
         dynamicContext.ionBean.setPropertyValue(dynamicMeta.name, preparedDynamicValue);
-        applied.push({
+        C8O.dbo._reportHeldValue(preparedDynamicValue === null ? null : C8O.dbo._heldValueDiffers(C8O.dbo.normalizeValue(null, preparedDynamicValue),
+          C8O.dbo.normalizeValue(null, dynamicContext.ionBean.getPropertyValue(dynamicMeta.name)), C8O.dbo.normalizeValue(null, previousDynamicValue)), {
           name: dynamicMeta.name,
           previousValue: C8O.util.previewValue(previousDynamicValue),
           newValue: C8O.util.previewValue(rawSpec)
-        });
+        }, applied, skipped);
       } catch (applyDynamicError) {
         errors.push({ name: dynamicMeta.name, message: String(applyDynamicError) });
       }
@@ -1656,6 +1935,13 @@ C8O.dbo.applyPropertyUpdates = function (dbo, updates) {
       continue;
     }
 
+    // The engine neither saves nor shows this property under this parent (the database of a FullSync transaction).
+    if (rawSpec !== null && typeof dbo.checkBlackListParentClass === "function" && dbo.checkBlackListParentClass(pd) == true) {
+      skipped.push({ name: name, reason: "not written: it does not apply under a " + String(dbo.getParent().getClass().getSimpleName()) +
+        (String(name) === "p_db" ? ", whose own databaseName is used" : "") + ". Leave it out" });
+      continue;
+    }
+
     var getter = pd.getReadMethod();
     var previousValue = null;
     if (getter != null) {
@@ -1667,8 +1953,14 @@ C8O.dbo.applyPropertyUpdates = function (dbo, updates) {
       } catch (_ignorePrev) {}
     }
 
-    var applyNull = (rawSpec === null || rawSpec === undefined || (rawSpec && rawSpec.__isNull === true));
     var propertyType = pd.getPropertyType();
+    var nillable = java.lang.Boolean.TRUE.equals(pd.getValue(MySimpleBeanInfo.NILLABLE));
+    var isVariableValue = nillable && String(name) === "value" && typeof dbo.setValueOrNull === "function" && typeof dbo.isMultiValued === "function";
+    if (isVariableValue && rawSpec && typeof rawSpec === "object" && Object.keys(rawSpec).join() === "value") {
+      rawSpec = rawSpec.value;
+    }
+    var applyNull = (rawSpec === null || rawSpec === undefined || (rawSpec && rawSpec.__isNull === true));
+    var symbolBefore = C8O.dbo._symbolSource(dbo, name);
 
     // A plain string property (directiveExpression, condition...) given as a SmartType wrapper
     // {"mode":"SCRIPT","expression":"..."}: keep the text, the setter takes a string only.
@@ -1707,22 +1999,31 @@ C8O.dbo.applyPropertyUpdates = function (dbo, updates) {
 
     try {
       if (applyNull) {
-        setter.invoke(dbo, [null]);
-        if (java.lang.Boolean.TRUE.equals(pd.getValue(MySimpleBeanInfo.NILLABLE))) {
-          try {
-            var setNull = dbo.getClass().getMethod("setNullProperty", [java.lang.String.class, java.lang.Boolean.class]);
-            setNull.invoke(dbo, [name, java.lang.Boolean.TRUE]);
-          } catch (_ignoreNull) {}
+        if (isVariableValue) {
+          dbo.setValueOrNull(null);
+        } else {
+          // Kept as null, another property would read null until the next load and its default value after it.
+          var defaultValue = null;
+          if (!nillable && getter != null) {
+            var unset = C8O.dbo.instantiateClass(String(dbo.getClass().getName()));
+            defaultValue = unset == null ? null : getter.invoke(unset, null);
+          }
+          setter.invoke(dbo, [defaultValue]);
+          if (nillable) {
+            C8O.dbo._markNull(dbo, name, true);
+          }
         }
+        C8O.dbo._restoreSymbolSource(dbo, name, null);
         applied.push({
           name: name,
           previousValue: C8O.util.previewValue(previousValue),
-          newValue: null
+          newValue: defaultValue == null ? null : C8O.util.previewValue(defaultValue)
         });
         continue;
       }
 
-      var preparedValue = C8O.dbo._preparePropertyValue(pd, C8O.dbo._isMobileSmartSourceTypeClass(propertyType) ? C8O.dbo._expandSmartSourceShorthand(rawSpec, dbo) : rawSpec);
+      var preparedValue = isVariableValue && !(rawSpec && typeof rawSpec === "object" && (rawSpec.mode !== undefined || rawSpec.expression !== undefined))
+        ? C8O.dbo._prepareVariableValue(dbo, name, rawSpec) : C8O.dbo._preparePropertyValue(pd, C8O.dbo._isMobileSmartSourceTypeClass(propertyType) ? C8O.dbo._expandSmartSourceShorthand(rawSpec, dbo) : rawSpec);
       var loopBindings = C8O.rhinoLoopBindings.prepareProperty(dbo, name, preparedValue);
       if (loopBindings && loopBindings.changes.length && String(propertyType.getName()) === "java.lang.String") {
         preparedValue = loopBindings.text;
@@ -1745,11 +2046,16 @@ C8O.dbo.applyPropertyUpdates = function (dbo, updates) {
         } catch (_ignoreSmartTypesRefresh) {}
       }
 
-      if (java.lang.Boolean.TRUE.equals(pd.getValue(MySimpleBeanInfo.NILLABLE))) {
+      if (nillable) {
+        C8O.dbo._markNull(dbo, name, false);
+      }
+
+      var differs = null;
+      if (getter != null) {
         try {
-          var clearNull = dbo.getClass().getMethod("setNullProperty", [java.lang.String.class, java.lang.Boolean.class]);
-          clearNull.invoke(dbo, [name, java.lang.Boolean.FALSE]);
-        } catch (_ignoreClear) {}
+          differs = C8O.dbo._heldValueDiffers(C8O.dbo.normalizeValue(pd, compiledValue), C8O.dbo.normalizeValue(pd, getter.invoke(dbo, null)),
+            C8O.dbo.normalizeValue(pd, previousValue));
+        } catch (_unreadable) {}
       }
 
       var appliedProperty = {
@@ -1763,13 +2069,68 @@ C8O.dbo.applyPropertyUpdates = function (dbo, updates) {
           lines: loopBindings.changes.map(function (change) { return change.line; })
         }];
       }
-      applied.push(appliedProperty);
+      C8O.dbo._reportHeldValue(differs, appliedProperty, applied, skipped);
     } catch (applyError) {
+      // Some setters keep the value before they refuse it: put the previous one back.
+      if (getter != null && previousValue !== null) {
+        try {
+          setter.invoke(dbo, [previousValue]);
+        } catch (_ignoreRestore) {}
+      }
+      C8O.dbo._restoreSymbolSource(dbo, name, symbolBefore);
       errors.push({ name: name, message: String(applyError) });
     }
   }
 
+  C8O.dbo._refuseUnloadableValue(dbo, valueBefore, applied, errors);
   return { applied: applied, skipped: skipped, errors: errors };
+};
+
+// A property written as ${symbol} holds its resolved text, and the engine saves the source it keeps beside it.
+C8O.dbo._symbolSource = function (dbo, name) {
+  return typeof dbo.getCompilablePropertySourceValue === "function" ? dbo.getCompilablePropertySourceValue(String(name)) : null;
+};
+
+C8O.dbo._restoreSymbolSource = function (dbo, name, source) {
+  if (typeof dbo.setCompilablePropertySourceValue !== "function") {
+    return;
+  }
+  if (source === null || source === undefined) {
+    dbo.removeCompilablePropertySourceValue(String(name));
+  } else {
+    dbo.setCompilablePropertySourceValue(String(name), source);
+  }
+};
+
+C8O.dbo._variableState = function (dbo) {
+  if (typeof dbo.getVisibility !== "function" || typeof dbo.getValueOrNull !== "function" || typeof dbo.setValueOrNull !== "function") {
+    return null;
+  }
+  return { value: dbo.getValueOrNull(), visibility: Number(dbo.getVisibility()),
+    valueSource: C8O.dbo._symbolSource(dbo, "value"), visibilitySource: C8O.dbo._symbolSource(dbo, "visibility") };
+};
+
+// The engine writes the value of a variable masked in the logs under an extra level of the project file, and a text on
+// several lines there without its indentation: the file no longer reads and the whole project no longer loads (8.4.10
+// and 8.5.0-beta). A value ciphered in the file (8) is on one line.
+C8O.dbo._refuseUnloadableValue = function (dbo, before, applied, errors) {
+  var now = before ? C8O.dbo._variableState(dbo) : null;
+  if (!now || now.value === null || (now.visibility & 1) === 0 || (now.visibility & 8) !== 0 || dbo.isMultiValued() == true ||
+      !/[\r\n]/.test(String(now.value))) {
+    return;
+  }
+  dbo.setValueOrNull(before.value);
+  dbo.setVisibility(before.visibility);
+  C8O.dbo._restoreSymbolSource(dbo, "value", before.valueSource);
+  C8O.dbo._restoreSymbolSource(dbo, "visibility", before.visibilitySource);
+  for (var i = applied.length - 1; i >= 0; i--) {
+    if (applied[i].name === "value" || applied[i].name === "visibility") {
+      applied.splice(i, 1);
+    }
+  }
+  errors.push({ name: "value", message: "a value on several lines and a visibility masked in the logs (" + now.visibility +
+    ") cannot be saved together: the project would no longer load. Neither was written. Give the value on one line, or visibility 0, or " +
+    (now.visibility | 8) + " (also ciphered in the project files)." });
 };
 
 // Number property types, with the Java parser compileProperty uses and the range of the whole ones.
@@ -1921,6 +2282,83 @@ C8O.dbo._matchConstant = function (text, forms) {
   return found < 0 ? -1 : found;
 };
 
+// Tables whose rows are [name, value]: also taken as {name: value} or as rows {name, value}.
+C8O.dbo._NAME_VALUE_TABLES = { httpParameters: true, envParameters: true };
+
+// The value of a list property as the engine reads it: a list of texts or, for a table, a list of rows. An object in it
+// was stored as the text "[object Object]", and a list of texts in a table fails when the object runs.
+C8O.dbo._listValue = function (pd, rawSpec) {
+  var name = String(pd.getName());
+  var generic = "";
+  try {
+    generic = String(pd.getReadMethod().getGenericReturnType().toString());
+  } catch (_noGetter) {}
+  var isTable = /XMLVector<.*XMLVector</.test(generic);
+  var ofTexts = /XMLVector<java\.lang\.String>/.test(generic);
+  var isObject = function (value) { return Object.prototype.toString.call(value) === "[object Object]"; };
+  var isCell = function (value) { return value === null || value === undefined || typeof value !== "object"; };
+  var pairs = C8O.dbo._NAME_VALUE_TABLES[name] === true;
+  var takes = isTable
+    ? name + " is a table: a list of rows, each one the list of its columns, " + (pairs ? "[[\"<name>\",\"<value>\"]]" : "[[\"<column 1>\",\"<column 2>\"]]") +
+      ", as databaseobject-tree-get shows it."
+    : name + " takes a list" + (ofTexts ? " of texts, [\"a\",\"b\"]" : "") + ", as databaseobject-tree-get shows it.";
+  if (pairs && isObject(rawSpec)) {
+    rawSpec = Object.keys(rawSpec).map(function (key) { return [key, rawSpec[key]]; });
+  }
+  if (!Array.isArray(rawSpec)) {
+    throw new Error(takes);
+  }
+  var cell = function (value) {
+    if (Array.isArray(value) && !ofTexts) {
+      return value.map(cell);
+    }
+    if (!isCell(value)) {
+      throw new Error(takes);
+    }
+    return value === null || value === undefined ? "" : value;
+  };
+  return rawSpec.map(function (row) {
+    if (pairs && isObject(row) && Object.keys(row).sort().join() === "name,value") {
+      row = [row.name, row.value];
+    }
+    if (isTable && !Array.isArray(row)) {
+      throw new Error(takes);
+    }
+    return isTable ? row.map(cell) : cell(row);
+  });
+};
+
+// The rows of a sourcesDefinition: [description, [priority, xpath], default value]. Also taken as objects of these names.
+C8O.dbo._sourcesRows = function (rawSpec, dbo) {
+  var rows = rawSpec;
+  if (typeof rows === "string" && rows.trim().charAt(0) === "[") {
+    rows = JSON.parse(rows);
+  }
+  var takes = "sourcesDefinition takes a list of {\"description\":\"<text>\",\"source\":{\"step\":\"<step name>\",\"xpath\":\"./text()\"},\"defaultValue\":\"<text>\"}";
+  if (!Array.isArray(rows)) {
+    throw new Error(takes + ".");
+  }
+  return rows.map(function (row, index) {
+    var where = "sourcesDefinition[" + index + "]";
+    if (Object.prototype.toString.call(row) === "[object Object]") {
+      var unknown = Object.keys(row).filter(function (key) { return ["description", "source", "defaultValue"].indexOf(key) < 0; });
+      if (unknown.length) {
+        throw new Error(where + " has " + unknown.join(", ") + ": " + takes + ".");
+      }
+      row = [row.description, row.source, row.defaultValue];
+    }
+    var source = Array.isArray(row) ? C8O.dbo._expandStepSourceShorthand(row[1] == null ? [] : row[1], dbo, "sourcedefinition") : null;
+    if (!Array.isArray(source)) {
+      throw new Error(where + ": " + takes + ".");
+    }
+    var problem = C8O.dbo._stepSourceProblem(source, dbo, where + ".source");
+    if (problem.length) {
+      throw new Error(problem);
+    }
+    return [row[0] == null ? "" : row[0], source, row[2] == null ? "" : row[2]];
+  });
+};
+
 C8O.dbo._preparePropertyValue = function (pd, rawSpec) {
   if (rawSpec === null || rawSpec === undefined) {
     return null;
@@ -1965,6 +2403,7 @@ C8O.dbo._preparePropertyValue = function (pd, rawSpec) {
     // with "Unexpected token" and leave the step with its default key, its own name.
     var shouldTryParse =
       !isStringProperty &&
+      propertyTypeName !== "com.twinsoft.convertigo.beans.common.XmlQName" &&
       (
         (C8O.dbo._isSmartTypeClass(propertyType) && looksJson) ||
         C8O.dbo._isXMLVectorClass(propertyType) ||
@@ -2025,8 +2464,14 @@ C8O.dbo._preparePropertyValue = function (pd, rawSpec) {
     }
   }
 
-  if (C8O.dbo._isXMLVectorClass(propertyType) && Array.isArray(rawSpec)) {
-    return C8O.dbo._buildXMLVector(rawSpec);
+  if (C8O.dbo._isXMLVectorClass(propertyType) && Object.prototype.toString.call(rawSpec) !== "[object JavaObject]") {
+    return C8O.dbo._buildXMLVector(C8O.dbo._listValue(pd, rawSpec));
+  }
+  if (propertyTypeName === "com.twinsoft.convertigo.beans.common.XmlQName") {
+    return C8O.dbo._buildXmlQName(String(pd.getName()), rawSpec);
+  }
+  if (propertyTypeName === "com.twinsoft.convertigo.beans.common.FontSource") {
+    return C8O.dbo._buildFontSource(String(pd.getName()), rawSpec);
   }
 
   // A SmartType-shaped object on a plain property would be stored as the text "[object Object]".
@@ -2490,6 +2935,12 @@ C8O.dbo._buildMobileSmartSourceType = function (spec) {
 
     if (spec.source != null && valueToken == null) {
       valueToken = typeof spec.source === "string" ? spec.source : JSON.stringify(spec.source);
+    }
+    // A misnamed key ({"mode":"SCRIPT","script":"..."}) was stored as an empty value with no error.
+    if (valueToken == null && Object.keys(spec).some(function (key) {
+      return ["mode", "type", "value", "text", "expression", "smartValue", "source"].indexOf(key) < 0;
+    })) {
+      throw new Error('An NGX value is {"mode":"PLAIN","value":"<text>"}, {"mode":"SCRIPT","value":"<expression>"} or {"mode":"SOURCE","value":"<smart-source-json>"}.');
     }
   } else if (spec != null) {
     valueToken = String(spec);
@@ -3655,8 +4106,21 @@ C8O.dbo._describeAllowedValues = function (descriptor, sampleInstance, kind) {
     }
   }
   var values = [];
+  // The tags of an enum property are its labels (pageWillEnter); the value written is the constant (onWillEnter).
+  var constantOf = {};
+  try {
+    var enumConstants = tags && descriptor.getPropertyType().isEnum() ? descriptor.getPropertyType().getEnumConstants() : [];
+    for (var k = 0; k < enumConstants.length; k++) {
+      constantOf["=" + String(enumConstants[k].toString())] = String(enumConstants[k].name());
+    }
+  } catch (_ignoreEnumTags) {}
   if (tags && tags.length) {
     for (var t = 0; t < tags.length; t++) {
+      var constantOfTag = constantOf["=" + String(tags[t])];
+      if (constantOfTag && constantOfTag !== String(tags[t])) {
+        values.push({ value: constantOfTag, label: String(tags[t]) });
+        continue;
+      }
       values.push(kind === "number" ? { value: t, label: String(tags[t]) } : { value: String(tags[t]) });
     }
     return values;
@@ -3698,6 +4162,9 @@ C8O.dbo.describePropertyDescriptor = function (descriptor, sampleInstance) {
   var normalizedValue = C8O.dbo.normalizeValue(descriptor, defaultValue);
   var kind = C8O.dbo._propertyKindFromType(propertyType);
   var exampleValue = C8O.dbo._exampleValueForKind(kind, normalizedValue);
+  if (C8O.dbo._isMarkedNull(descriptor, sampleInstance)) {
+    normalizedValue = null;
+  }
   var description = "";
   try {
     description = descriptor.getShortDescription ? String(descriptor.getShortDescription() || "") : "";
@@ -3763,7 +4230,7 @@ C8O.dbo.describeBeanProperties = function (beanInfo) {
       list.push(hint);
     }
   }
-  return list;
+  return sampleInstance ? list.concat(C8O.dbo._designFieldHints(sampleInstance)) : list;
 };
 
 C8O.dbo._buildDynamicPropertyHint = function (dynamicMeta, ionBean) {
@@ -3865,7 +4332,7 @@ C8O.dbo.describeDatabaseObjectProperties = function (dbo) {
     }
   }
 
-  return list;
+  return list.concat(C8O.dbo._designFieldHints(dbo));
 };
 
 C8O.dbo.countVisibleProperties = function (dbo) {
@@ -4138,6 +4605,11 @@ C8O.dbo.getCurrentPropertiesMap = function (dbo, options) {
       rawValue = null;
     }
     map[String(descriptorName)] = C8O.dbo.normalizeValue ? C8O.dbo.normalizeValue(pd, rawValue) : rawValue;
+    // No default value is not an empty one: a variable without a default is undefined at run time.
+    if (C8O.dbo._isMarkedNull(pd, dbo)) {
+      map[String(descriptorName)] = null;
+      continue;
+    }
     // A property written with a global symbol reads as its resolved value: tree-get showed localhost for
     // ${app.smtp.server=localhost}, and an agent rewriting it lost the symbol (run 9a). symbolSources gives the source.
     if (options && options.symbolSources === true && typeof dbo.getCompilablePropertySourceValue === "function") {
@@ -4184,6 +4656,9 @@ C8O.dbo.getCurrentPropertiesMap = function (dbo, options) {
   if (C8O.dbo._isPageRootField(dbo, "isRoot")) {
     map.isRoot = C8O.dbo._pageRootValue(dbo);
   }
+  Object.keys(C8O.dbo._designFields(dbo) || {}).forEach(function (field) {
+    map[field] = C8O.dbo._readDesignField(dbo, field);
+  });
 
   return map;
 };

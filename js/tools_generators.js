@@ -244,7 +244,7 @@ C8O.generators = C8O.generators || {};
     }
     var result = C8O.dbo.batchApply({ target: parentQName, operations: [op], onError: "stop", autoSave: false,
       triggerMobileBuilder: false });
-    var failed = !result || result.status === "failed" || (result.summary && (result.summary.failedOps > 0 || result.summary.partialOps > 0)) ||
+    var failed = !result || result.status === "failed" || (result.summary && result.summary.failedOps > 0) ||
       (result.errors && result.errors.length > 0);
     if (failed) {
       var messages = batchErrors(result);

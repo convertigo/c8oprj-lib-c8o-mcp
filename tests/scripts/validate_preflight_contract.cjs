@@ -383,8 +383,8 @@ function propertyWorld() {
     }
   };
   vm.runInNewContext(read('js/rhino_loop_bindings.js'), ctx);
-  vm.runInNewContext(['_NUMBER_PROPERTY_TYPES', '_checkScalarPropertyValue', '_matchConstant', 'applyPropertyUpdates', '_preparePropertyValue']
-    .map(fnOf).join(''), ctx);
+  vm.runInNewContext(['_NUMBER_PROPERTY_TYPES', '_checkScalarPropertyValue', '_matchConstant', 'applyPropertyUpdates', '_preparePropertyValue', '_variableState', '_symbolSource', '_restoreSymbolSource',
+    '_refuseUnloadableValue', '_designFields', '_heldValueDiffers', '_reportHeldValue'].map(fnOf).join(''), ctx);
   const check = (name, type, value, dbo) => ctx.C8O.dbo._checkScalarPropertyValue({ getName: () => name, getPropertyType: () => type }, value, dbo || {});
   return { ctx, check };
 }
