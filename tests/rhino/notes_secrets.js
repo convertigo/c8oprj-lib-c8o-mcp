@@ -13,7 +13,9 @@ test("prose about a secret passes, in English and French", function () {
     "- mot de passe: champ obligatoire de la page Login", "- Mot de passe : minimum 8 caract\u00e8res, une majuscule",
     "- Mot de passe : saisi par l'utilisateur, jamais \u00e9crit", "- Mot de passe : voir le coffre de l'\u00e9quipe.",
     "- Mot de passe : bcrypt, co\u00fbt 12", "- Token : JWT sign\u00e9, 15 minutes", "- le secret de la recette est simple",
-    "| Login | Mot de passe |\n|---|---|\n| admin | voir le coffre |\n| demo | `${demo.pwd}` |"
+    "| Login | Mot de passe |\n|---|---|\n| admin | voir le coffre |\n| demo | `${demo.pwd}` |",
+    // a line that describes a field (issue 23)
+    "- password: string, required", "- token = result.token", "- api key: header X-Api-Key", "- Mot de passe : bouton \u00ab \u0153il \u00bb pour afficher"
   ].forEach(function (prose) {
     assert.equal(brief.maskSecrets(prose).masked, 0, prose);
     assert.equal(brief.checkNotesText(prose), prose, prose);
@@ -28,6 +30,10 @@ test("a secret is refused and masked, in English and French", function () {
     // masked by beta.97, let through by the first rules of this round (second trial of 23/12)
     "- Le mot de passe est azerty", "- password: kiwi for everyone", "- The admin password is sunshine",
     // never masked before
+    "- password: text for admin", "- password: string, required, default Azerty123!", "- mot de passe: text, obligatoire, valeur Azerty123!",
+    "- api key: header X-Api-Key, value 9f8e7d6c5b4a3210", "- api key: header X-Api-Key 9f8e7d6c5b4a3210",
+    "- token: header Authorization: Basic YWRtaW46YWRtaW4=", "- Mot de passe : bouton \u00ab Azerty123! \u00bb",
+    "- token = result.Ab12cd34", "- api key: header for the demo", "- Mot de passe : bouton pour la recette",
     "- {\"password\":\"azerty\"}", "- Mot de passe de l'admin : azerty", "| Login | Mot de passe |\n|---|---|\n| admin | azerty |"
   ].forEach(function (secret) {
     assert.throws(function () { brief.checkNotesText(secret); }, /never write a secret/, secret);
@@ -67,6 +73,44 @@ test("notes that exist but cannot be read are unreadable, never absent (a real f
     notes["delete"]();
     docs["delete"]();
     new java.io.File(dir, "_private")["delete"]();
+    dir["delete"]();
+  }
+});
+
+test("an append to the legacy notes keeps their text: masked in the notes, as it was in a private file (real files)", function () {
+  var dir = JFiles.createTempDirectory("c8o-mcp-rhino-move-").toFile();
+  var at = function (path) { return new java.io.File(dir, path); };
+  var write = function (path, text) { at(path).getParentFile().mkdirs(); JFiles.write(at(path).toPath(), new JString(text).getBytes("UTF-8")); };
+  var textOf = function (path) { return String(new JString(JFiles.readAllBytes(at(path).toPath()), "UTF-8")); };
+  var LEGACY = "docs/generated/PROGRESS.md";
+  var old = "# Notes d'\u00e9quipe\n- pwd: hidden column\n- styles in AppLayout\n- password: azerty\n";
+  C8O.dbo = { resolve: function () { return { getDirPath: function () { return dir.getPath(); }, getName: function () { return "Shop"; } }; }, safeName: function (dbo) { return dbo.getName(); } };
+  try {
+    write(LEGACY, old);
+    var out = brief.writeNotes("Shop", "## Lot 2", "append");
+    assert.equal(JSON.stringify([out.status, out.maskedOnMove, out.maskedLines, out.original]), JSON.stringify(["appended", 2, [2, 4], "_private/docs/PROGRESS.original.txt"]));
+    assert.match(out.hint, /^Lines 2, 4 of the notes .*Ask the user to check _private\/docs\/PROGRESS\.original\.txt.*do not read it yourself\.$/);
+    assert.ok(textOf("_private/docs/PROGRESS.md").indexOf("azerty") < 0);
+    assert.equal(textOf("_private/docs/PROGRESS.original.txt"), old);
+    assert.ok(!at(LEGACY).exists(), "the served file is removed");
+    // both files: the served one is removed, its text is not in the notes and is kept
+    at("_private/docs/PROGRESS.original.txt")["delete"]();
+    write(LEGACY, "# Old\n- an important decision\n");
+    var both = brief.writeNotes("Shop", "## Lot 3", "append");
+    assert.equal(JSON.stringify([both.status, both.movedFrom, both.removed, both.original]), JSON.stringify(["appended", undefined, LEGACY, "_private/docs/PROGRESS.original.txt"]));
+    assert.match(both.hint, /^The text of docs\/generated\/PROGRESS\.md is not in the notes.*Ask the user/);
+    assert.equal(textOf("_private/docs/PROGRESS.original.txt"), "# Old\n- an important decision\n");
+    assert.ok(!at(LEGACY).exists());
+    at("_private/docs/PROGRESS.original.txt")["delete"]();
+    write("_private/docs/PROGRESS.original.txt", old);
+    // other legacy notes never replace a kept text, and nothing is lost
+    at("_private/docs/PROGRESS.md")["delete"]();
+    write(LEGACY, "- password: soleil\n");
+    assert.throws(function () { brief.writeNotes("Shop", "## Lot 3", "append"); }, /Nothing was written: _private\/docs\/PROGRESS\.original\.txt already keeps other notes/);
+    assert.equal(textOf(LEGACY), "- password: soleil\n");
+    assert.equal(textOf("_private/docs/PROGRESS.original.txt"), old);
+  } finally {
+    ["_private/docs/PROGRESS.md", "_private/docs/PROGRESS.original.txt", LEGACY, "_private/docs", "_private", "docs/generated", "docs"].forEach(function (path) { at(path)["delete"](); });
     dir["delete"]();
   }
 });
