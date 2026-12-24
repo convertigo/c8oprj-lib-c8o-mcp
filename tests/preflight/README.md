@@ -1,7 +1,7 @@
 # Preflight checks
 
 Checks that catch MCP frictions before a supervised agent run finds them. Run them on a disposable Studio: they
-create and delete scratch projects (`PfContract`, `PfTrap01`...`PfTrap10`). The Studio of a supervised run (port
+create and delete scratch projects (`PfContract`, `PfTrap01`...`PfTrap10`, `PfRound*`, `PfKept`). The Studio of a supervised run (port
 18110) is refused unless `--allow-port` names it. None of them sends a prompt to an agent or calls a gateway model, except
 `role_live.py`: one paid Tigo turn, run only with the user's OK.
 
@@ -13,6 +13,8 @@ The bearer comes from `CONVERTIGO_MCP_TOKEN`, else from the `convertigo` proxy e
 | MCP contract, offline | `node --test tests/scripts/validate_preflight_contract.cjs` | 1 s |
 | MCP contract, live | `python3 tests/preflight/contract_live.py [--port N] [--json out.json]` | 2 to 5 min |
 | Engine pitfalls, live | `python3 tests/preflight/pitfalls_live.py [--port N] [--only 1,6]` | 1 min |
+| Written values kept, live | `python3 tests/preflight/roundtrip_live.py [--port N] [--family steps] [--text hard\|null] [--json out.json]` | 10 to 60 s per family |
+| Written values used at run time, live | `python3 tests/preflight/kept_values_live.py [--port N] [--port-inside N]` | 20 s |
 | Engine-context soak | `python3 ../lib_ConvertigoAssistant/tests/preflight/soak_contexts.py [--port N] [--minutes 10]` | 10 min |
 | Workflow tools, live | `python3 tests/preflight/workflow_live.py [--port N]` (lib_WorkflowEngine loaded, token user a workflow designer) | 10 s |
 | Tigo's role, offline | `python3 tests/preflight/role_live.py --self-test` | 1 s |
@@ -43,6 +45,21 @@ It builds `PfContract` with the tools an agent uses (starter import, connector, 
 
 `project-save` with an unknown project re-exports the MCP project itself while that defect is there: restore its
 YAML with `git checkout -- _c8oProject c8oProject.yaml` in a git clone.
+
+## Written values (`roundtrip_live.py`, `kept_values_live.py`)
+
+`roundtrip_live.py` creates one object of every class `palette-list` offers in a family (connectors, transactions, steps,
+variables, REST mappings, NGX components and actions), with a value other than the default on every property
+`palette-describe` lists, reloads the project and reads everything back. Each value is KEPT, REFUSED (the answer says so) or a
+defect: LOST or ALTERED behind an answer that did not say it, FALSE ALARM (kept, but reported as not written). `--text hard`
+writes quotes, tags, accents and line breaks; `--text null` writes null, which gives the default value back. Run it after any
+change of the property writer or of the engine, one family at a time when the licence of the engine allows few sessions.
+
+`kept_values_live.py` runs what it wrote: the default value of a variable in a sequence, a step call, a test case, an HTTP
+transaction and a REST mapping, and the views of a FullSync design document, all after a project reload. `--port-inside` is the
+port the engine listens on when a container publishes it under another one.
+
+The offline half is `node --test tests/scripts/validate_kept_values.cjs`.
 
 ## Engine pitfalls (`pitfalls_live.py`)
 
