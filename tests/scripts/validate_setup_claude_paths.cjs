@@ -11,8 +11,7 @@ const root = path.resolve(__dirname, '../..');
 // leaves the running client on a stale token.
 function loadLayout(env) {
   const source = fs.readFileSync(path.join(root, 'js/setup_claude.js'), 'utf8')
-    .replace(/^include\([^\n]+\);\s*$/gm, '')
-    .replace(/\nvar setupClaudeResult = [\s\S]*$/, '\n');
+    .replace(/^include\([^\n]+\);\s*$/gm, '');
   function File(parent, child) {
     const base = child === undefined ? String(parent) : path.join(String(parent.path || parent), String(child));
     this.path = path.normalize(base);
@@ -20,7 +19,7 @@ function loadLayout(env) {
     this.getAbsolutePath = () => this.path;
   }
   const context = {
-    C8O: { setupCodex: { _helpers: { trim: v => (v == null ? '' : String(v).trim()), userHomeDirectory: () => '/home/dev' } } },
+    C8O: { setupClaude: { autoRun: false }, setupCodex: { _helpers: { trim: v => (v == null ? '' : String(v).trim()), userHomeDirectory: () => '/home/dev' } } },
     Packages: { java: { io: { File }, lang: { System: { getenv: name => (env || {})[name] || null } } } }
   };
   vm.runInNewContext(source, context, { filename: 'setup_claude.js' });
@@ -29,6 +28,24 @@ function loadLayout(env) {
     return { home: layout.home.path, skills: layout.skillsDir.path, state: layout.stateFile.path };
   };
 }
+
+// A script that loads the file for its functions sets autoRun to false first, as for setup_codex.js: without it, loading
+// the file installed the skills and patched .claude.json in the home of the user. _setupClaude loads it to install.
+test('loading the file installs only when autoRun is not false', () => {
+  const load = setupClaude => {
+    const calls = [];
+    const helpers = new Proxy({}, { get: (_target, name) => () => { calls.push(name); throw new Error('the setup ran'); } });
+    const context = { C8O: { util: { toBoolean: (_value, fallback) => fallback }, setupCodex: { _helpers: helpers } },
+      Packages: { java: { io: {}, lang: { System: { getenv: () => '' } } } } };
+    if (setupClaude) context.C8O.setupClaude = setupClaude;
+    const source = fs.readFileSync(path.join(root, 'js/setup_claude.js'), 'utf8').replace(/^include\([^\n]+\);\s*$/gm, '');
+    let error = '';
+    try { vm.runInNewContext(source, context, { filename: 'setup_claude.js' }); } catch (e) { error = e.message; }
+    return { calls, error, run: typeof context.C8O.setupClaude.run };
+  };
+  assert.deepEqual(load({ autoRun: false }), { calls: [], error: '', run: 'function' });
+  assert.equal(load(null).error, 'the setup ran');
+});
 
 test('default home writes skills to ~/.claude/skills and MCP config to ~/.claude.json', () => {
   assert.deepEqual(loadLayout({})(''), {
@@ -60,10 +77,9 @@ test('an explicit claudeHome is an isolated config dir, as used by the Agent Bri
 function loadPatch() {
   const source = fs.readFileSync(path.join(root, 'js/setup_claude.js'), 'utf8')
     .replace(/^include\([^\n]+\);\s*$/gm, '')
-    .replace(/\nvar setupClaudeResult = [\s\S]*$/, '\n')
     .replace('C8O.setupClaude.run = function', 'C8O.setupClaude._patchClaudeState = patchClaudeState;\n  C8O.setupClaude.run = function');
   const context = {
-    C8O: { MCP_GUIDANCE_VERSION: 'v1', setupCodex: { _helpers: { trim: v => (v == null ? '' : String(v).trim()), flowMcpUrl: u => u + '-flow' } } }
+    C8O: { MCP_GUIDANCE_VERSION: 'v1', setupClaude: { autoRun: false }, setupCodex: { _helpers: { trim: v => (v == null ? '' : String(v).trim()), flowMcpUrl: u => u + '-flow' } } }
   };
   vm.runInNewContext(source, context, { filename: 'setup_claude.js' });
   return (existing, noLog, enableFlow) => {

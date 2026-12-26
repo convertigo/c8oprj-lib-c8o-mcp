@@ -208,11 +208,13 @@ C8O.setupClaude = C8O.setupClaude || {};
   };
 })();
 
-var setupClaudeResult = C8O.setupClaude.run({
-  claudeHome: (typeof claudeHome !== "undefined") ? claudeHome : "",
-  mcpUrl: (typeof mcpUrl !== "undefined") ? mcpUrl : "",
-  mcpToken: (typeof mcpToken !== "undefined") ? mcpToken : "",
-  mcpNoLog: (typeof mcpNoLog !== "undefined") ? mcpNoLog : "",
-  dryRun: (typeof dryRun !== "undefined") ? dryRun : false,
-  configureMcp: (typeof configureMcp !== "undefined") ? configureMcp : true
-});
+if (C8O.setupClaude.autoRun !== false) {
+  var setupClaudeResult = C8O.setupClaude.run({
+    claudeHome: (typeof claudeHome !== "undefined") ? claudeHome : "",
+    mcpUrl: (typeof mcpUrl !== "undefined") ? mcpUrl : "",
+    mcpToken: (typeof mcpToken !== "undefined") ? mcpToken : "",
+    mcpNoLog: (typeof mcpNoLog !== "undefined") ? mcpNoLog : "",
+    dryRun: (typeof dryRun !== "undefined") ? dryRun : false,
+    configureMcp: (typeof configureMcp !== "undefined") ? configureMcp : true
+  });
+}

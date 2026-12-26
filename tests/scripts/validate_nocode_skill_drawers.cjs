@@ -293,7 +293,8 @@ function loadSetups(resources = path.join(root, 'resources')) {
       MCP_GUIDANCE_VERSION: '2026-09-18.skill-layers.0123456789abcdef',
       util: { toBoolean: (value, fallback) => (value === undefined || value === '' ? fallback : value === true || String(value) === 'true'), mcpNoLogEnabled: () => true },
       setupCommon: { buildSkillMarkdown: harness => '---\nname: convertigo-generalist\n---\n' + harness + '\n' },
-      setupCodex: { autoRun: false }
+      setupCodex: { autoRun: false },
+      setupClaude: { autoRun: false }
     },
     c8oReadCatalogFile: (folderName, file) => {
       assert.equal(folderName, 'resources');
@@ -305,7 +306,7 @@ function loadSetups(resources = path.join(root, 'resources')) {
   vm.createContext(context);
   const strip = source => source.replace(/^include\([^\n]+\);\s*$/gm, '');
   vm.runInContext(strip(fs.readFileSync(path.join(root, 'js/setup_codex.js'), 'utf8')), context, { filename: 'setup_codex.js' });
-  vm.runInContext(strip(fs.readFileSync(path.join(root, 'js/setup_claude.js'), 'utf8')).replace(/\nvar setupClaudeResult = [\s\S]*$/, '\n'), context, { filename: 'setup_claude.js' });
+  vm.runInContext(strip(fs.readFileSync(path.join(root, 'js/setup_claude.js'), 'utf8')), context, { filename: 'setup_claude.js' });
   return {
     codex: (home, extra) => JSON.parse(JSON.stringify(context.C8O.setupCodex.run(Object.assign({ codexHome: home, mcpUrl: LONG_ENDPOINT }, extra)))),
     claude: (home, extra) => JSON.parse(JSON.stringify(context.C8O.setupClaude.run(Object.assign({ claudeHome: home, mcpUrl: LONG_ENDPOINT, configureMcp: false }, extra))))
