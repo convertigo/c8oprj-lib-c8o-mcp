@@ -454,13 +454,14 @@ function loadSetups() {
       MCP_GUIDANCE_VERSION: VERSION,
       util: { toBoolean: (value, fallback) => (value === undefined || value === '' ? fallback : value === true || String(value) === 'true'), mcpNoLogEnabled: () => true },
       setupCommon: { buildSkillMarkdown: harness => '---\nname: convertigo-generalist\n---\n' + harness + '\n' },
-      setupCodex: { autoRun: false }
+      setupCodex: { autoRun: false },
+      setupClaude: { autoRun: false }
     },
     c8oReadCatalogFile: (folder, file) => new java.lang.String(fs.readFileSync(path.join(root, folder, file)))
   };
   vm.createContext(context);
   vm.runInContext(strip(read('js/setup_codex.js')), context, { filename: 'setup_codex.js' });
-  vm.runInContext(strip(read('js/setup_claude.js')).replace(/\nvar setupClaudeResult = [\s\S]*$/, '\n'), context, { filename: 'setup_claude.js' });
+  vm.runInContext(strip(read('js/setup_claude.js')), context, { filename: 'setup_claude.js' });
   return {
     codex: home => context.C8O.setupCodex.run({ codexHome: home, mcpUrl: ENDPOINT }),
     claude: home => context.C8O.setupClaude.run({ claudeHome: home, mcpUrl: ENDPOINT, configureMcp: false })

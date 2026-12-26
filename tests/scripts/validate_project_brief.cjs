@@ -153,6 +153,31 @@ test('notes: the three field rules of the trial of 23/12 pass, a password among 
   }
 });
 
+// Ordinary lines about a field were refused as secrets (issue 23); the word alone, or another word after it, still is one.
+test('notes: a line that describes a field passes, the same words as a value do not', () => {
+  const brief = load();
+  for (const prose of ['- password: string, required', '- token = result.token', '- api key: header X-Api-Key',
+    '- Mot de passe : bouton « œil » pour afficher', '- password = form.password',
+    '* Password: String, required.', '1. const token = result.token;', '- token: string, optional', '- mot de passe : bouton "œil" pour afficher ou masquer la saisie']) {
+    assert.equal(brief.maskSecrets(prose).masked, 0, prose);
+    assert.equal(brief.checkNotesText(prose), prose);
+  }
+  for (const secret of ['- password: string', '- password: string, demo account', '- password: "string", required',
+    '- token = result.Ab12cd34', '- token = result.token2', '- password: my.secret', '- api key: header', '- api key: header for the demo',
+    '- api key: header X1Y2',
+    // the shape, then a value (second reading of the fix): the whole line has to be the description
+    '- password: string, required, default Azerty123!', '- mot de passe: text, obligatoire, valeur Azerty123!',
+    '- api key: header X-Api-Key, value 9f8e7d6c5b4a3210', '- api key: header X-Api-Key 9f8e7d6c5b4a3210',
+    '- token: header Authorization: Basic YWRtaW46YWRtaW4=', '- Mot de passe : bouton « Azerty123! »',
+    '- password: string, required (azerty)', '- password: string, required: azerty', '- password: string, required soleil',
+    '- demo azerty, password: string, required', '- password (azerty): string, required', '- password for azerty: string, required',
+    '- Mot de passe : bouton « azerty » pour afficher', '- Mot de passe : bouton « œil » pour afficher azerty', '- Mot de passe : bouton « œil », valeur azerty',
+    '- token = result.token, value azerty', '- password = hunter.password', '- secret: my.secret', '- api key: header x-soleil',
+    '| Login | Mot de passe |\n|---|---|\n| admin | bouton "azerty" |', '- Mot de passe : bouton', '- Mot de passe : bouton pour la recette', '- password: string2024, required']) {
+    assert.throws(() => brief.checkNotesText(secret), /never write a secret/, secret);
+  }
+});
+
 test('notes that exist but cannot be read are said unreadable, never absent', () => {
   const context = { C8O: {} };
   const files = { '_private/docs/PROGRESS.md': true };
@@ -194,13 +219,29 @@ test('notes live under _private/docs, never served; the legacy served file is re
   assert.ok(!moved.next.includes('Demo2026!'));
   assert.match(moved.next, /^# Old\n[\s\S]*\n\n## Lot 2\n$/);
   assert.equal(moved.maskedOnMove, 1);
-  // replace: the legacy text is dropped, the file still removed
+  // the lines masked are named and the text as it was is kept apart (issue 23)
+  same(moved.maskedLines, [2]);
+  assert.equal(moved.original, '# Old\n- demo password: Demo2026!\n');
+  assert.equal(brief.planNotesWrite(null, '# Old\n', '## Lot 2', 'append').original, undefined);
+  // replace: the legacy text is not in the notes and its file is removed: it is kept as it was
   const replaced = brief.planNotesWrite(null, '# Old', '# New', 'replace');
   same([replaced.next, replaced.status, replaced.removeLegacy], ['# New\n', 'replaced', true]);
   assert.equal(replaced.maskedOnMove, undefined);
+  assert.equal(replaced.original, '# Old');
+  assert.equal(brief.planNotesWrite('# Same\n', '# Same', '# New', 'replace').original, '# Same');
+  // a new text that holds the old one whole needs no copy; a longer line or an empty file does not count as holding it
+  assert.equal(brief.planNotesWrite(null, '# Old\r\n- a\r\n', '# Old\n- a\n- b', 'replace').original, undefined);
+  assert.equal(brief.planNotesWrite(null, '- styles', '- styles in AppLayout', 'replace').original, '- styles');
+  assert.equal(brief.planNotesWrite(null, ' \n', '# New', 'replace').original, undefined);
   // both files: the private one is the notes, the served copy is removed
   const both = brief.planNotesWrite('# Private\n', '# Stale served copy', '- step 3', 'append');
   same([both.next, both.removeLegacy], ['# Private\n\n- step 3\n', true]);
+  // its text is in no notes: it is kept as it was, on an append and on a replace, and not said moved
+  assert.equal(both.original, '# Stale served copy');
+  assert.equal(both.movedFrom, undefined);
+  assert.equal(both.maskedOnMove, undefined);
+  assert.equal(brief.planNotesWrite('# Private\n', '# Stale served copy', '# New', 'replace').original, '# Stale served copy');
+  assert.equal(brief.planNotesWrite('# Same\n', '# Same', '- step 3', 'append').original, undefined);
   assert.throws(() => brief.planNotesWrite(null, null, '# x', 'merge'), /mode must be replace or append/);
   assert.throws(() => brief.planNotesWrite(null, null, 'token: abcdefghijklmnop0123', 'replace'), /never write a secret/);
   // an append over the notes' limit says the sizes and the way out (triage 2f7f2518)

@@ -27,6 +27,8 @@ C8O.projectBrief = C8O.projectBrief || {};
   // project-notes-write.
   api.DOCS_DIR = "_private/docs";
   api.NOTES_PATH = api.DOCS_DIR + "/PROGRESS.md";
+  // The legacy notes as they were, kept when their move masked a value or left them out (see writeNotes).
+  api.ORIGINAL_NOTES_PATH = api.DOCS_DIR + "/PROGRESS.original.txt";
   api.LEGACY_NOTES_PATH = "docs/generated/PROGRESS.md";
   // the folders whose text files a deployed server serves, where builds used to write their documents
   api.SERVED_DOCS_DIRS = ["docs", "docs/generated"];
@@ -101,6 +103,18 @@ C8O.projectBrief = C8O.projectBrief || {};
   var PROSE_WORD = /^(?:[a-z\u00DF-\u00FF\u0100-\u017F'\u2019-]*(?:\u00E9|\u00E9e|\u00E9s|\u00E9es|ed|ing)|(?:saisi|d\u00E9fini|pr\u00E9d\u00E9fini|red\u00E9fini|fourni|choisi|rempli|\u00E9tabli|r\u00E9tabli|transmis|remis|mis|inclus|compris|requis|permis|interdit|\u00E9crit|d\u00E9crit|inscrit|construit|produit|obtenu|re\u00E7u|connu|pr\u00E9vu|vu|lu)(?:e|s|es)?|voir|saisir|fournir|choisir|d\u00E9finir|red\u00E9finir|obtenir|recevoir|pr\u00E9voir|remplir|demander|changer|modifier|g\u00E9n\u00E9rer|r\u00E9cup\u00E9rer|utiliser|configurer|renseigner|cr\u00E9er|envoyer|lire|\u00E9crire|mettre|sent|kept|held|made|done|known|shown|written|chosen|built|put|read|taken|cf|aucun|aucune|vide|empty|ask|change|dans|in|on|par|via|with|avec|sans|without|pas|no|champ|field|minimum|maximum|min|max|obligatoire|requis|optionnel|facultatif|longueur|length|au|at|entre|between|format|r\u00E8gle|rule|politique|policy|saisie|input|identique|same|valeur|value|unique)$/;
   // After "is" / "est", words that describe the value rather than being it ("le token est valable 1 h").
   var AFTER_IS = /^(?:valable|valid|valide|invalide|invalid|toujours|always|jamais|never|also|aussi|encore|still|only|seulement|une|des|les|dans|sur|chez|propre|personnel|personnelle|personal|temporaire|temporary|commun|common|diff\u00E9rent|diff\u00E9rente|different|m\u00EAme|identique|same|unique|obligatoire|mandatory|optionnel|optional|vide|empty|null|nul|nulle|faux|false|vrai|true)$/;
+  // A whole line that describes a field, in lower case: a bullet, the label, one of four descriptions and the end of the
+  // line. "password: string, required", "api key: header X-Api-Key", "Mot de passe : bouton « œil » pour afficher",
+  // "token = result.token". Every word of the line is one of these lists: a line with anything else, a default value or a
+  // name of its own, is judged by the rules below as any other.
+  var FIELD_LINE = new RegExp("^\\s*(?:[-*+]\\s+|\\d{1,2}[.)]\\s+)?(?:(?:var|let|const)\\s+)?(" + LABEL_WORDS + ")\\s*[:=]\\s*(?:" + [
+    "(?:string|text|varchar), (?:required|optional|mandatory|obligatoire|facultatif|optionnel)",
+    "header (?:x-(?:[a-z]+-)?(?:key|token|auth|secret)|authorization)",
+    "(?:bouton|button) [\u00AB\u201C\"]\\s?(?:\u0153il|oeil|eye|afficher|masquer|voir|show|hide)\\s?[\u00BB\u201D\"] (?:pour|to|qui|that) " +
+      "(?:afficher|masquer|voir|affiche|masque|show|hide|shows|hides)(?: (?:et|ou|and|or) (?:afficher|masquer|affiche|masque|show|hide|shows|hides))?" +
+      "(?: (?:le mot de passe|la saisie|la valeur|the password|the value|it))?",
+    "(?:result|res|response|data|form|body|payload|user|session|request|req|params|this)\\.(?:data\\.)?\\1"
+  ].join("|") + ")\\s*[.;!]?\\s*$");
   // Always a secret, followed by a sentence or not: a long run of letters, or a capital inside the word.
   var STRONG_WORD = /^(?:.{16,}|.+[A-Z].*)$/;
 
@@ -200,7 +214,9 @@ C8O.projectBrief = C8O.projectBrief || {};
     out = out.replace(SECRET_LABEL, function (match, head, quote, value, offset, whole) {
       var secret = true;
       try {
-        secret = api.looksLikeSecretValue(value, head, quote, whole.slice(offset + match.length));
+        var end = whole.indexOf("\n", offset);
+        var line = whole.substring(whole.lastIndexOf("\n", offset) + 1, end < 0 ? whole.length : end);
+        secret = !FIELD_LINE.test(line.toLowerCase()) && api.looksLikeSecretValue(value, head, quote, whole.slice(offset + match.length));
       } catch (_unsure) {
         // a value that cannot be told apart is masked: the notes stay readable, never a secret shown
         secret = true;
@@ -1260,6 +1276,16 @@ C8O.projectBrief = C8O.projectBrief || {};
 
   var MAX_NOTES_WRITE = 20000;
 
+  function maskedLines(maskedText) {
+    var lines = [];
+    maskedText.split("\n").forEach(function (line, i) {
+      if (line.indexOf("••••••") >= 0 || line.indexOf("[private key masked]") >= 0) {
+        lines.push(i + 1);
+      }
+    });
+    return lines;
+  }
+
   // The notes of a project, written in _private/docs/PROGRESS.md: replace (the whole file) or append (a section at the
   // end). A text holding a secret is refused, never written masked: the agent rewrites it without the value.
   api.checkNotesText = function (text) {
@@ -1273,13 +1299,7 @@ C8O.projectBrief = C8O.projectBrief || {};
     }
     var masked = api.maskSecrets(value);
     if (masked.masked > 0) {
-      var lines = [];
-      masked.text.split("\n").forEach(function (line, i) {
-        if (line.indexOf("••••••") >= 0 || line.indexOf("[private key masked]") >= 0) {
-          lines.push(i + 1);
-        }
-      });
-      throw new Error("The notes hold a password, token or key (line " + lines.slice(0, 5).join(", ") + "): never write a secret in the project. " +
+      throw new Error("The notes hold a password, token or key (line " + maskedLines(masked.text).slice(0, 5).join(", ") + "): never write a secret in the project. " +
         "Name the account only, and say where the secret is kept (\"password given to the user\").");
     }
     return value;
@@ -1287,7 +1307,10 @@ C8O.projectBrief = C8O.projectBrief || {};
 
   // What a write of the notes does, from the texts of the private file and of the legacy served one (null when absent).
   // The legacy file is removed by any write: it is served. Its text, when it is the one appended to, moves masked: it
-  // was written before the secret check and may hold a password.
+  // was written before the secret check and may hold a password. The rules can take ordinary text for a secret: the
+  // plan then has the lines masked. When both files exist the private one is the notes: the text of the other is not
+  // taken in. Whatever the mode, a legacy text the new notes do not hold whole and as it was is in the plan (original),
+  // and writeNotes keeps it in a private file before it removes the served one.
   api.planNotesWrite = function (privateText, legacyText, text, mode) {
     var value = api.checkNotesText(text);
     var how = trim(mode || "replace").toLowerCase();
@@ -1315,14 +1338,25 @@ C8O.projectBrief = C8O.projectBrief || {};
       status: trim(previous).length ? (how === "append" ? "appended" : "replaced") : "created",
       removeLegacy: hasLegacy
     };
-    if (hasLegacy) {
+    if (hasLegacy && trim(legacyText).length && !holdsLines(next, legacyText)) {
+      plan.original = str(legacyText);
+      plan.originalWhy = hasPrivate ? "which were already in " + api.NOTES_PATH : "which this write replaced";
+    }
+    if (hasLegacy && !hasPrivate) {
       plan.movedFrom = api.LEGACY_NOTES_PATH;
       if (how === "append" && maskedOnMove > 0) {
         plan.maskedOnMove = maskedOnMove;
+        plan.maskedLines = maskedLines(previous);
       }
     }
     return plan;
   };
+
+  // Whether a text holds another one whole: the same lines, in the same order, one after the other.
+  function holdsLines(text, part) {
+    var lines = function (value) { return "\n" + str(value).replace(/\r\n?/g, "\n").replace(/^\n+|\n+$/g, "") + "\n"; };
+    return lines(text).indexOf(lines(part)) >= 0;
+  }
 
   function readUtf8(file) {
     return String(new java.lang.String(java.nio.file.Files.readAllBytes(file.toPath()), "UTF-8"));
@@ -1335,11 +1369,24 @@ C8O.projectBrief = C8O.projectBrief || {};
     var legacy = new java.io.File(dir, api.LEGACY_NOTES_PATH);
     var plan = api.planNotesWrite(file.isFile() ? readUtf8(file) : null, legacy.isFile() ? readUtf8(legacy) : null, text, mode);
     file.getParentFile().mkdirs();
+    if (plan.original !== undefined) {
+      // before anything is replaced or removed; an earlier copy is never overwritten (Files.copy refuses)
+      var original = new java.io.File(dir, api.ORIGINAL_NOTES_PATH);
+      if (!original.exists()) {
+        java.nio.file.Files.copy(legacy.toPath(), original.toPath());
+      } else if (readUtf8(original) !== plan.original) {
+        throw new Error("Nothing was written: " + api.ORIGINAL_NOTES_PATH + " already keeps other notes. Rename it, then write again.");
+      }
+    }
     java.nio.file.Files.write(file.toPath(), new java.lang.String(plan.next).getBytes("UTF-8"));
     var out = { project: nameOf(project), path: api.NOTES_PATH, status: plan.status, chars: plan.next.length };
     if (plan.removeLegacy) {
       if (legacy["delete"]()) {
-        out.movedFrom = plan.movedFrom;
+        if (plan.movedFrom) {
+          out.movedFrom = plan.movedFrom;
+        } else {
+          out.removed = api.LEGACY_NOTES_PATH;
+        }
         var parent = legacy.getParentFile();
         var left = parent.list();
         if (left !== null && left.length === 0) {
@@ -1347,6 +1394,13 @@ C8O.projectBrief = C8O.projectBrief || {};
         }
         if (plan.maskedOnMove) {
           out.maskedOnMove = plan.maskedOnMove;
+          out.maskedLines = plan.maskedLines;
+        }
+        if (plan.original !== undefined) {
+          out.original = api.ORIGINAL_NOTES_PATH;
+          out.hint = (plan.maskedOnMove ? "Lines " + plan.maskedLines.join(", ") + " of the notes had a value that looks like a secret and are masked" :
+            "The text of " + api.LEGACY_NOTES_PATH + " is not in the notes, " + plan.originalWhy) + ". Ask the user to check " +
+            api.ORIGINAL_NOTES_PATH + ", the text as it was: it may hold a secret. The user says what to put back, then deletes that file; do not read it yourself.";
         }
       } else {
         out.warning = api.LEGACY_NOTES_PATH + " could not be removed: the web server still serves it. Delete it.";

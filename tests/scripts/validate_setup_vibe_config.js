@@ -8,7 +8,7 @@ const vm = require("node:vm");
 const root = path.resolve(__dirname, "../..");
 let source = fs.readFileSync(path.join(root, "js/setup_vibe.js"), "utf8");
 source = source.replace(/^include\([^\n]+\);\s*$/gm, "");
-source = source.slice(0, source.lastIndexOf("var setupVibeResult"));
+source = source.slice(0, source.lastIndexOf("if (C8O.setupVibe.autoRun"));
 source = source.replace(
   /\}\)\(\);\s*$/,
   "C8O.setupVibe._test = { patchConfigToml: patchConfigToml };}());"
@@ -17,7 +17,8 @@ source = source.replace(
 const sandbox = {
   C8O: {
     MCP_GUIDANCE_VERSION: "2026-09-04.vibe-serial-transport-v1",
-    util: {}
+    util: {},
+    setupVibe: { autoRun: false }
   }
 };
 vm.runInNewContext(source, sandbox, { filename: "setup_vibe.js" });

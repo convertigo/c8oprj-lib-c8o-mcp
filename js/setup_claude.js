@@ -154,9 +154,11 @@ C8O.setupClaude = C8O.setupClaude || {};
     var stateFile = layout.stateFile;
     var noCodeSkillContent = buildClaudeNoCodeSkillMarkdown(resolvedMcpUrl);
     var generalistWrite = helpers.writeManagedFile(generalistSkillFile, buildClaudeSkillMarkdown(resolvedMcpUrl), dryRun);
+    var previousNoCodeSkill = helpers.readTextIfExists(noCodeSkillFile);
     var noCodeWrite = helpers.writeManagedFile(noCodeSkillFile, noCodeSkillContent, dryRun);
     // the drawers its SKILL.md names, next to it (setup_codex.js)
-    var noCodeDrawerWrite = helpers.writeNoCodeSkillDrawers(noCodeSkillDir, helpers.buildNoCodeSkillDrawers(noCodeSkillContent, warnings), dryRun);
+    var noCodeDrawerWrite = helpers.writeNoCodeSkillDrawers(noCodeSkillDir, noCodeSkillContent, previousNoCodeSkill,
+      helpers.buildNoCodeSkillDrawers(noCodeSkillContent, warnings), dryRun, warnings);
     var noCodeStatus = helpers.combineSkillStatuses([noCodeWrite.status].concat(noCodeDrawerWrite.statuses));
     var combinedSkillStatus = helpers.combineSkillStatuses([generalistWrite.status, noCodeStatus]);
 
@@ -208,11 +210,13 @@ C8O.setupClaude = C8O.setupClaude || {};
   };
 })();
 
-var setupClaudeResult = C8O.setupClaude.run({
-  claudeHome: (typeof claudeHome !== "undefined") ? claudeHome : "",
-  mcpUrl: (typeof mcpUrl !== "undefined") ? mcpUrl : "",
-  mcpToken: (typeof mcpToken !== "undefined") ? mcpToken : "",
-  mcpNoLog: (typeof mcpNoLog !== "undefined") ? mcpNoLog : "",
-  dryRun: (typeof dryRun !== "undefined") ? dryRun : false,
-  configureMcp: (typeof configureMcp !== "undefined") ? configureMcp : true
-});
+if (C8O.setupClaude.autoRun !== false) {
+  var setupClaudeResult = C8O.setupClaude.run({
+    claudeHome: (typeof claudeHome !== "undefined") ? claudeHome : "",
+    mcpUrl: (typeof mcpUrl !== "undefined") ? mcpUrl : "",
+    mcpToken: (typeof mcpToken !== "undefined") ? mcpToken : "",
+    mcpNoLog: (typeof mcpNoLog !== "undefined") ? mcpNoLog : "",
+    dryRun: (typeof dryRun !== "undefined") ? dryRun : false,
+    configureMcp: (typeof configureMcp !== "undefined") ? configureMcp : true
+  });
+}

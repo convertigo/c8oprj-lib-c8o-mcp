@@ -897,11 +897,13 @@ C8O.setupVibe = C8O.setupVibe || {};
   };
 })();
 
-var setupVibeResult = C8O.setupVibe.run({
-  vibeHome: (typeof vibeHome !== "undefined") ? vibeHome : "",
-  mcpUrl: (typeof mcpUrl !== "undefined") ? mcpUrl : "",
-  mcpToken: (typeof mcpToken !== "undefined") ? mcpToken : "",
-  mcpNoLog: (typeof mcpNoLog !== "undefined") ? mcpNoLog : "",
-  dryRun: (typeof dryRun !== "undefined") ? dryRun : false,
-  replaceConfig: (typeof replaceConfig !== "undefined") ? replaceConfig : false
-});
+if (C8O.setupVibe.autoRun !== false) {
+  var setupVibeResult = C8O.setupVibe.run({
+    vibeHome: (typeof vibeHome !== "undefined") ? vibeHome : "",
+    mcpUrl: (typeof mcpUrl !== "undefined") ? mcpUrl : "",
+    mcpToken: (typeof mcpToken !== "undefined") ? mcpToken : "",
+    mcpNoLog: (typeof mcpNoLog !== "undefined") ? mcpNoLog : "",
+    dryRun: (typeof dryRun !== "undefined") ? dryRun : false,
+    replaceConfig: (typeof replaceConfig !== "undefined") ? replaceConfig : false
+  });
+}

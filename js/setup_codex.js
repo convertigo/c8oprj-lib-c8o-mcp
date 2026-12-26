@@ -520,30 +520,50 @@ C8O.setupCodex = C8O.setupCodex || {};
     return drawers;
   }
 
-  // Writes the drawers next to SKILL.md and removes the Markdown files an older install left in the skill folder that
-  // SKILL.md no longer names. Other files of the folder are left alone.
-  function writeNoCodeSkillDrawers(skillDir, drawers, dryRun) {
+  // Writes the drawers next to SKILL.md and removes the ones an older install left there. The user may keep files in this
+  // folder: only the files the SKILL.md of the last install names (previousSkillText, read before it is written) are
+  // ours. One that skillText no longer names is removed; a file of the user that has the name of a new drawer is moved
+  // aside, with a warning; every other file is left alone.
+  function writeNoCodeSkillDrawers(skillDir, skillText, previousSkillText, drawers, dryRun, warnings) {
     var File = Packages.java.io.File;
     var result = { statuses: [], drawers: [], removed: [] };
-    var names = [];
+    var ours = noCodeSkillDrawerNames(previousSkillText);
+    var named = noCodeSkillDrawerNames(skillText);
     for (var i = 0; i < drawers.length; i++) {
-      var write = writeManagedFile(new File(skillDir, drawers[i].name), drawers[i].content, dryRun);
-      names.push(drawers[i].name);
+      var file = new File(skillDir, drawers[i].name);
+      if (ours.indexOf(drawers[i].name) === -1 && file.isFile() && readTextIfExists(file) !== drawers[i].content) {
+        var aside = freeUserFile(skillDir, drawers[i].name);
+        if (dryRun !== true) {
+          Packages.java.nio.file.Files.move(file.toPath(), aside.toPath());
+        }
+        if (warnings) {
+          warnings.push("The skill now has a file " + drawers[i].name + ": yours is kept as " + String(aside.getName()) + ".");
+        }
+      }
+      var write = writeManagedFile(file, drawers[i].content, dryRun);
       result.statuses.push(write.status);
       result.drawers.push({ file: drawers[i].name, status: write.status });
     }
-    var children = skillDir.isDirectory() ? skillDir.listFiles() : null;
-    for (var j = 0; children !== null && j < children.length; j++) {
-      var name = String(children[j].getName());
-      if (children[j].isFile() && /\.md$/i.test(name) && name !== "SKILL.md" && names.indexOf(name) === -1 &&
-          (dryRun === true || children[j]["delete"]())) {
-        result.removed.push(name);
+    for (var j = 0; j < ours.length; j++) {
+      var old = new File(skillDir, ours[j]);
+      if (named.indexOf(ours[j]) === -1 && old.isFile() && (dryRun === true || old["delete"]())) {
+        result.removed.push(ours[j]);
       }
     }
     if (result.removed.length) {
       result.statuses.push("updated");
     }
     return result;
+  }
+
+  // checks.md -> checks.user.md, or checks.user-2.md when that one exists.
+  function freeUserFile(dir, name) {
+    var base = name.replace(/\.md$/, ".user");
+    var file = new Packages.java.io.File(dir, base + ".md");
+    for (var n = 2; file.exists(); n++) {
+      file = new Packages.java.io.File(dir, base + "-" + n + ".md");
+    }
+    return file;
   }
 
   function writeManagedFile(file, content, dryRun) {
@@ -605,8 +625,9 @@ C8O.setupCodex = C8O.setupCodex || {};
     var noCodeSkillContent = buildNoCodeSkillMarkdown(resolvedMcpUrl);
     var noCodeDrawers = buildNoCodeSkillDrawers(noCodeSkillContent, warnings);
     var generalistSkillWrite = writeManagedFile(generalistSkillFile, generalistSkillContent, dryRun);
+    var previousNoCodeSkill = readTextIfExists(noCodeSkillFile);
     var noCodeSkillWrite = writeManagedFile(noCodeSkillFile, noCodeSkillContent, dryRun);
-    var noCodeDrawerWrite = writeNoCodeSkillDrawers(noCodeSkillDir, noCodeDrawers, dryRun);
+    var noCodeDrawerWrite = writeNoCodeSkillDrawers(noCodeSkillDir, noCodeSkillContent, previousNoCodeSkill, noCodeDrawers, dryRun, warnings);
     var noCodeStatus = combineSkillStatuses([noCodeSkillWrite.status].concat(noCodeDrawerWrite.statuses));
     var combinedSkillStatus = combineSkillStatuses([generalistSkillWrite.status, noCodeStatus]);
 

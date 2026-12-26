@@ -7,18 +7,48 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const root = path.resolve(__dirname, '../..');
 
 function load() {
   const source = fs.readFileSync(path.join(root, 'js/setup_vibe.js'), 'utf8');
-  // the module, without the call the setup sequence makes at its end
-  const module = source.slice(0, source.indexOf('\nvar setupVibeResult = '));
-  const sandbox = { include: () => {}, C8O: { MCP_GUIDANCE_VERSION: '2026-09-18.skill-layers.test', util: {}, setupCommon: {} } };
+  const sandbox = { include: () => {}, C8O: { MCP_GUIDANCE_VERSION: '2026-09-18.skill-layers.test', util: {}, setupCommon: {}, setupVibe: { autoRun: false } } };
   vm.createContext(sandbox);
-  vm.runInContext(module, sandbox, { filename: 'js/setup_vibe.js' });
+  vm.runInContext(source, sandbox, { filename: 'js/setup_vibe.js' });
   return sandbox.C8O.setupVibe;
+}
+
+// Loads the file as the engine does, over a home made for the test, and gives the files it wrote there.
+function filesWrittenByLoading(setupVibe) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'setup-vibe-'));
+  class File {
+    constructor(parent, child) { this.p = child === undefined ? String(parent) : path.join(parent.p, String(child)); }
+    getCanonicalFile() { return this; }
+    getAbsolutePath() { return this.p; }
+    getParentFile() { return new File(path.dirname(this.p)); }
+    exists() { return fs.existsSync(this.p); }
+    isFile() { return fs.existsSync(this.p) && fs.statSync(this.p).isFile(); }
+    toPath() {
+      assert.ok(this.p.startsWith(home + path.sep), 'only the home of the test: ' + this.p);
+      return this.p;
+    }
+  }
+  function JavaString(value) { return Object.assign(new String(value), { getBytes: () => Buffer.from(String(value)) }); }
+  const java = { io: { File }, lang: { String: JavaString, System: { getProperty: () => home, getenv: () => null } },
+    nio: { charset: { StandardCharsets: {} }, file: { StandardOpenOption: {}, Files: {
+      readAllBytes: p => fs.readFileSync(p), write: (p, bytes) => fs.writeFileSync(p, bytes), createDirectories: p => fs.mkdirSync(p, { recursive: true }) } } } };
+  const C8O = { MCP_GUIDANCE_VERSION: 'test', util: { toBoolean: (_value, fallback) => fallback, mcpNoLogEnabled: () => false },
+    setupCommon: { buildSkillMarkdown: () => '# skill\n' } };
+  if (setupVibe) C8O.setupVibe = setupVibe;
+  try {
+    vm.runInNewContext(fs.readFileSync(path.join(root, 'js/setup_vibe.js'), 'utf8'), { include: () => {}, C8O, java, Packages: { java }, mcpUrl: URL });
+    assert.equal(typeof C8O.setupVibe.run, 'function');
+    return fs.readdirSync(home, { recursive: true }).filter(f => fs.statSync(path.join(home, f)).isFile()).sort();
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 }
 
 const setup = load();
@@ -30,6 +60,15 @@ const patch = (text, replace = false) => {
 };
 // the part of the file before the first table: what enabled_skills belongs to
 const head = text => text.slice(0, text.search(/^\[/m));
+
+// As setup_codex.js and setup_claude.js: a script that loads the file for its functions sets autoRun to false first.
+test('loading the file installs only when autoRun is not false', () => {
+  assert.deepEqual(filesWrittenByLoading({ autoRun: false }), []);
+  const installed = filesWrittenByLoading(null);
+  for (const file of ['AGENTS.md', 'config.toml', 'SKILL.md']) {
+    assert.ok(installed.some(f => path.basename(f) === file), file + ' in ' + installed);
+  }
+});
 
 const USER = [
   '# my Vibe',

@@ -462,7 +462,8 @@ C8O.subagents = C8O.subagents || {};
       throw new Error("No Convertigo agent key in this Studio: set it from the Tigo assistant (the same key the agent uses), " +
         "or define " + KEY_ENV + " for the Studio process. On a server, set the global symbol agentbridge.gateway.apikey.secret.");
     }
-    var prepared = runner.prepare(params, profile, { gatewayUrl: profile.gatewayUrl || GATEWAY_URL }, host);
+    var gatewayUrl = profile.gatewayUrl || GATEWAY_URL;
+    var prepared = runner.prepare(params, profile, { gatewayUrl: gatewayUrl }, host);
     var run = host.newRun(profile.idPrefix);
     var config = prepared.config;
     config.outDir = run.outDir;
@@ -500,7 +501,7 @@ C8O.subagents = C8O.subagents || {};
       }
     });
     try {
-      host.start(prepared.command, env, JSON.stringify(config), run.outDir, meta);
+      host.start(prepared.command, env, JSON.stringify(config), run.outDir, meta, gatewayUrl);
     } catch (e) {
       host.unlock(config.lockFile);
       throw e;
@@ -602,7 +603,8 @@ C8O.subagents = C8O.subagents || {};
     return false;
   };
 
-  api.configureProcessProxy = function (environment) {
+  // targetUrl: the main address the process reaches (the gateway), read by engines without the relay only.
+  api.configureProcessProxy = function (environment, targetUrl) {
     var engine = Packages.com.twinsoft.convertigo.engine;
     var manager = engine.Engine.theApp.proxyManager;
     if (api.engineProcessProxyAvailable()) {
@@ -615,28 +617,53 @@ C8O.subagents = C8O.subagents || {};
       }
       return;
     }
-    // Compatibility with older engines: preserve the qualified manual path only, never sample a PAC destination.
+    // Engines without the relay (before 8.4.8): the manual proxy, or the route the PAC gives for the main address of the
+    // process, one route for all of it.
     if (!manager || !manager.isEnabled()) { return; }
     var mode = str(manager.proxyMode).toLowerCase();
-    if (mode === "auto") { throw new Error("PAC proxy support for agents requires an updated Convertigo engine. Update the engine before starting the runtime."); }
-    if (mode !== "manual") { throw new Error("Unable to resolve the Convertigo engine proxy settings."); }
-    var relayUrl;
-    if (str(manager.proxyMethod).toLowerCase() === "ntlm") {
+    if (mode !== "manual" && mode !== "auto") { throw new Error("Unable to resolve the Convertigo engine proxy settings."); }
+    var route = mode === "auto" ? pacRoute(manager, str(targetUrl)) : { host: String(manager.getProxyServer()), port: Number(manager.getProxyPort()) };
+    var relayUrl = "";
+    if (route === null) {
+      // direct access: no proxy, the bypass list only
+    } else if (str(manager.proxyMethod).toLowerCase() === "ntlm") {
       relayUrl = String(engine.proxy.ntlm.NtlmConnectProxyBridge.getLocalProxyUrl());
     } else {
       var credentials = "";
       if (str(manager.proxyMethod).toLowerCase() === "basic" && str(manager.getProxyUser()).length) {
         credentials = encodeURIComponent(String(manager.getProxyUser())) + ":" + encodeURIComponent(String(manager.getProxyPassword() || "")) + "@";
       }
-      relayUrl = "http://" + credentials + String(manager.getProxyServer()) + ":" + Number(manager.getProxyPort());
+      relayUrl = "http://" + credentials + route.host + ":" + route.port;
     }
-    ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "npm_config_proxy", "npm_config_https_proxy", "NPM_CONFIG_PROXY", "NPM_CONFIG_HTTPS_PROXY", "PIP_PROXY"].forEach(function (key) { environment.put(key, relayUrl); });
+    if (relayUrl.length) {
+      ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "npm_config_proxy", "npm_config_https_proxy", "NPM_CONFIG_PROXY", "NPM_CONFIG_HTTPS_PROXY", "PIP_PROXY"].forEach(function (key) { environment.put(key, relayUrl); });
+    }
     var bypass = [], domains = manager.getBypassDomains();
     for (var d = 0; domains && d < domains.length; d++) { if (str(domains[d]).length) { bypass.push(str(domains[d])); } }
     ["localhost", "127.0.0.1", "::1"].forEach(function (host) { if (bypass.indexOf(host) < 0) { bypass.push(host); } });
     environment.put("NO_PROXY", bypass.join(","));
     environment.put("no_proxy", bypass.join(","));
   };
+
+  // The proxy the PAC gives for an address, null for a direct access, which these engines also answer for a PAC script
+  // that fails. An answer they cannot read (several choices) and a proxy with NTLM throw: no process starts then.
+  function pacRoute(manager, targetUrl) {
+    if (!targetUrl.length) { return null; }
+    var route = null;
+    try {
+      var pac = manager.getPacInfos(targetUrl, String(new Packages.java.net.URI(targetUrl).getHost()));
+      route = pac === null ? null : { host: str(pac.getServer()), port: Number(pac.getPort() || 0) };
+    } catch (_pacError) {
+      throw new Error("Unable to resolve the Convertigo engine proxy settings (auto). Check the proxy configuration and PAC script before starting the agent. " +
+        "A PAC script that answers several choices (PROXY host:port; DIRECT) needs Convertigo 8.4.8 or later.");
+    }
+    if (route === null || !route.host.length || !(route.port > 0)) { return null; }
+    if (str(manager.proxyMethod).toLowerCase() === "ntlm") {
+      // The NTLM relay of these engines follows the manual proxy only.
+      throw new Error("PAC proxy support with NTLM for agents requires an updated Convertigo engine (8.4.8 or later). Update the engine before starting the runtime.");
+    }
+    return route;
+  }
 
   // The Studio side of the host: run folders, process start and state, locks, settings and the gateway key.
   api.javaHost = function () {
@@ -739,7 +766,7 @@ C8O.subagents = C8O.subagents || {};
         } catch (_ignoreUnlock) {}
       },
       // The runner process goes on after this call returns: its output, log, activity and process id stay in its folder.
-      start: function (command, env, stdinText, outDir, meta) {
+      start: function (command, env, stdinText, outDir, meta, targetUrl) {
         var list = new java.util.ArrayList();
         for (var i = 0; i < command.length; i++) {
           list.add(String(command[i]));
@@ -751,7 +778,7 @@ C8O.subagents = C8O.subagents || {};
             environment.put(String(name), String(env[name]));
           }
         }
-        api.configureProcessProxy(environment);
+        api.configureProcessProxy(environment, targetUrl);
         builder.directory(workspace);
         builder.redirectOutput(new File(outDir, "agent-output.json"));
         builder.redirectError(new File(outDir, "agent.log"));
