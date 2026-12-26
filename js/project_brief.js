@@ -1308,8 +1308,9 @@ C8O.projectBrief = C8O.projectBrief || {};
   // What a write of the notes does, from the texts of the private file and of the legacy served one (null when absent).
   // The legacy file is removed by any write: it is served. Its text, when it is the one appended to, moves masked: it
   // was written before the secret check and may hold a password. The rules can take ordinary text for a secret: the
-  // plan then has the lines masked and the text as it was (original), which writeNotes keeps in a private file. When both
-  // files exist the private one is the notes: the text of the other is not taken in, and is kept the same way.
+  // plan then has the lines masked. When both files exist the private one is the notes: the text of the other is not
+  // taken in. Whatever the mode, a legacy text the new notes do not hold whole and as it was is in the plan (original),
+  // and writeNotes keeps it in a private file before it removes the served one.
   api.planNotesWrite = function (privateText, legacyText, text, mode) {
     var value = api.checkNotesText(text);
     var how = trim(mode || "replace").toLowerCase();
@@ -1337,19 +1338,25 @@ C8O.projectBrief = C8O.projectBrief || {};
       status: trim(previous).length ? (how === "append" ? "appended" : "replaced") : "created",
       removeLegacy: hasLegacy
     };
-    if (hasPrivate && hasLegacy && trim(legacyText).length && trim(legacyText) !== trim(previous)) {
+    if (hasLegacy && trim(legacyText).length && !holdsLines(next, legacyText)) {
       plan.original = str(legacyText);
+      plan.originalWhy = hasPrivate ? "which were already in " + api.NOTES_PATH : "which this write replaced";
     }
     if (hasLegacy && !hasPrivate) {
       plan.movedFrom = api.LEGACY_NOTES_PATH;
       if (how === "append" && maskedOnMove > 0) {
         plan.maskedOnMove = maskedOnMove;
         plan.maskedLines = maskedLines(previous);
-        plan.original = str(legacyText);
       }
     }
     return plan;
   };
+
+  // Whether a text holds another one whole: the same lines, in the same order, one after the other.
+  function holdsLines(text, part) {
+    var lines = function (value) { return "\n" + str(value).replace(/\r\n?/g, "\n").replace(/^\n+|\n+$/g, "") + "\n"; };
+    return lines(text).indexOf(lines(part)) >= 0;
+  }
 
   function readUtf8(file) {
     return String(new java.lang.String(java.nio.file.Files.readAllBytes(file.toPath()), "UTF-8"));
@@ -1392,7 +1399,7 @@ C8O.projectBrief = C8O.projectBrief || {};
         if (plan.original !== undefined) {
           out.original = api.ORIGINAL_NOTES_PATH;
           out.hint = (plan.maskedOnMove ? "Lines " + plan.maskedLines.join(", ") + " of the notes had a value that looks like a secret and are masked" :
-            "The text of " + api.LEGACY_NOTES_PATH + " is not in the notes, which were already in " + api.NOTES_PATH) + ". Ask the user to check " +
+            "The text of " + api.LEGACY_NOTES_PATH + " is not in the notes, " + plan.originalWhy) + ". Ask the user to check " +
             api.ORIGINAL_NOTES_PATH + ", the text as it was: it may hold a secret. The user says what to put back, then deletes that file; do not read it yourself.";
         }
       } else {

@@ -102,7 +102,15 @@ test("an append to the legacy notes keeps their text: masked in the notes, as it
     assert.equal(textOf("_private/docs/PROGRESS.original.txt"), "# Old\n- an important decision\n");
     assert.ok(!at(LEGACY).exists());
     at("_private/docs/PROGRESS.original.txt")["delete"]();
-    write("_private/docs/PROGRESS.original.txt", old);
+    // replace, the default mode, with the legacy notes only: their text is kept too
+    at("_private/docs/PROGRESS.md")["delete"]();
+    write(LEGACY, old);
+    var replaced = brief.writeNotes("Shop", "# New");
+    assert.equal(JSON.stringify([replaced.status, replaced.maskedOnMove, replaced.original]), JSON.stringify(["replaced", undefined, "_private/docs/PROGRESS.original.txt"]));
+    assert.match(replaced.hint, /^The text of docs\/generated\/PROGRESS\.md is not in the notes, which this write replaced\. Ask the user/);
+    assert.equal(textOf("_private/docs/PROGRESS.md"), "# New\n");
+    assert.equal(textOf("_private/docs/PROGRESS.original.txt"), old);
+    assert.ok(!at(LEGACY).exists());
     // other legacy notes never replace a kept text, and nothing is lost
     at("_private/docs/PROGRESS.md")["delete"]();
     write(LEGACY, "- password: soleil\n");

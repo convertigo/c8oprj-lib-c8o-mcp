@@ -360,7 +360,7 @@ Measured on SalesPipeline in the A/B harness of the Electron Studio (16/11, MCP 
   answers 403) and stays out of the CAR; `docs/` is served as static files, so notes left in
   `docs/generated/PROGRESS.md` (up to 0.3.0-beta.30) are read as a fallback, flagged `legacy`, and moved by the next
   write, which deletes the old file (`planNotesWrite`; an appended legacy text moves masked and the lines are named; when
-  a line was masked, or when both files existed, the text as it was stays in `_private/docs/PROGRESS.original.txt` for
+  a line was masked, when the write replaced the notes, or when both files existed, the text as it was stays in `_private/docs/PROGRESS.original.txt` for
   the user to check). `project-brief` lists the
   text files of `docs/` and `docs/generated/` as `servedDocs`. Generated projects git-ignore `/_private/`: the notes
   stay in the Studio workspace. The Agent Bridge puts those notes at the start of

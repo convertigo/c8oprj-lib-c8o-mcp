@@ -223,10 +223,16 @@ test('notes live under _private/docs, never served; the legacy served file is re
   same(moved.maskedLines, [2]);
   assert.equal(moved.original, '# Old\n- demo password: Demo2026!\n');
   assert.equal(brief.planNotesWrite(null, '# Old\n', '## Lot 2', 'append').original, undefined);
-  // replace: the legacy text is dropped, the file still removed
+  // replace: the legacy text is not in the notes and its file is removed: it is kept as it was
   const replaced = brief.planNotesWrite(null, '# Old', '# New', 'replace');
   same([replaced.next, replaced.status, replaced.removeLegacy], ['# New\n', 'replaced', true]);
   assert.equal(replaced.maskedOnMove, undefined);
+  assert.equal(replaced.original, '# Old');
+  assert.equal(brief.planNotesWrite('# Same\n', '# Same', '# New', 'replace').original, '# Same');
+  // a new text that holds the old one whole needs no copy; a longer line or an empty file does not count as holding it
+  assert.equal(brief.planNotesWrite(null, '# Old\r\n- a\r\n', '# Old\n- a\n- b', 'replace').original, undefined);
+  assert.equal(brief.planNotesWrite(null, '- styles', '- styles in AppLayout', 'replace').original, '- styles');
+  assert.equal(brief.planNotesWrite(null, ' \n', '# New', 'replace').original, undefined);
   // both files: the private one is the notes, the served copy is removed
   const both = brief.planNotesWrite('# Private\n', '# Stale served copy', '- step 3', 'append');
   same([both.next, both.removeLegacy], ['# Private\n\n- step 3\n', true]);
