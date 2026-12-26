@@ -36,14 +36,25 @@ function inputOf(sequence) {
 // Variables the host or the router sets, never the agent (js/nocode_write_confirm.js IGNORED_ARGUMENTS).
 const HOST_SUPPLIED = ['conversationId', 'browserDebugPort', '_showExperimental', '__nolog', '_nextCursor', '_progressToken', '_meta', 'confirmId'];
 
+// The router gives some variables their value from an argument of another name (nocode-form-preview-inspect: steps, a
+// reserved name in the engine, goes to stepList). Such a variable is reached when the schema declares one of these names.
+function argumentAliases() {
+  const table = /^var ARGUMENT_ALIASES = (\{[\s\S]*?^\});/m.exec(read('js/mcp_endpoint_router.js'));
+  assert.ok(table, 'ARGUMENT_ALIASES of js/mcp_endpoint_router.js');
+  return vm.runInNewContext('(' + table[1] + ')');
+}
+
 test('every variable of a No Code tool is declared by its schema, and every name its step reads is one of its variables', () => {
   const sequences = nocodeSequences();
   assert.ok(sequences.length >= 18, String(sequences.length));
+  const aliases = argumentAliases();
   for (const sequence of sequences) {
     const variables = variablesOf(sequence);
     const schema = inputOf(sequence);
     if (schema.additionalProperties === false) {
-      const undeclared = variables.filter(name => !(name in (schema.properties || {})) && !HOST_SUPPLIED.includes(name));
+      const declared = name => name in (schema.properties || {});
+      const fromAlias = name => Object.entries(aliases[sequence] || {}).some(([alias, variable]) => variable === name && declared(alias));
+      const undeclared = variables.filter(name => !declared(name) && !fromAlias(name) && !HOST_SUPPLIED.includes(name));
       assert.deepEqual(undeclared, [], sequence + ': variables a strict client cannot send');
     }
     const yaml = read(`_c8oProject/sequences/${sequence}.yaml`);
