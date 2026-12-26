@@ -275,7 +275,8 @@ function javaOverDisk() {
   const Files = {
     readAllBytes: p => fs.readFileSync(p),
     write: (p, bytes) => fs.writeFileSync(p, bytes),
-    createDirectories: p => fs.mkdirSync(p, { recursive: true })
+    createDirectories: p => fs.mkdirSync(p, { recursive: true }),
+    move: (from, to) => { assert.ok(!fs.existsSync(to), 'a move never replaces a file'); fs.renameSync(from, to); }
   };
   const java = { io: { File }, nio: { file: { Files, StandardOpenOption: {} }, charset: { StandardCharsets: { UTF_8: 'UTF-8' } } },
     lang: { String: JavaString, System: { getProperty: () => os.homedir(), getenv: () => null } } };
@@ -351,25 +352,51 @@ test('the setups install SKILL.md and every drawer, each within its budget', () 
   });
 });
 
-test('an install removes the drawers an older install left, and keeps the other files of the folder', () => {
+test('an install removes the drawers the last install named, and keeps every other file of the folder', () => {
   withTemp(dir => {
     const setups = loadSetups();
     for (const [harness, setup] of Object.entries(setups)) {
       const skillDir = path.join(dir, harness, 'skills/convertigo-nocode');
       fs.mkdirSync(skillDir, { recursive: true });
+      fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '# No Code\n\n> Drawer `old-drawer.md` — Old: read it before.\n');
       fs.writeFileSync(path.join(skillDir, 'old-drawer.md'), '# Old drawer\n');
+      fs.writeFileSync(path.join(skillDir, 'my-notes.md'), 'mine\n');
       fs.writeFileSync(path.join(skillDir, 'notes.txt'), 'kept\n');
       const dry = setup(path.join(dir, harness), { dryRun: true });
       assert.deepEqual(dry.skills.nocode.removedDrawers, ['old-drawer.md'], harness + ' dry run');
-      assert.deepEqual(fs.readdirSync(skillDir).sort(), ['notes.txt', 'old-drawer.md'], harness + ' a dry run writes nothing');
+      assert.deepEqual(fs.readdirSync(skillDir).sort(), ['SKILL.md', 'my-notes.md', 'notes.txt', 'old-drawer.md'], harness + ' a dry run writes nothing');
       const result = setup(path.join(dir, harness));
       assert.deepEqual(result.skills.nocode.removedDrawers, ['old-drawer.md'], harness);
       assert.ok(!fs.existsSync(path.join(skillDir, 'old-drawer.md')), harness);
       assert.ok(fs.existsSync(path.join(skillDir, 'notes.txt')), harness);
+      assert.equal(fs.readFileSync(path.join(skillDir, 'my-notes.md'), 'utf8'), 'mine\n', harness);
       // a drawer that changed is rewritten, and the skill reported updated
       fs.writeFileSync(path.join(skillDir, pointers[0].file), 'stale\n');
       assert.equal(setup(path.join(dir, harness)).skills.nocode.status, 'updated', harness);
       assert.equal(fs.readFileSync(path.join(skillDir, pointers[0].file), 'utf8'), readSkillFile(pointers[0].file));
+    }
+  });
+});
+
+test('a file of the user with the name of a new drawer is kept aside, once', () => {
+  withTemp(dir => {
+    for (const [harness, setup] of Object.entries(loadSetups())) {
+      const home = path.join(dir, harness);
+      const skillDir = path.join(home, 'skills/convertigo-nocode');
+      const read = file => fs.readFileSync(path.join(skillDir, file), 'utf8');
+      const name = pointers[0].file.replace(/\.md$/, '');
+      fs.mkdirSync(skillDir, { recursive: true });
+      // the skill of 0.2.29: SKILL.md alone
+      fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '# No Code\n');
+      fs.writeFileSync(path.join(skillDir, name + '.md'), 'mine\n');
+      fs.writeFileSync(path.join(skillDir, name + '.user.md'), 'mine too\n');
+      const result = setup(home);
+      assert.ok(result.warnings.includes(`The skill now has a file ${name}.md: yours is kept as ${name}.user-2.md.`), result.warnings.join('\n'));
+      assert.deepEqual([read(name + '.md'), read(name + '.user.md'), read(name + '.user-2.md')], [readSkillFile(name + '.md'), 'mine too\n', 'mine\n']);
+      // the drawer is ours from now on
+      fs.writeFileSync(path.join(skillDir, name + '.md'), 'an older version of the drawer\n');
+      setup(home);
+      assert.ok(!fs.existsSync(path.join(skillDir, name + '.user-3.md')), harness);
     }
   });
 });
@@ -381,6 +408,7 @@ test('a single-file skill leaves no drawer behind, and a missing drawer is a war
     fs.writeFileSync(path.join(resources, 'SKILL.md'), skillText());
     const home = path.join(dir, 'home');
     fs.mkdirSync(path.join(home, 'skills/convertigo-nocode'), { recursive: true });
+    fs.writeFileSync(path.join(home, 'skills/convertigo-nocode/SKILL.md'), summary);
     for (const { file } of pointers) fs.writeFileSync(path.join(home, 'skills/convertigo-nocode', file), 'from a newer install\n');
     const single = loadSetups(path.join(dir, 'resources')).codex(home);
     assert.deepEqual(single.skills.nocode.drawers, []);
@@ -392,5 +420,8 @@ test('a single-file skill leaves no drawer behind, and a missing drawer is a war
     const partial = loadSetups(path.join(dir, 'resources')).codex(home);
     assert.deepEqual(partial.skills.nocode.drawers.map(d => d.file), pointers.slice(1).map(p => p.file));
     assert.ok(partial.warnings.some(w => w.startsWith('No Code skill drawer not installed: ' + pointers[0].file)), partial.warnings.join('\n'));
+    // a drawer that cannot be read this time keeps the file of the last install
+    fs.writeFileSync(path.join(home, 'skills/convertigo-nocode', pointers[0].file), 'from the last install\n');
+    assert.deepEqual(loadSetups(path.join(dir, 'resources')).codex(home).skills.nocode.removedDrawers, []);
   });
 });
