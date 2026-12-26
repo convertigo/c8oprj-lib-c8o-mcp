@@ -49,11 +49,12 @@ function createSandbox(overrides) {
 
 function buildVibeSkill(sandbox, mcpUrl) {
   let source = stripIncludes(read("js/setup_vibe.js"));
-  source = source.slice(0, source.lastIndexOf("var setupVibeResult"));
+  source = source.slice(0, source.lastIndexOf("if (C8O.setupVibe.autoRun"));
   source = source.replace(
     /\}\)\(\);\s*$/,
     "C8O.setupVibe._test = { buildSkillMarkdown: buildSkillMarkdown, buildAgentsMarkdown: buildAgentsMarkdown };}());"
   );
+  sandbox.C8O.setupVibe = { autoRun: false };
   vm.runInContext(source, sandbox, { filename: "setup_vibe.js" });
   return sandbox.C8O.setupVibe._test.buildSkillMarkdown(mcpUrl);
 }
