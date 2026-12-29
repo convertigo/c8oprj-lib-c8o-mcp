@@ -388,6 +388,16 @@ C8O.projectSourceSync = (function () {
       var notJson = function (bad) {
         return " is not strict JSON (" + bad + "): the engine cannot read it and gives the page an empty value (an empty {{}} in a template: the app may not build).";
       };
+      // a doubled apostrophe in a text shown as it is: a warning, for what the edit brings only
+      var doubled = function (at, bean, name, value, same, fix) {
+        var found = /^plain:/.test(value) && C8O.authoringHints ? C8O.authoringHints.doubledApostrophe(value) : null;
+        if (found !== null) {
+          var loaded = env && env.memoryProperty ? env.memoryProperty(where(bean), name) : null;
+          if (loaded === null || !same(loaded)) {
+            add("warning", "SRC-DOUBLED-APOSTROPHE", at, "'" + name + "' of " + where(bean) + " shows two apostrophes: " + found + ". " + fix);
+          }
+        }
+      };
       Object.keys(bean.props).forEach(function (name) {
         var prop = bean.props[name];
         var all = [prop.text].concat(prop.sub);
@@ -395,9 +405,17 @@ C8O.projectSourceSync = (function () {
           var m = SMART_SOURCE.exec(all[s]);
           var value = m === null ? "" : unquote(m[1].trim());
           var bad = m === null ? null : badSource(value);
-          if (bad !== null) {
+          if (m !== null && /^".*"$/.test(m[1].trim())) {
+            // only the single quotes of the format are read: "plain:Delete l'item" kept its quotes and showed no text at all.
+            // The engine loads it as an empty plain text: a project that already holds one is not refused for it.
+            knownIssue("SRC-DOUBLE-QUOTED", { file: prop.file, line: prop.line + s, text: all[s] }, bean, name, function (loaded) { return sameSmart(loaded, "plain:"); },
+              "The value of '" + name + "' of " + where(bean) + " is between double quotes, which this format does not read: the page would show nothing there. Write it between single quotes, each apostrophe inside doubled, for example 'plain:Today''s list'.");
+          } else if (bad !== null) {
             knownIssue("SRC-BAD-SOURCE", { file: prop.file, line: prop.line + s, text: all[s] }, bean, name, function (loaded) { return sameSmart(loaded, value); },
               "The source: binding '" + name + "' of " + where(bean) + notJson(bad) + " On a MobileSmartSourceType line its JSON is written as is: no backslash before its quotes.");
+          } else if (m !== null) {
+            doubled({ file: prop.file, line: prop.line + s, text: all[s] }, bean, name, value, function (loaded) { return sameSmart(loaded, value); },
+              "Write the value between single quotes, as 'plain:Today''s list', or write one apostrophe: plain:Today's list.");
           }
         }
       });
@@ -462,8 +480,24 @@ C8O.projectSourceSync = (function () {
                 return old !== null && sameSmart(old.member(key), data[key]);
               }, "The source: binding '" + key + "' in the beanData of " + where(bean) + notJson(bad) +
                 " Inside a beanData the source: sits in a JSON string: each of its quotes has a backslash before it.");
+            } else if (typeof data[key] === "string") {
+              doubled(lineOf(function (l) { return l.indexOf('"' + key + '"') !== -1; }) || beanData, bean, "beanData", data[key], function (loaded) {
+                var before = beanDataOf(loaded);
+                return before !== null && sameSmart(before.member(key), data[key]);
+              }, key + ": an apostrophe is doubled once when the beanData is between single quotes, and stays single when it is not.");
             }
           });
+        }
+      }
+
+      // a password variable with no log mask: a warning, for a variable the loaded project does not have as it is
+      if (C8O.authoringHints && C8O.authoringHints.RECEIVED.test(String(bean.cls))) {
+        var visibility = bean.props.visibility ? unquote(String(bean.props.visibility.value).trim()) : "0";
+        if (C8O.authoringHints.unmaskedPassword(bean.name, visibility)) {
+          var known = env && env.memoryProperty ? env.memoryProperty(where(bean), "visibility") : null;
+          if (known === null || String(known) !== visibility) {
+            add("warning", "SRC-PASSWORD-VISIBILITY", bean, "The variable " + where(bean) + " carries a password: " + C8O.authoringHints.MASK);
+          }
         }
       }
 
@@ -862,6 +896,16 @@ C8O.projectSourceSync = (function () {
           }
           var getter = "get" + propName.charAt(0).toUpperCase() + propName.substring(1);
           var value = typeof dbo[getter] === "function" ? dbo[getter]() : null;
+          if (value == null) {
+            // a getter of another name: getTextSmartType reads textValue
+            var descriptors = Packages.com.twinsoft.convertigo.engine.util.CachedIntrospector.getBeanInfo(dbo.getClass()).getPropertyDescriptors();
+            for (var d = 0; d < descriptors.length; d++) {
+              if (String(descriptors[d].getName()) === String(propName) && descriptors[d].getReadMethod() != null) {
+                value = descriptors[d].getReadMethod().invoke(dbo);
+                break;
+              }
+            }
+          }
           // a MobileSmartSourceType as its YAML line writes it (its toString is a label)
           if (value != null && typeof value.getSmartValue === "function" && typeof value.getMode === "function") {
             return String(value.getMode().name()).toLowerCase() + ":" + String(value.getSmartValue());

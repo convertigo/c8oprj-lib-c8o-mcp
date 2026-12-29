@@ -8,6 +8,7 @@ const assert = require("assert");
 
 const source = fs.readFileSync(path.join(__dirname, "..", "..", "js", "tools_project_lint.js"), "utf8");
 const responseSource = fs.readFileSync(path.join(__dirname, "..", "..", "js", "sequence_response.js"), "utf8");
+const hintsSource = fs.readFileSync(path.join(__dirname, "..", "..", "js", "authoring_hints.js"), "utf8");
 const context = { C8O: {} };
 vm.createContext(context);
 vm.runInContext(source, context);
@@ -290,6 +291,7 @@ function runLint(project, files, securityAudit, others) {
   };
   vm.createContext(sandbox);
   vm.runInContext(responseSource, sandbox, { filename: "sequence_response.js" });
+  vm.runInContext(hintsSource, sandbox, { filename: "authoring_hints.js" });
   vm.runInContext(source, sandbox, { filename: "tools_project_lint.js" });
   return plain(sandbox.C8O.lint.run(project.getName(), { checkTexts: false }));
 }
@@ -567,6 +569,19 @@ test("unusedReferences reads names as words, and the reference declarations are 
   const refs = [{ name: "lib_csv" }, { name: "lib_csv_response" }];
   assert.deepStrictEqual(plain(L.unusedReferences(refs, ["sourceSequence: lib_csv_response.Export"], {})).map(r => r.name), ["lib_csv"], "lib_csv_response is not lib_csv");
   assert.deepStrictEqual(plain(L.unusedReferences(refs, ["include('../lib_csv/js/x.js'); lib_csv_response.y"], {})), []);
+});
+
+test("a text shown with two apostrophes and a password variable with no log mask are warnings", () => {
+  const variable = (name, visibility) => fakeBean("variables.RequestableVariable", name, { getVisibility: () => visibility });
+  const text = (name, value) => fakeBean("ngx.components.UIText", name, { isI18n: () => false, getTextSmartType: () => smart("PLAIN", value) });
+  const project = named(fakeBean("core.Project", "App", { getDirPath: () => "/p", getReferenceList: () => ({ size: () => 0, get: () => null }) }, [
+    fakeBean("sequences.GenericSequence", "SignIn", {}, [variable("login", 0), variable("motDePasse", 0), variable("mdp", 15), variable("mot_de_passe", -1), variable("password", 0)]),
+    fakeBean("mobile.MobileApplication", "MobileApplication", {}, [fakeBean("ngx.components.ApplicationComponent", "Application", {}, [
+      ngxPage("Home", [text("Bad", "Supprimer l''annonce"), text("Good", "Supprimer l'annonce")], true)])])]));
+  const found = runLint(project).findings.filter(f => /^(NGX-DOUBLED-APOSTROPHE|VAR-PASSWORD-VISIBILITY)$/.test(f.rule));
+  assert.deepStrictEqual(found.map(f => [f.rule, f.severity, f.qname]).sort(), [
+    ["NGX-DOUBLED-APOSTROPHE", "warning", "App.MobileApplication.Application.Home.Bad"],
+    ["VAR-PASSWORD-VISIBILITY", "warning", "App.SignIn.motDePasse"]]);
 });
 
 test("NGX-I18N-LABEL: the plain label of a form control in an app that translates its texts", () => {

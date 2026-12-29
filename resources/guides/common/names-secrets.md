@@ -17,6 +17,7 @@ Previous: `convertigo://guides/common/subagents`. Next: `convertigo://guides/com
 ## Symbols and secrets
 
 - Reference a Convertigo symbol with an explicit default value: `${my.symbol=defaultValue}`.
+- To read a symbol in a sequence, write the reference in a step property: a `SimpleStep` whose `expression` is `var limit = "${app.limit=10}";`, then use the variable in the next steps or pass it to `js/*.js`. The engine replaces it before the code runs. Never read the global symbols file from code: the value of a `.secret` symbol is ciphered there, so a comparison with it always fails.
 - Never write a bare symbol reference without a default. A bare reference fails project loading and there is no escape syntax.
 - Never put a secret, token, password, API key, or customer credential in the default value. Keep the default a harmless placeholder and let the deployment provide the real value.
 - Use `project-list-symbols` to discover the symbols a project already declares before inventing a new one.

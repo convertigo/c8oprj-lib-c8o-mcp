@@ -165,6 +165,7 @@ test('tree-apply warns when it creates a transaction, upserts a sub path or sets
       },
       dbo: {
         resolve, withStudioLock: fn => fn(), suggestBeanClasses: () => [],
+        setName: (dbo, name) => dbo.setName(name),
         instantiateForCreate: className => new Bean(String(className), String(className).split('.').pop()),
         _normalizePropertyLookupKey: key => String(key).toLowerCase(),
         parsePropertyUpdates: text => JSON.parse(text),
