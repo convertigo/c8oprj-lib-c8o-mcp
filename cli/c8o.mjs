@@ -22,6 +22,8 @@ const COMMAND_USAGE = `  c8o check [path...]          check the project files (l
                                files win: those changes are lost)
                                a path only names its project: the check covers every file of the project
   c8o run <sequence> [k=v...]  run a sequence (or project.connector.transaction) in the engine, without a user session;
+                               as a signed-in user: c8o requestable-execute
+                               requestable=<Project>.<sequence> authenticatedUser=<id> variables:='{"k":"v"}'
                                k:=<json> for a typed value, --input '<json>' for the whole input (k=v wins); the
                                payload is printed whole as JSON on stdout (pipe it to node or jq), notes on stderr
   c8o call <sequence> [k=v...] call a sequence over HTTP as the app does (POST .json), in a session kept between calls

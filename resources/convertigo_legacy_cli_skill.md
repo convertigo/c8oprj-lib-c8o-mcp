@@ -37,10 +37,10 @@ lists the commands.
      and those changes are lost.
    - `unchanged`: no file changed since the last sync.
    A `js/*.js` file alone needs no sync: a sequence includes it at each run.
-4. `c8o run <sequence> key=value key:=<json>` runs a sequence in the engine without a session: the payload as JSON on
-   stdout, notes on stderr. `c8o call <sequence> k=v` calls it over HTTP as the app does, in a session kept between
-   calls: sign in with the app's own sign-in sequence first, `--as <name>` for separate sessions, `--anonymous` for a
-   public sequence, and `c8o session end --as <name>` frees a licence session. Never guess passwords or create
+4. `c8o run <sequence> key=value key:=<json>` runs a sequence without a session (as a user: `c8o help run`): the payload
+   as JSON on stdout, notes on stderr. `c8o call <sequence> k=v` calls it over HTTP as the app does, in a session kept
+   between calls: sign in with the app's own sign-in sequence first, `--as <name>` for separate sessions, `--anonymous`
+   for a public sequence, and `c8o session end --as <name>` frees a licence session. Never guess passwords or create
    accounts that were not asked for; if access fails, stop and report it.
 5. `c8o lint` lists the known build and run pitfalls of the project, each with its fix. `c8o view` prints the app's
    viewer URL on its first line, then its compile errors: they point to generated files, so fix the YAML that
