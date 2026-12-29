@@ -1639,7 +1639,7 @@
         "when": "Session",
         "sha256": "9362ddd530678d8d5014c3ab059515ffa2b4ad5e658294977e1c1aac7eccabd8",
         "bodyOffset": 195,
-        "servedSha256": "06953889f7c423c8685806cc688339df21235a2be5b6a4b22304f24b3c341731",
+        "servedSha256": "05f5ac4dd6bad28b1b5c31022d1cdd9a74ad7f248b419416cc249cc1576cd7e9",
         "trailingSourceNewlines": 1
       },
       {
@@ -1761,7 +1761,7 @@
         "when": "Exact names, symbols and secret visibility",
         "sha256": "0112e83527d877896d20d15a7a25e48ce68ae4872c8d39f82854c8c72cf882f0",
         "bodyOffset": 236,
-        "servedSha256": "bf29b7130e1ea0ed0e88c2286b0bf9427d9d60b23763440e32882601b1e9e299",
+        "servedSha256": "c596ec67f7685e718fe0ef025c4728953ffe9b85a4aff6c364506cd4146d6e60",
         "trailingSourceNewlines": 1
       },
       {
