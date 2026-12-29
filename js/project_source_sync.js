@@ -395,7 +395,12 @@ C8O.projectSourceSync = (function () {
           var m = SMART_SOURCE.exec(all[s]);
           var value = m === null ? "" : unquote(m[1].trim());
           var bad = m === null ? null : badSource(value);
-          if (bad !== null) {
+          if (m !== null && /^".*"$/.test(m[1].trim())) {
+            // only the single quotes of the format are read: "plain:Delete l'item" kept its quotes and showed no text at all.
+            // The engine loads it as an empty plain text: a project that already holds one is not refused for it.
+            knownIssue("SRC-DOUBLE-QUOTED", { file: prop.file, line: prop.line + s, text: all[s] }, bean, name, function (loaded) { return sameSmart(loaded, "plain:"); },
+              "The value of '" + name + "' of " + where(bean) + " is between double quotes, which this format does not read: the page would show nothing there. Write it between single quotes, each apostrophe inside doubled, for example 'plain:Today''s list'.");
+          } else if (bad !== null) {
             knownIssue("SRC-BAD-SOURCE", { file: prop.file, line: prop.line + s, text: all[s] }, bean, name, function (loaded) { return sameSmart(loaded, value); },
               "The source: binding '" + name + "' of " + where(bean) + notJson(bad) + " On a MobileSmartSourceType line its JSON is written as is: no backslash before its quotes.");
           }

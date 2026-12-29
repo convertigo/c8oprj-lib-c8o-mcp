@@ -253,6 +253,25 @@ test('a page action whose missing sequence the loaded project already calls is a
 
 // e4r-A-cli (07/12): quotes escaped on a MobileSmartSourceType line were accepted by the sync and the lint, and the page
 // compiled an empty {{}}; 19 requests went into finding it. A source: binding must be JSON where it is written.
+test('a smart value between double quotes is refused at its line, single quotes are read', () => {
+  const C8O = load();
+  const base = baseFiles();
+  const env = envFrom(C8O, base);
+  const page = base[PAGE].split('\n');
+  const line = page.find(l => l.includes('MobileSmartSourceType: source:') && l.includes('?.numero'));
+  const text = quoted => line.replace(/MobileSmartSourceType: .*$/, 'MobileSmartSourceType: ' + quoted);
+  const r = checkFiles(C8O, withChange(base, PAGE, line, text('"plain:Delete l\'item"')), env);
+  assert.deepEqual(r.errors.map(e => [e.rule, e.file, e.line]), [['SRC-DOUBLE-QUOTED', PAGE, page.indexOf(line) + 1]]);
+  assert.match(r.errors[0].message, /between double quotes.*single quotes, each apostrophe inside doubled/);
+  // the loaded project already has it: the engine holds an empty plain text there, and another edit is not refused
+  const known = current => ({ ...env(current), memoryProperty: () => 'plain:' });
+  const loaded = checkFiles(C8O, withChange(base, PAGE, line, text('"plain:Delete l\'item"')), known);
+  assert.deepEqual([loaded.errors.map(e => e.rule), loaded.warnings.filter(w => w.rule === 'SRC-DOUBLE-QUOTED').length], [[], 1]);
+  for (const right of ["'plain:Delete l''item'", 'plain:Delete', "'script:local?.a ? \"x\" : \"y\"'", 'script:"x" + local?.a']) {
+    assert.deepEqual(checkFiles(C8O, withChange(base, PAGE, line, text(right)), env).errors, []);
+  }
+});
+
 test('a source: binding that is not JSON is refused at its line, on a MobileSmartSourceType line or in a beanData', () => {
   const C8O = load();
   const base = baseFiles();
