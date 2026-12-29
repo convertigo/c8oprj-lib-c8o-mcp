@@ -30,10 +30,18 @@ function hasKey(map, key) {
   return map[key] !== undefined;
 }
 
-function maskValue(value) {
+// A symbol whose name ends in .secret is listed by name: hasValue tells whether it is set.
+function isSecretName(name) {
+  return /\.secret$/i.test(trimmed(name));
+}
+
+function maskValue(value, secret) {
   var text = trimmed(value);
   if (text.length === 0) {
     return "";
+  }
+  if (secret) {
+    return "****";
   }
   if (includeFullValues) {
     return text;
@@ -79,14 +87,15 @@ function addSymbol(projectName, name, scope, visibility, value, source) {
   }
   seenKeys.add(dedupeKey);
 
+  var secret = isSecretName(symbolName);
   var entry = new LinkedHashMap();
   entry.put("project", trimmed(projectName));
   entry.put("name", symbolName);
   entry.put("scope", trimmed(scope));
   entry.put("visibility", trimmed(visibility));
   entry.put("hasValue", java.lang.Boolean.valueOf(trimmed(value).length > 0));
-  entry.put("value", includeFullValues ? trimmed(value) : "");
-  entry.put("valuePreview", maskValue(value));
+  entry.put("value", includeFullValues && !secret ? trimmed(value) : "");
+  entry.put("valuePreview", maskValue(value, secret));
   entry.put("source", trimmed(source));
   symbolsList.add(entry);
 }
