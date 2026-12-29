@@ -186,7 +186,9 @@ function _c8oPendingIonicEdits(dbo, action) {
       errors.push({ name: "rename", message: "changeBeanName helper unavailable" });
     } else {
       try {
-        var invoked = changeBeanNameMethod.invoke(null, ids, dbo, oldName, newName, updateMode);
+        var invoked = C8O.dbo.keepEmptyCondition(dbo, function () {
+          return changeBeanNameMethod.invoke(null, ids, dbo, oldName, newName, updateMode);
+        });
         done = BooleanClass.TRUE.equals(invoked);
         if (done) {
           dbo.hasChanged = true;

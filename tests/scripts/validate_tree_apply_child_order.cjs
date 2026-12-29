@@ -128,6 +128,7 @@ function load(project, options = {}) {
       dbo: {
         resolve,
         withStudioLock: fn => fn(),
+        setName: (dbo, name) => dbo.setName(name),
         instantiateForCreate: (className) => new Bean(String(className), String(className).split('.').pop()),
         suggestBeanClasses: () => [],
         _normalizePropertyLookupKey: key => String(key).toLowerCase(),

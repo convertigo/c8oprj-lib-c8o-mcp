@@ -110,7 +110,7 @@ C8O.crudRuntime = C8O.crudRuntime || {};
 
   C8O.crudRuntime.createChild = function (ctx, parent, className, name) {
     var dbo = C8O.dbo.instantiateForCreate(className, parent, {});
-    dbo.setName(name);
+    C8O.dbo.setName(dbo, name);
     if (typeof parent.addVariable === "function" && (className === "variables.RequestableVariable" || className === "variables.StepVariable")) {
       parent.addVariable(dbo);
     } else {

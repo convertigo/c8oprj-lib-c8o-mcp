@@ -1734,7 +1734,11 @@ C8O.dbo.applyPropertyUpdates = function (dbo, updates) {
       if (C8O.dbo._isXMLizableClass(propertyType) && preparedValue != null && !C8O.dbo._isValueAssignableToType(propertyType, compiledValue) && C8O.dbo._isValueAssignableToType(propertyType, preparedValue)) {
         compiledValue = preparedValue;
       }
-      setter.invoke(dbo, [compiledValue]);
+      if (name === "name") {
+        C8O.dbo.setName(dbo, compiledValue);
+      } else {
+        setter.invoke(dbo, [compiledValue]);
+      }
 
       // A step keeps the set of its SmartTypes until it is changed: rebuilt now, the set holds the SmartType just set, not
       // the one it replaced (sources, schema and project-lint read that set).
@@ -3351,6 +3355,22 @@ C8O.dbo._ngxPlacementHint = function (baseClassFqcn, parentDbo) {
     return ": " + simple + " is not allowed under " + (parentClass || "this parent") + "; it goes " + place + ".";
   }
   return parentClass ? ": not allowed under " + parentClass + "; palette-list with this target lists what it accepts." : "";
+};
+
+// Names an object. The engine copies the new name into the condition of a block step whose condition is empty: an iterator
+// then stops on "<name> is not defined" once the project is loaded again. An empty condition stays empty.
+C8O.dbo.setName = function (dbo, name) {
+  C8O.dbo.keepEmptyCondition(dbo, function () { dbo.setName(name); });
+};
+
+// Runs a function that names dbo by itself (the rename of the Studio) and puts back a condition that was empty.
+C8O.dbo.keepEmptyCondition = function (dbo, rename) {
+  var before = typeof dbo.getCondition === "function" ? String(dbo.getCondition()) : null;
+  var answer = rename();
+  if (before !== null && /^\s*$/.test(before) && String(dbo.getCondition()) !== before) {
+    dbo.setCondition(before);
+  }
+  return answer;
 };
 
 C8O.dbo.instantiateForCreate = function (className, parentDbo, updates) {

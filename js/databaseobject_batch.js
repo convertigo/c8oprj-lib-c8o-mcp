@@ -795,7 +795,7 @@ include("js/sql_dialect.js");
     dbo.bNew = true;
     dbo.hasChanged = true;
     if (name && name.length) {
-      dbo.setName(name);
+      C8O.dbo.setName(dbo, name);
     }
     var afterValue = createContext && createContext.afterValue !== undefined ? createContext.afterValue : null;
     // A child of a tree goes where the tree puts it (placeFor of upsertChildren): known once the object exists, since
