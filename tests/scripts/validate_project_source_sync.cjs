@@ -18,6 +18,7 @@ function load() {
   const sandbox = {};
   vm.runInNewContext(read('js/yaml_line_check.js'), sandbox);
   vm.runInNewContext(read('js/http_path.js'), sandbox);
+  vm.runInNewContext(read('js/authoring_hints.js'), sandbox);
   vm.runInNewContext(read('js/project_source_sync.js'), sandbox);
   return sandbox.C8O;
 }
@@ -466,6 +467,46 @@ test('a step variable its HTTP transaction does not have is a warning when the e
   assert.ok(r.errors.concat(r.warnings).some(i => i.rule === 'SRC-BROKEN-REFERENCE'));
 });
 
+// two slips the engine accepts: a text that shows two apostrophes, a password variable with no log mask. Warnings only,
+// for what the edit brings
+test('a doubled apostrophe in a shown text and a password variable with no log mask are warnings', () => {
+  const C8O = load();
+  const base = baseFiles();
+  const memory = values => current => ({ ...envFrom(C8O, current)(current), memoryProperty: (q, prop) => (values[q + '.' + prop] ?? null) });
+  const only = (r, rule) => { assert.deepEqual(r.errors.filter(e => e.rule === rule), [], 'never an error'); return r.warnings.filter(w => w.rule === rule); };
+
+  const password = (name, lines) => withChange(base, SEQ, L_CALL + '\n', `↓${name} [variables.RequestableVariable-1796331400001]: \n${lines}` + L_CALL + '\n');
+  const logged = (name, lines, values) => only(checkFiles(C8O, password(name, lines), memory(values || {})), 'SRC-PASSWORD-VISIBILITY');
+  const found = logged('motDePasse', '  comment: the password\n');
+  assert.equal(found.length, 1);
+  assert.deepEqual([found[0].file, found[0].line], [SEQ, 2]);
+  assert.match(found[0].message, /^The variable Bonjour\.\w+\.motDePasse carries a password: set its visibility to 15 to mask it/);
+  ['mot_de_passe', 'nouveauMotDePasse', 'motpasse', 'mdp', 'userMdp', 'Kennwort', 'passcode', 'contraseña', 'ancienMdp2', 'mots_de_passe'].forEach(name => assert.equal(C8O.authoringHints.unmaskedPassword(name, 0), true, name));
+  // bit 1 masks, whatever the others are; 2 masks in the Studio only
+  ['15', '-1', '1', '3'].forEach(v => assert.deepEqual(logged('motDePasse', `  visibility: ${v}\n`), [], v));
+  assert.equal(logged('motDePasse', '  visibility: 2\n').length, 1);
+  // the variables of a transaction too, of one or several values; not those a step gives
+  for (const [cls, n] of [['RequestableHttpVariable', 1], ['RequestableMultiValuedVariable', 1], ['RequestableHttpMultiValuedVariable', 1], ['StepVariable', 0]]) {
+    const files = password('motDePasse', '  comment: the password\n');
+    files[SEQ] = files[SEQ].replace('motDePasse [variables.RequestableVariable-', `motDePasse [variables.${cls}-`);
+    assert.equal(only(checkFiles(C8O, files, memory({})), 'SRC-PASSWORD-VISIBILITY').length, n, cls);
+  }
+  // names the engine masks by itself, a flag or a date about a password, other words
+  ['password', 'userPwd', 'api_token', 'clientSecret', 'motDePasseExpire', 'date', 'passage', 'compass', 'motDePasseOublie', 'motDePasseOublié', 'dateMotDePasse', 'expirationMdp', 'longueurMotDePasse',
+    'hasMdp', 'nbMotDePasse', 'resetMdp', 'code', 'login'].forEach(name =>
+    assert.equal(C8O.authoringHints.unmaskedPassword(name, 0), false, name));
+  // the loaded project already has it as it is: nothing at each sync
+  const q = found[0].message.split(' ')[2];
+  assert.deepEqual(logged('motDePasse', '  comment: the password\n', { [q + '.visibility']: '0' }), []);
+
+  const text = value => withChange(base, SEQ, L_CALL + '\n', `↓Shown [ngx.components.UIText-1796331400002]: \n  textValue: \n    - ↑xmlizable: \n      - ↑classname: com.twinsoft.convertigo.beans.ngx.components.MobileSmartSourceType\n      - MobileSmartSourceType: ${value}\n` + L_CALL + '\n');
+  const shown = value => only(checkFiles(C8O, text(value), memory({})), 'SRC-DOUBLED-APOSTROPHE');
+  assert.equal(shown("plain:Supprimer l''annonce").length, 1);
+  assert.match(shown("plain:Supprimer l''annonce")[0].message, /shows two apostrophes: l''annonce\./);
+  // one apostrophe, the escape of a value between single quotes, an empty text in a script
+  ["plain:Supprimer l'annonce", "'plain:Supprimer l''annonce'", "script:x === '' ? 'a' : b", "plain:a '' b", "script:l''annonce"].forEach(v => assert.deepEqual(shown(v), [], v));
+});
+
 // the URL of an HTTP transaction joins the root path of its connector and its sub path: // sends an HTTPS request to
 // another path (e9-A-cli, 08/12: baseDir left to its default /, subDir /users/{num}, GET /1 answered {} in 404, an empty
 // answer with no error). Only what the edit brings: a // the loaded project already has is not reported
@@ -606,9 +647,26 @@ function loadWith(stub) {
   const sandbox = { Packages: stub.Packages };
   vm.runInNewContext(read('js/yaml_line_check.js'), sandbox);
   vm.runInNewContext(read('js/http_path.js'), sandbox);
+  vm.runInNewContext(read('js/authoring_hints.js'), sandbox);
   vm.runInNewContext(read('js/project_source_sync.js'), sandbox);
   return sandbox.C8O;
 }
+
+test('the loaded value of a property is read by its descriptor when its getter has another name', () => {
+  const text = { getMode: () => ({ name: () => 'PLAIN' }), getSmartValue: () => "l''annonce" };
+  const dbo = { getClass: () => 'UIText', getName: () => 'Text', getTextSmartType: () => text };
+  const stub = engineStub({ studio: false, known: [] });
+  stub.Packages.com.twinsoft.convertigo.engine.util = { CachedIntrospector: { getBeanInfo: () => ({ getPropertyDescriptors: () => [
+    { getName: () => 'textValue', getReadMethod: () => ({ invoke: o => o.getTextSmartType() }) }] }) } };
+  stub.Packages.java = { lang: {}, io: {} };
+  const C8O = loadWith(stub);
+  C8O.dbo = { getCachedProject: () => ({ getDatabaseObjectChild: name => (name === 'Text' ? dbo : null) }) };
+  const env = C8O.projectSourceSync.engineEnv('/p');
+  assert.equal(env.memoryProperty('Bonjour.Text', 'textValue'), "plain:l''annonce");
+  assert.equal(env.memoryProperty('Bonjour.Text', 'name'), 'Text');
+  assert.equal(env.memoryProperty('Bonjour.Text', 'none'), null);
+  assert.equal(env.memoryProperty('Bonjour.Other', 'textValue'), null);
+});
 
 test('a project the Studio does not know is told apart from a known one; a server is never asked', () => {
   const studio = engineStub({ studio: true, known: ['Bonjour'] });

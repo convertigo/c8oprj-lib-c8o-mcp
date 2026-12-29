@@ -7,6 +7,7 @@ include("js/util.js");
 include("js/xmlizable.js");
 include("js/rhino_loop_bindings.js");
 include("js/http_path.js");
+include("js/authoring_hints.js");
 
 if (typeof C8O === "undefined") {
   var C8O = {};

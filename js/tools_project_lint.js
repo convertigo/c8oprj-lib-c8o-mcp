@@ -11,6 +11,7 @@ if (typeof include === "function") {
 // SEQ-SOURCE-MISSING: an IfExist check or a source step without source tests or reads nothing (js/sequence_guards.js).
 if (typeof include === "function") {
   include("js/step_sources.js");
+  include("js/authoring_hints.js");
   include("js/call_variable_values.js");
 }
 (function () {
@@ -491,6 +492,19 @@ if (typeof include === "function") {
         out.push({ rule: "NGX-LOGOUT-AUTOLOGIN", dbo: c.dbo, message: "The action calls " + c.target + ", which ends the session, without noAutoLogin: " +
           "the SDK replays the last login as soon as the session ends, so the user is signed in again without knowing it.",
           fix: "Set noAutoLogin to true on this CallSequenceAction (ngx-page-create kind logout does)." });
+      }
+    });
+    return out;
+  };
+
+  // A text shown with two apostrophes ("Today''s list"): js/authoring_hints.js. One finding per text.
+  C8O.lint.doubledApostrophes = function (order, places) {
+    var out = [];
+    (order || []).forEach(function (text) {
+      var found = C8O.authoringHints ? C8O.authoringHints.doubledApostrophe(text) : null;
+      if (found !== null) {
+        out.push({ rule: "NGX-DOUBLED-APOSTROPHE", dbo: places[text][0], message: "The text \"" + String(text).substring(0, 60) + "\" shows two apostrophes.",
+          fix: "Write one apostrophe: " + found.replace("''", "'") + "." });
       }
     });
     return out;
@@ -1973,6 +1987,9 @@ if (typeof include === "function") {
           pages.push(dbo);
         }
       }
+      if (C8O.authoringHints && C8O.authoringHints.RECEIVED.test(className) && C8O.authoringHints.unmaskedPassword(dbo.getName(), call(dbo, "getVisibility"))) {
+        add("VAR-PASSWORD-VISIBILITY", "warning", dbo, "This variable carries a password: " + C8O.authoringHints.MASK, "Set visibility to 15.");
+      }
       if (className === "SqlTransaction") {
         lintSql(dbo);
       } else if (/Sequence$/.test(className) && className !== "Sequence") {
@@ -2148,6 +2165,9 @@ if (typeof include === "function") {
       }
     } catch (_noReferences) {}
 
+    C8O.lint.doubledApostrophes(shownOrder, shownTexts).forEach(function (f) {
+      add(f.rule, "warning", f.dbo, f.message, f.fix);
+    });
     C8O.lint.controlLabelFindings(i18nTextCount, i18n.files, plainControlLabels).forEach(function (f) {
       add(f.rule, "warning", f.dbo, f.message, f.fix);
     });
